@@ -79,6 +79,7 @@ import coil3.compose.AsyncImage
 import fyi.morsel.R
 import fyi.morsel.data.MealRepository
 import fyi.morsel.data.photo.EncryptedPhotoRequest
+import fyi.morsel.ui.common.DarkSystemBarsEffect
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.DayHeaderLabel
 import java.time.Clock
@@ -381,8 +382,9 @@ fun EditorScreen(
     if (previewFileName != null && imageLoader != null) {
         Dialog(
             onDismissRequest = { fullScreenPhotoFileName = null },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
+            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
         ) {
+            DarkSystemBarsEffect()
             Box(
                 modifier = Modifier
                     .fillMaxSize()

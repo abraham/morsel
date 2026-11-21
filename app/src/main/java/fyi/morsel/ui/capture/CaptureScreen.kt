@@ -84,6 +84,7 @@ import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import fyi.morsel.R
 import fyi.morsel.data.photo.EncryptedPhotoRequest
+import fyi.morsel.ui.common.DarkSystemBarsEffect
 import java.util.concurrent.Executor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
@@ -161,6 +162,7 @@ fun CaptureScreen(
     }
 
     BackHandler(onBack = onCancel)
+    DarkSystemBarsEffect()
 
     Box(
         modifier = modifier
