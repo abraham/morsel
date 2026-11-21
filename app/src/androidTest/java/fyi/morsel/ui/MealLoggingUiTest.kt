@@ -1,0 +1,99 @@
+package fyi.morsel.ui
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import fyi.morsel.MorselApp
+import fyi.morsel.data.MealRepository
+import fyi.morsel.data.RoomTransactionRunner
+import fyi.morsel.data.db.MorselDatabase
+import fyi.morsel.ui.theme.MorselTheme
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class MealLoggingUiTest {
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private lateinit var database: MorselDatabase
+    private lateinit var repository: MealRepository
+    private val fixedClock = Clock.fixed(Instant.parse("2026-11-21T12:00:00Z"), ZoneOffset.UTC)
+
+    @Before
+    fun setUp() {
+        database = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(),
+            MorselDatabase::class.java
+        ).build()
+        repository = MealRepository(
+            mealDao = database.mealDao(),
+            transactionRunner = RoomTransactionRunner(database),
+            clock = fixedClock
+        )
+    }
+
+    @After
+    fun tearDown() {
+        database.close()
+    }
+
+    @Test
+    fun createEditDeleteAndUndoMealFlow() {
+        composeRule.setContent {
+            MorselTheme(dynamicColor = false) {
+                MorselApp(
+                    mealRepository = repository,
+                    clock = fixedClock,
+                    zoneId = ZoneOffset.UTC
+                )
+            }
+        }
+
+        // Empty state is shown initially.
+        composeRule.onNodeWithText("No meals logged yet").assertIsDisplayed()
+
+        // Create a meal.
+        composeRule.onNodeWithText("Log food").performClick()
+        composeRule.onNodeWithText("Save").assertIsNotEnabled()
+        composeRule.onNodeWithText("What did you eat?").performTextInput("Avocado toast")
+        composeRule.onNodeWithText("Save").assertIsEnabled().performClick()
+
+        // Row appears under Today header.
+        composeRule.onNodeWithText("Today").assertIsDisplayed()
+        composeRule.onNodeWithText("Avocado toast").assertIsDisplayed()
+
+        // Edit the meal.
+        composeRule.onNodeWithText("Avocado toast").performClick()
+        composeRule.onNodeWithText("Edit meal").assertIsDisplayed()
+        composeRule.onNodeWithText("Avocado toast").performTextClearance()
+        composeRule.onNodeWithText("What did you eat?").performTextInput("Avocado toast with egg")
+        composeRule.onNodeWithText("Save").performClick()
+
+        composeRule.onNodeWithText("Avocado toast with egg").assertIsDisplayed()
+
+        // Delete from editor and undo from snackbar.
+        composeRule.onNodeWithText("Avocado toast with egg").performClick()
+        composeRule.onNodeWithContentDescription("Delete meal").performClick()
+
+        composeRule.onNodeWithText("Meal deleted").assertIsDisplayed()
+        composeRule.onNodeWithText("Undo").performClick()
+
+        composeRule.onNodeWithText("Avocado toast with egg").assertIsDisplayed()
+    }
+}

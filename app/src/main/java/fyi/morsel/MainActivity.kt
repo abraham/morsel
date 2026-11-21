@@ -10,9 +10,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val container = (application as MorselApplication).container
         setContent {
             MorselTheme {
-                MorselApp()
+                MorselApp(
+                    mealRepository = container.mealRepository,
+                    clock = container.clock
+                )
             }
         }
     }

@@ -2,5 +2,29 @@
 <resources>
     <string name="app_name">Morsel</string>
     <string name="empty_log_title">No meals logged yet</string>
-    <string name="empty_log_subtitle">Your private, offline food journal starts here.</string>
+    <string name="empty_log_subtitle">Tap Log food to record your first meal.</string>
+    <string name="action_log_food">Log food</string>
+    <string name="action_save">Save</string>
+    <string name="action_delete">Delete meal</string>
+    <string name="action_undo">Undo</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_next">Next</string>
+    <string name="action_confirm">OK</string>
+    <string name="action_navigate_back">Back</string>
+    <string name="action_discard">Discard</string>
+    <string name="action_keep_editing">Keep editing</string>
+    <string name="editor_title_new">Log meal</string>
+    <string name="editor_title_edit">Edit meal</string>
+    <string name="editor_description_label">What did you eat?</string>
+    <string name="editor_description_placeholder">Sourdough toast with avocado and eggs…</string>
+    <string name="editor_eaten_at_label">Eaten at</string>
+    <string name="editor_eaten_at_cd">Change eaten time: %1$s</string>
+    <string name="editor_time_picker_title">Select time</string>
+    <string name="editor_metadata_created_edited">Created %1$s · Edited %2$s</string>
+    <string name="editor_discard_title">Discard changes?</string>
+    <string name="editor_discard_message">Your unsaved changes will be lost.</string>
+    <string name="day_today">Today</string>
+    <string name="day_yesterday">Yesterday</string>
+    <string name="date_time_joined">%1$s · %2$s</string>
+    <string name="snackbar_meal_deleted">Meal deleted</string>
 </resources>
