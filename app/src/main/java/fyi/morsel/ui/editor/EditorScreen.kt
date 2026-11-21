@@ -108,15 +108,17 @@ fun EditorScreen(
     var pickedUtcDateMillis by rememberSaveable { mutableStateOf<Long?>(null) }
     var fullScreenPhotoFileName by rememberSaveable { mutableStateOf<String?>(null) }
 
+    // Contracts are remembered because rememberLauncherForActivityResult re-registers the launcher
+    // whenever the contract instance changes, which would otherwise happen on every recomposition.
     val singlePhotoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
+        contract = remember { ActivityResultContracts.PickVisualMedia() }
     ) { uri ->
         if (uri != null) onAddFromGallery(listOf(uri))
     }
 
     val multiMax = uiState.remainingPhotoSlots.coerceAtLeast(2)
     val multiPhotoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = multiMax)
+        contract = remember(multiMax) { ActivityResultContracts.PickMultipleVisualMedia(maxItems = multiMax) }
     ) { uris ->
         if (uris.isNotEmpty()) onAddFromGallery(uris)
     }

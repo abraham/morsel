@@ -99,8 +99,10 @@ fun CaptureScreen(
     }
     var cameraUnavailable by remember { mutableStateOf(false) }
 
+    // Contracts are remembered because rememberLauncherForActivityResult re-registers the launcher
+    // whenever the contract instance changes, which would otherwise happen on every recomposition.
     val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
+        contract = remember { ActivityResultContracts.RequestPermission() }
     ) { granted ->
         hasCameraPermission = granted
     }
@@ -112,14 +114,14 @@ fun CaptureScreen(
     }
 
     val singlePhotoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
+        contract = remember { ActivityResultContracts.PickVisualMedia() }
     ) { uri ->
         if (uri != null) onImportUris(listOf(uri))
     }
 
     val multiMax = uiState.remainingSlots.coerceAtLeast(2)
     val multiPhotoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = multiMax)
+        contract = remember(multiMax) { ActivityResultContracts.PickMultipleVisualMedia(maxItems = multiMax) }
     ) { uris ->
         if (uris.isNotEmpty()) onImportUris(uris)
     }
