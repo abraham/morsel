@@ -20,7 +20,7 @@ android {
 
     defaultConfig {
         applicationId = "fyi.morsel"
-        minSdk = 26
+        minSdk = 34
         targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
@@ -117,17 +117,15 @@ androidComponents {
     onVariants(selector().withBuildType("release")) { variant ->
         tasks.register("verifyReleaseManifestPrivacy") {
             group = "verification"
-            description = "Audits the merged release AndroidManifest and backup rules for privacy invariants."
+            description = "Audits the merged release AndroidManifest and data extraction rules for privacy invariants."
 
             // The public artifact API both locates the merged manifest and wires the task dependency,
             // instead of reading AGP's internal intermediates path.
             val manifestFile = variant.artifacts.get(SingleArtifact.MERGED_MANIFEST)
             val dataExtractionRulesFile = layout.projectDirectory.file("src/main/res/xml/data_extraction_rules.xml")
-            val backupRulesFile = layout.projectDirectory.file("src/main/res/xml/backup_rules.xml")
 
             inputs.file(manifestFile)
             inputs.file(dataExtractionRulesFile)
-            inputs.file(backupRulesFile)
 
             doLast {
                 val allowedPermissions = setOf(
@@ -162,9 +160,6 @@ androidComponents {
                 if (appElement.getAttributeNS(androidNs, "dataExtractionRules") != "@xml/data_extraction_rules") {
                     throw GradleException("Privacy audit failed: android:dataExtractionRules must be set")
                 }
-                if (appElement.getAttributeNS(androidNs, "fullBackupContent") != "@xml/backup_rules") {
-                    throw GradleException("Privacy audit failed: android:fullBackupContent must be set")
-                }
 
                 val requiredExcludedDomains = setOf("root", "file", "database", "sharedpref", "external")
                 val extractionDoc = parser.newDocumentBuilder().parse(dataExtractionRulesFile.asFile)
@@ -183,18 +178,6 @@ androidComponents {
                                 "${requiredExcludedDomains - excludedDomains}"
                         )
                     }
-                }
-
-                val backupDoc = parser.newDocumentBuilder().parse(backupRulesFile.asFile)
-                val backupExcludes = backupDoc.getElementsByTagName("exclude")
-                val backupExcludedDomains = (0 until backupExcludes.length)
-                    .map { (backupExcludes.item(it) as Element).getAttribute("domain") }
-                    .toSet()
-                if (!backupExcludedDomains.containsAll(requiredExcludedDomains)) {
-                    throw GradleException(
-                        "Privacy audit failed: backup_rules.xml missing excluded domains: " +
-                            "${requiredExcludedDomains - backupExcludedDomains}"
-                    )
                 }
             }
         }

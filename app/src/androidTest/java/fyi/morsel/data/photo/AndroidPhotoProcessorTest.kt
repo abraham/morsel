@@ -8,25 +8,18 @@ import android.graphics.Color
 import android.graphics.Paint
 import androidx.exifinterface.media.ExifInterface
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.ByteArrayInputStream
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.junit.runners.Parameterized
 
-/** Runs against both decoders: ImageDecoder (API 28+) and the BitmapFactory fallback (API 26–27). */
-@RunWith(Parameterized::class)
-class AndroidPhotoProcessorTest(private val useImageDecoder: Boolean) {
+@RunWith(AndroidJUnit4::class)
+class AndroidPhotoProcessorTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
-    private val processor = AndroidPhotoProcessor(useImageDecoder = useImageDecoder)
-
-    companion object {
-        @JvmStatic
-        @Parameterized.Parameters(name = "useImageDecoder={0}")
-        fun decoders() = listOf(true, false)
-    }
+    private val processor = AndroidPhotoProcessor()
 
     @Test
     fun process_readsSourceStreamOnlyOnce() {
