@@ -95,18 +95,22 @@ class MealRepository(
                 )
             )
 
-            mealDao.deletePhotosForMeal(mealId)
-            if (validatedPhotos.isNotEmpty()) {
-                mealDao.insertPhotos(
-                    validatedPhotos.mapIndexed { index, fileName ->
-                        MealPhotoEntity(
-                            mealId = mealId,
-                            fileName = fileName,
-                            position = index,
-                            createdAt = existingCreatedAtByFileName[fileName] ?: nowMillis
-                        )
-                    }
-                )
+            // Most edits only change text or time; leave photo rows alone unless the ordered list changed.
+            val existingOrder = existing.photos.sortedBy { it.position }.map { it.fileName }
+            if (existingOrder != validatedPhotos) {
+                mealDao.deletePhotosForMeal(mealId)
+                if (validatedPhotos.isNotEmpty()) {
+                    mealDao.insertPhotos(
+                        validatedPhotos.mapIndexed { index, fileName ->
+                            MealPhotoEntity(
+                                mealId = mealId,
+                                fileName = fileName,
+                                position = index,
+                                createdAt = existingCreatedAtByFileName[fileName] ?: nowMillis
+                            )
+                        }
+                    )
+                }
             }
 
             UpdateMealResult(removedPhotoFileNames = removedFileNames)

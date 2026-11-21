@@ -17,6 +17,8 @@ A minimalist, privacy-focused, offline-first Material 3 Android app (`fyi.morsel
 - JDK 21+
 - Android SDK (compileSdk 37.2, minSdk 26)
 
+Debug builds use the application ID `fyi.morsel.debug`, so they install alongside a release build without touching its data.
+
 ## Common commands
 
 ```sh
