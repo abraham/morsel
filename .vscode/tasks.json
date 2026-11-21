@@ -1,0 +1,21 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Run Morsel on Emulator",
+      "type": "shell",
+      "command": "./scripts/run-emulator.sh",
+      "problemMatcher": [],
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      }
+    },
+    {
+      "label": "Gradle: Install Debug",
+      "type": "shell",
+      "command": "./gradlew installDebug",
+      "problemMatcher": []
+    }
+  ]
+}
