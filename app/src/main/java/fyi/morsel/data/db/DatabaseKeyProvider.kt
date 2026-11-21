@@ -1,11 +1,14 @@
 package fyi.morsel.data.db
 
 import android.content.Context
+import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import fyi.morsel.data.writeFileAtomically
 import java.io.File
 import java.io.IOException
 import java.security.KeyStore
+import java.security.ProviderException
 import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -20,7 +23,8 @@ interface KeyWrapper {
 class WrappedSecret(val iv: ByteArray, val ciphertext: ByteArray)
 
 /**
- * Wraps and unwraps secrets using a non-exportable AES-256-GCM key in Android Keystore.
+ * Wraps and unwraps secrets using a non-exportable AES-256-GCM key in Android Keystore, backed by
+ * StrongBox when the device has it.
  */
 class AndroidKeystoreKeyWrapper(private val keyAlias: String = DEFAULT_KEY_ALIAS) : KeyWrapper {
     override fun encrypt(plaintext: ByteArray): WrappedSecret {
@@ -41,8 +45,19 @@ class AndroidKeystoreKeyWrapper(private val keyAlias: String = DEFAULT_KEY_ALIAS
     private fun getOrCreateSecretKey(): SecretKey {
         getExistingSecretKey()?.let { return it }
 
-        val keyGenerator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
-        val spec = KeyGenParameterSpec.Builder(
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                return generateSecretKey(strongBoxBacked = true)
+            } catch (_: ProviderException) {
+                // Most devices have no StrongBox (StrongBoxUnavailableException) or it can't create
+                // this key type; fall back to the TEE-backed Keystore below.
+            }
+        }
+        return generateSecretKey(strongBoxBacked = false)
+    }
+
+    private fun generateSecretKey(strongBoxBacked: Boolean): SecretKey {
+        val specBuilder = KeyGenParameterSpec.Builder(
             keyAlias,
             KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
         )
@@ -50,8 +65,11 @@ class AndroidKeystoreKeyWrapper(private val keyAlias: String = DEFAULT_KEY_ALIAS
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .setRandomizedEncryptionRequired(true)
-            .build()
-        keyGenerator.init(spec)
+        if (strongBoxBacked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            specBuilder.setIsStrongBoxBacked(true)
+        }
+        val keyGenerator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+        keyGenerator.init(specBuilder.build())
         return keyGenerator.generateKey()
     }
 
@@ -108,16 +126,13 @@ class DatabaseKeyProvider(
     }
 
     private fun writeAtomically(bytes: ByteArray) {
-        val parent = keyFile.parentFile
+        val parent = keyFile.absoluteFile.parentFile
         if (parent != null && !parent.exists() && !parent.mkdirs()) {
             throw IOException("Failed to create key directory: $parent")
         }
-        val tempFile = File(parent, "${keyFile.name}.tmp")
-        tempFile.writeBytes(bytes)
-        if (!tempFile.renameTo(keyFile)) {
-            tempFile.delete()
-            throw IOException("Failed to move wrapped key file into place: $keyFile")
-        }
+        // Losing this file after the database is created would make the database unreadable, so the
+        // write must be durable, not just atomic.
+        writeFileAtomically(keyFile) { it.write(bytes) }
     }
 
     private fun encode(wrapped: WrappedSecret): ByteArray {

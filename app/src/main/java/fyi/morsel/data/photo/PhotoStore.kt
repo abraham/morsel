@@ -3,10 +3,10 @@ package fyi.morsel.data.photo
 import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
+import fyi.morsel.data.writeFileAtomically
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileInputStream
-import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.time.Clock
@@ -33,10 +33,15 @@ class PhotoStore(
     private val clock: Clock = Clock.systemUTC(),
     private val externalScope: CoroutineScope = CoroutineScope(SupervisorJob() + ioDispatcher)
 ) {
-    suspend fun importJpeg(jpegBytes: ByteArray, rotationDegrees: Int = 0): String = importStream(
-        openStream = { ByteArrayInputStream(jpegBytes) },
-        extraRotationDegrees = rotationDegrees
-    )
+    /** Imports a captured JPEG. [jpegBytes] is zeroed afterwards because it may contain EXIF/GPS metadata. */
+    suspend fun importJpeg(jpegBytes: ByteArray, rotationDegrees: Int = 0): String = try {
+        importStream(
+            openStream = { ByteArrayInputStream(jpegBytes) },
+            extraRotationDegrees = rotationDegrees
+        )
+    } finally {
+        jpegBytes.fill(0)
+    }
 
     suspend fun importUri(contentResolver: ContentResolver, uri: Uri): String =
         importStream(openStream = { contentResolver.openInputStream(uri) })
@@ -64,6 +69,10 @@ class PhotoStore(
                 File(photosDir, fileName).delete()
                 File(photosDir, thumbName).delete()
                 throw e
+            } finally {
+                // Don't leave decoded plaintext images lingering on the heap once they're encrypted.
+                processed.fullJpeg.fill(0)
+                processed.thumbnailJpeg.fill(0)
             }
         }
 
@@ -132,19 +141,10 @@ class PhotoStore(
         }
 
     private fun writeEncryptedAtomically(targetFile: File, plaintext: ByteArray, associatedData: ByteArray) {
-        val tempFile = File(photosDir, "${targetFile.name}.tmp")
-        try {
-            FileOutputStream(tempFile).use { fileOut ->
-                photoCipher.newEncryptingStream(fileOut, associatedData).use { encOut ->
-                    encOut.write(plaintext)
-                }
+        writeFileAtomically(targetFile) { out ->
+            photoCipher.newEncryptingStream(out, associatedData).use { encOut ->
+                encOut.write(plaintext)
             }
-            if (!tempFile.renameTo(targetFile)) {
-                throw IOException("Failed to move encrypted photo into place: ${targetFile.name}")
-            }
-        } catch (e: Throwable) {
-            tempFile.delete()
-            throw e
         }
     }
 
@@ -163,16 +163,18 @@ class PhotoStore(
         return fileName
     }
 
-    private fun isSafeFileName(fileName: String): Boolean = fileName.isNotBlank() &&
-        !fileName.contains('/') &&
-        !fileName.contains('\\') &&
-        !fileName.contains("..")
+    private fun isSafeFileName(fileName: String): Boolean =
+        fileName.length <= MAX_FILE_NAME_LENGTH && SAFE_FILE_NAME.matches(fileName) && !fileName.contains("..")
 
     companion object {
         const val PHOTOS_DIR_NAME = "photos"
         const val PHOTO_EXTENSION = ".enc"
         const val THUMB_SUFFIX = ".thumb.enc"
         val ORPHAN_MIN_AGE: Duration = Duration.ofHours(24)
+
+        // Generated names are "<uuid>.enc"; anything else (separators, control chars, hidden files) is rejected.
+        private val SAFE_FILE_NAME = Regex("[A-Za-z0-9][A-Za-z0-9._-]*")
+        private const val MAX_FILE_NAME_LENGTH = 200
 
         fun thumbnailFileName(fileName: String): String = if (fileName.endsWith(PHOTO_EXTENSION)) {
             fileName.removeSuffix(PHOTO_EXTENSION) + THUMB_SUFFIX

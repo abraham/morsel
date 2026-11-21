@@ -18,6 +18,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -63,7 +64,7 @@ class PhotoStoreTest {
             fileNameGenerator = { "meal-photo-1.enc" }
         )
 
-        val fileName = store.importJpeg(fullPlaintext)
+        val fileName = store.importJpeg(fullPlaintext.copyOf())
         assertEquals("meal-photo-1.enc", fileName)
 
         val fullFile = File(photosDir, fileName)
@@ -159,6 +160,40 @@ class PhotoStoreTest {
         assertTrue(File(photosDir, PhotoStore.thumbnailFileName(draft)).exists())
         assertFalse(File(photosDir, old).exists())
         assertFalse(File(photosDir, PhotoStore.thumbnailFileName(old)).exists())
+    }
+
+    @Test
+    fun importJpeg_zeroesCapturedAndProcessedPlaintextBuffers() = runTest {
+        val captured = "CAPTURED_JPEG_WITH_GPS".toByteArray()
+        val processed = ProcessedPhoto(fullJpeg = "FULL".toByteArray(), thumbnailJpeg = "THUMB".toByteArray())
+        val store = PhotoStore(
+            photosDir = photosDir,
+            photoCipher = cipher,
+            photoProcessor = object : PhotoProcessor {
+                override fun process(openStream: () -> InputStream?, extraRotationDegrees: Int) = processed
+            },
+            ioDispatcher = StandardTestDispatcher(testScheduler)
+        )
+
+        val fileName = store.importJpeg(captured)
+
+        assertTrue(captured.all { it == 0.toByte() })
+        assertTrue(processed.fullJpeg.all { it == 0.toByte() })
+        assertTrue(processed.thumbnailJpeg.all { it == 0.toByte() })
+        val decrypted = store.openDecryptedStream(fileName).use { it.readBytes() }
+        assertArrayEquals("FULL".toByteArray(), decrypted)
+    }
+
+    @Test
+    fun openDecryptedStream_rejectsFileNamesOutsideAllowlist() {
+        val store = PhotoStore(
+            photosDir = photosDir,
+            photoCipher = cipher,
+            photoProcessor = StubPhotoProcessor(ByteArray(0), ByteArray(0))
+        )
+        for (name in listOf("", ".hidden.enc", "a b.enc", "photo\u0000.enc", "dir\\x.enc", "x".repeat(201))) {
+            assertThrows(IllegalArgumentException::class.java) { store.openDecryptedStream(name) }
+        }
     }
 
     @Test(expected = IllegalArgumentException::class)
