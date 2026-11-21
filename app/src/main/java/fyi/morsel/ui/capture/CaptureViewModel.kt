@@ -49,8 +49,25 @@ class CaptureViewModel(
     )
     val uiState: StateFlow<CaptureUiState> = _uiState.asStateFlow()
 
+    /**
+     * Reserves the shutter as soon as it is tapped. Capture takes a moment before bytes arrive, so
+     * without this, rapid taps would start overlapping captures. Returns false if a capture can't start.
+     */
+    fun onCaptureStarted(): Boolean {
+        var started = false
+        _uiState.update { state ->
+            started = state.canAddMore
+            if (started) state.copy(isProcessing = true, hasError = false) else state
+        }
+        return started
+    }
+
+    fun onCaptureFailed() {
+        _uiState.update { it.copy(isProcessing = false, hasError = true) }
+    }
+
     fun importCapturedJpeg(jpegBytes: ByteArray, rotationDegrees: Int) {
-        if (!_uiState.value.canAddMore) return
+        // Slot limits are re-checked when the imported photo is added below.
         _uiState.update { it.copy(isProcessing = true, hasError = false) }
         viewModelScope.launch {
             try {

@@ -168,7 +168,9 @@ fun MorselApp(
                 uiState = uiState,
                 imageLoader = imageLoader,
                 returnToEditor = route.returnToEditor,
+                onCaptureStarted = viewModel::onCaptureStarted,
                 onCapturedJpeg = viewModel::importCapturedJpeg,
+                onCaptureFailed = viewModel::onCaptureFailed,
                 onImportUris = { uris ->
                     viewModel.importFromPicker(context.contentResolver, uris)
                 },

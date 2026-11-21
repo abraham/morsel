@@ -8,6 +8,7 @@ import fyi.morsel.ui.MainDispatcherRule
 import java.io.File
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -28,13 +29,7 @@ class CaptureViewModelTest {
     @Test
     fun capturedPhotos_surviveProcessDeathAndRemovalIsPersisted() = runTest {
         val photosDir = tempFolder.newFolder("photos")
-        val photoStore = PhotoStore(
-            photosDir = photosDir,
-            photoCipher = PlaintextPhotoCipher,
-            photoProcessor = PassthroughPhotoProcessor,
-            ioDispatcher = StandardTestDispatcher(testScheduler),
-            externalScope = this
-        )
+        val photoStore = createPhotoStore(photosDir)
         val savedStateHandle = SavedStateHandle()
 
         val original = CaptureViewModel(photoStore, maxPhotos = 3, savedStateHandle = savedStateHandle)
@@ -54,4 +49,41 @@ class CaptureViewModelTest {
         val restoredAgain = CaptureViewModel(photoStore, maxPhotos = 3, savedStateHandle = savedStateHandle)
         assertTrue(restoredAgain.uiState.value.photoFileNames.isEmpty())
     }
+
+    @Test
+    fun shutter_rejectsRepeatTapsUntilCaptureFinishes() = runTest {
+        val viewModel = CaptureViewModel(createPhotoStore(), maxPhotos = 3, savedStateHandle = SavedStateHandle())
+
+        assertTrue(viewModel.onCaptureStarted())
+        assertFalse(viewModel.uiState.value.canAddMore)
+        assertFalse(viewModel.onCaptureStarted())
+
+        viewModel.importCapturedJpeg(byteArrayOf(1, 2, 3), rotationDegrees = 0)
+        advanceUntilIdle()
+
+        assertEquals(1, viewModel.uiState.value.photoFileNames.size)
+        assertTrue(viewModel.onCaptureStarted())
+    }
+
+    @Test
+    fun captureFailure_showsErrorAndReenablesShutter() = runTest {
+        val viewModel = CaptureViewModel(createPhotoStore(), maxPhotos = 3, savedStateHandle = SavedStateHandle())
+
+        assertTrue(viewModel.onCaptureStarted())
+        viewModel.onCaptureFailed()
+
+        val state = viewModel.uiState.value
+        assertTrue(state.hasError)
+        assertFalse(state.isProcessing)
+        assertTrue(state.canAddMore)
+        assertTrue(state.photoFileNames.isEmpty())
+    }
+
+    private fun TestScope.createPhotoStore(photosDir: File = tempFolder.newFolder()) = PhotoStore(
+        photosDir = photosDir,
+        photoCipher = PlaintextPhotoCipher,
+        photoProcessor = PassthroughPhotoProcessor,
+        ioDispatcher = StandardTestDispatcher(testScheduler),
+        externalScope = this
+    )
 }
