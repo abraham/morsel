@@ -25,6 +25,7 @@ Debug builds use the application ID `fyi.morsel.debug`, so they install alongsid
 ./gradlew spotlessCheck lintDebug
 ./gradlew spotlessApply
 ./gradlew testDebugUnitTest verifyReleaseManifestPrivacy assembleDebug assembleRelease
+npm ci && npm run format:check   # Prettier for Markdown, YAML, JSON, and JS (npm run format to fix)
 ```
 
 ## Commit messages
