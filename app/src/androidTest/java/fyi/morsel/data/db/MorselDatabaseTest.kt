@@ -2,8 +2,10 @@ package fyi.morsel.data.db
 
 import android.content.Context
 import android.database.sqlite.SQLiteConstraintException
+import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import fyi.morsel.data.MealRepository
 import fyi.morsel.data.RoomTransactionRunner
 import java.io.File
@@ -12,6 +14,7 @@ import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -125,6 +128,26 @@ class MorselDatabaseTest {
         assertTrue(reopened.mealDao().getAllPhotoFileNames().isEmpty())
     }
 
+    @Test
+    fun create_defersKeyLoadingUntilFirstQueryOffMainThread() = runTest {
+        // setUp's database is never queried, so the deferred key file must not exist yet.
+        database?.close()
+        assertFalse(keyFile.exists())
+
+        val keyWrapper = ThreadRecordingKeyWrapper(AndroidKeystoreKeyWrapper(keyAlias))
+        val provider = DatabaseKeyProvider(keyFile = keyFile, keyWrapper = keyWrapper)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            database = MorselDatabase.create(context, provider, databaseName = dbName)
+        }
+        assertTrue(keyWrapper.callsOnMainThread.isEmpty())
+        assertFalse(keyFile.exists())
+
+        database!!.mealDao().getAllPhotoFileNames()
+
+        assertTrue(keyFile.exists())
+        assertEquals(listOf(false), keyWrapper.callsOnMainThread)
+    }
+
     @Test(expected = SQLiteConstraintException::class)
     fun mealPhotos_enforceUniqueMealIdAndPosition() = runTest {
         val dao = database!!.mealDao()
@@ -143,5 +166,19 @@ class MorselDatabaseTest {
                 MealPhotoEntity(mealId = mealId, fileName = "b.enc", position = 0, createdAt = now)
             )
         )
+    }
+}
+
+private class ThreadRecordingKeyWrapper(private val delegate: KeyWrapper) : KeyWrapper {
+    val callsOnMainThread = CopyOnWriteArrayList<Boolean>()
+
+    override fun encrypt(plaintext: ByteArray): WrappedSecret {
+        callsOnMainThread.add(Looper.myLooper() == Looper.getMainLooper())
+        return delegate.encrypt(plaintext)
+    }
+
+    override fun decrypt(wrapped: WrappedSecret): ByteArray {
+        callsOnMainThread.add(Looper.myLooper() == Looper.getMainLooper())
+        return delegate.decrypt(wrapped)
     }
 }

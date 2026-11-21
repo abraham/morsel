@@ -27,33 +27,32 @@ abstract class MorselDatabase : RoomDatabase() {
             keyProvider: DatabaseKeyProvider,
             databaseName: String = DATABASE_NAME
         ): MorselDatabase {
-            System.loadLibrary("sqlcipher")
+            // Native library loading and Keystore unwrapping run on Room's query executor when the
+            // database is first opened, keeping them off the main thread during app startup.
+            val factory = DeferredOpenHelperFactory {
+                System.loadLibrary("sqlcipher")
 
-            val passphrase = keyProvider.getOrCreatePassphrase()
-            // TRUNCATE mode keeps a single SQLite connection so the passphrase array can be
-            // wiped immediately after SQLCipher keys the connection in postKey.
-            val hook = object : SQLiteDatabaseHook {
-                override fun preKey(connection: SQLiteConnection) = Unit
+                val passphrase = keyProvider.getOrCreatePassphrase()
+                // TRUNCATE mode keeps a single SQLite connection so the passphrase array can be
+                // wiped immediately after SQLCipher keys the connection in postKey.
+                val hook = object : SQLiteDatabaseHook {
+                    override fun preKey(connection: SQLiteConnection) = Unit
 
-                override fun postKey(connection: SQLiteConnection) {
-                    passphrase.fill(0)
+                    override fun postKey(connection: SQLiteConnection) {
+                        passphrase.fill(0)
+                    }
                 }
+                SupportOpenHelperFactory(passphrase, hook, false)
             }
-            val factory = SupportOpenHelperFactory(passphrase, hook, false)
 
-            return try {
-                Room.databaseBuilder(
-                    context.applicationContext,
-                    MorselDatabase::class.java,
-                    databaseName
-                )
-                    .openHelperFactory(factory)
-                    .setJournalMode(JournalMode.TRUNCATE)
-                    .build()
-            } catch (e: Throwable) {
-                passphrase.fill(0)
-                throw e
-            }
+            return Room.databaseBuilder(
+                context.applicationContext,
+                MorselDatabase::class.java,
+                databaseName
+            )
+                .openHelperFactory(factory)
+                .setJournalMode(JournalMode.TRUNCATE)
+                .build()
         }
     }
 }
