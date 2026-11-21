@@ -1,13 +1,17 @@
 package fyi.morsel
 
+import android.os.Bundle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.os.bundleOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
@@ -16,6 +20,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import coil3.ImageLoader
 import fyi.morsel.data.Meal
+import fyi.morsel.data.MealPhoto
 import fyi.morsel.data.MealRepository
 import fyi.morsel.data.photo.PhotoStore
 import fyi.morsel.ui.capture.CaptureScreen
@@ -26,6 +31,7 @@ import fyi.morsel.ui.editor.EditorViewModel
 import fyi.morsel.ui.log.LogScreen
 import fyi.morsel.ui.log.LogViewModel
 import java.time.Clock
+import java.time.Instant
 import java.time.ZoneId
 import kotlinx.serialization.Serializable
 
@@ -40,6 +46,48 @@ data class EditorRoute(val mealId: Long? = null, val initialPhotoFileNames: List
 
 private const val CAPTURED_PHOTOS_RESULT_KEY = "captured_photos_result"
 
+/** Saves the editor → log undo handoff so a configuration change can't drop it before it is consumed. */
+private val DeletedMealSaver = Saver<Meal?, Bundle>(
+    save = { meal ->
+        meal?.let {
+            bundleOf(
+                "id" to it.id,
+                "description" to it.description,
+                "eatenAt" to it.eatenAt.toEpochMilli(),
+                "createdAt" to it.createdAt.toEpochMilli(),
+                "updatedAt" to it.updatedAt.toEpochMilli(),
+                "photoIds" to it.photos.map(MealPhoto::id).toLongArray(),
+                "photoFileNames" to ArrayList(it.photos.map(MealPhoto::fileName)),
+                "photoPositions" to it.photos.map(MealPhoto::position).toIntArray(),
+                "photoCreatedAts" to it.photos.map { photo -> photo.createdAt.toEpochMilli() }.toLongArray()
+            )
+        }
+    },
+    restore = { bundle ->
+        val mealId = bundle.getLong("id")
+        val photoIds = bundle.getLongArray("photoIds") ?: LongArray(0)
+        val fileNames = bundle.getStringArrayList("photoFileNames").orEmpty()
+        val positions = bundle.getIntArray("photoPositions") ?: IntArray(0)
+        val photoCreatedAts = bundle.getLongArray("photoCreatedAts") ?: LongArray(0)
+        Meal(
+            id = mealId,
+            description = bundle.getString("description").orEmpty(),
+            eatenAt = Instant.ofEpochMilli(bundle.getLong("eatenAt")),
+            createdAt = Instant.ofEpochMilli(bundle.getLong("createdAt")),
+            updatedAt = Instant.ofEpochMilli(bundle.getLong("updatedAt")),
+            photos = photoIds.indices.map { index ->
+                MealPhoto(
+                    id = photoIds[index],
+                    mealId = mealId,
+                    fileName = fileNames[index],
+                    position = positions[index],
+                    createdAt = Instant.ofEpochMilli(photoCreatedAts[index])
+                )
+            }
+        )
+    }
+)
+
 @Composable
 fun MorselApp(
     mealRepository: MealRepository,
@@ -50,7 +98,7 @@ fun MorselApp(
     zoneId: ZoneId = ZoneId.systemDefault()
 ) {
     val navController = rememberNavController()
-    var pendingDeletedMeal by remember { mutableStateOf<Meal?>(null) }
+    var pendingDeletedMeal by rememberSaveable(stateSaver = DeletedMealSaver) { mutableStateOf<Meal?>(null) }
 
     NavHost(
         navController = navController,

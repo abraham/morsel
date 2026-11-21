@@ -3,9 +3,13 @@ package fyi.morsel.ui.capture
 import android.content.ContentResolver
 import android.net.Uri
 import android.util.Log
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import fyi.morsel.data.MealRepository
 import fyi.morsel.data.photo.PhotoStore
 import kotlinx.coroutines.CancellationException
@@ -28,10 +32,21 @@ data class CaptureUiState(
         get() = remainingSlots > 0 && !isProcessing
 }
 
-class CaptureViewModel(private val photoStore: PhotoStore, maxPhotos: Int = MealRepository.MAX_PHOTOS_PER_MEAL) :
-    ViewModel() {
+class CaptureViewModel(
+    private val photoStore: PhotoStore,
+    maxPhotos: Int = MealRepository.MAX_PHOTOS_PER_MEAL,
+    private val savedStateHandle: SavedStateHandle
+) : ViewModel() {
     private val cappedMaxPhotos = maxPhotos.coerceIn(1, MealRepository.MAX_PHOTOS_PER_MEAL)
-    private val _uiState = MutableStateFlow(CaptureUiState(maxPhotos = cappedMaxPhotos))
+
+    // Captured photos are mirrored into SavedStateHandle so they survive process death, which is
+    // common while the external Photo Picker is in the foreground.
+    private val _uiState = MutableStateFlow(
+        CaptureUiState(
+            photoFileNames = savedStateHandle.get<ArrayList<String>>(KEY_PHOTOS).orEmpty().take(cappedMaxPhotos),
+            maxPhotos = cappedMaxPhotos
+        )
+    )
     val uiState: StateFlow<CaptureUiState> = _uiState.asStateFlow()
 
     fun importCapturedJpeg(jpegBytes: ByteArray, rotationDegrees: Int) {
@@ -52,6 +67,7 @@ class CaptureViewModel(private val photoStore: PhotoStore, maxPhotos: Int = Meal
                         state.copy(isProcessing = false)
                     }
                 }
+                persistPhotos()
                 if (overflow) {
                     photoStore.deletePhotos(listOf(fileName))
                 }
@@ -96,6 +112,7 @@ class CaptureViewModel(private val photoStore: PhotoStore, maxPhotos: Int = Meal
                     hasError = failed
                 )
             }
+            persistPhotos()
             if (overflow.isNotEmpty()) {
                 photoStore.deletePhotos(overflow)
             }
@@ -109,6 +126,7 @@ class CaptureViewModel(private val photoStore: PhotoStore, maxPhotos: Int = Meal
             removed = next.size != state.photoFileNames.size
             state.copy(photoFileNames = next)
         }
+        persistPhotos()
         if (removed) {
             photoStore.deletePhotos(listOf(fileName))
         }
@@ -118,19 +136,29 @@ class CaptureViewModel(private val photoStore: PhotoStore, maxPhotos: Int = Meal
         val toDelete = _uiState.value.photoFileNames
         if (toDelete.isEmpty()) return
         _uiState.update { it.copy(photoFileNames = emptyList()) }
+        persistPhotos()
         photoStore.deletePhotos(toDelete)
+    }
+
+    private fun persistPhotos() {
+        savedStateHandle[KEY_PHOTOS] = ArrayList(_uiState.value.photoFileNames)
     }
 
     companion object {
         private const val TAG = "CaptureViewModel"
+        private const val KEY_PHOTOS = "capture_photos"
 
         fun factory(
             photoStore: PhotoStore,
             maxPhotos: Int = MealRepository.MAX_PHOTOS_PER_MEAL
-        ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                CaptureViewModel(photoStore = photoStore, maxPhotos = maxPhotos) as T
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                CaptureViewModel(
+                    photoStore = photoStore,
+                    maxPhotos = maxPhotos,
+                    savedStateHandle = createSavedStateHandle()
+                )
+            }
         }
     }
 }

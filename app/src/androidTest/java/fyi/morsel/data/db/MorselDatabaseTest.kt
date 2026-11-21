@@ -150,14 +150,15 @@ class MorselDatabaseTest {
 
     @Test
     fun reopeningConnection_rekeysAfterFirstConnectionWasKeyed() = runTest {
-        val db = database!!
-        db.mealDao().insertMeal(
-            MealEntity(description = "Rekey", eatenAt = 1L, createdAt = 1L, updatedAt = 1L)
+        // Uses the raw helper rather than DAOs so no Room background work (e.g. invalidation
+        // refreshes after a write) races with closing the helper underneath it.
+        val helper = database!!.openHelper
+        helper.writableDatabase.execSQL(
+            "INSERT INTO meals (description, eaten_at, created_at, updated_at) VALUES ('Rekey', 1, 1, 1)"
         )
 
         // Every new SQLCipher connection is keyed from the same passphrase buffer, so reopening
         // fails with "file is not a database" if the buffer was left wiped by the first connection.
-        val helper = db.openHelper
         helper.close()
         val count = helper.writableDatabase.query("SELECT COUNT(*) FROM meals").use { cursor ->
             cursor.moveToFirst()

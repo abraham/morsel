@@ -53,6 +53,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -102,10 +103,10 @@ fun EditorScreen(
     onDiscardAndNavigateBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var showDiscardDialog by remember { mutableStateOf(false) }
-    var showDatePicker by remember { mutableStateOf(false) }
-    var pickedUtcDateMillis by remember { mutableStateOf<Long?>(null) }
-    var fullScreenPhotoFileName by remember { mutableStateOf<String?>(null) }
+    var showDiscardDialog by rememberSaveable { mutableStateOf(false) }
+    var showDatePicker by rememberSaveable { mutableStateOf(false) }
+    var pickedUtcDateMillis by rememberSaveable { mutableStateOf<Long?>(null) }
+    var fullScreenPhotoFileName by rememberSaveable { mutableStateOf<String?>(null) }
 
     val singlePhotoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
