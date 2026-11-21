@@ -148,6 +148,24 @@ class MorselDatabaseTest {
         assertEquals(listOf(false), keyWrapper.callsOnMainThread)
     }
 
+    @Test
+    fun reopeningConnection_rekeysAfterFirstConnectionWasKeyed() = runTest {
+        val db = database!!
+        db.mealDao().insertMeal(
+            MealEntity(description = "Rekey", eatenAt = 1L, createdAt = 1L, updatedAt = 1L)
+        )
+
+        // Every new SQLCipher connection is keyed from the same passphrase buffer, so reopening
+        // fails with "file is not a database" if the buffer was left wiped by the first connection.
+        val helper = db.openHelper
+        helper.close()
+        val count = helper.writableDatabase.query("SELECT COUNT(*) FROM meals").use { cursor ->
+            cursor.moveToFirst()
+            cursor.getInt(0)
+        }
+        assertEquals(1, count)
+    }
+
     @Test(expected = SQLiteConstraintException::class)
     fun mealPhotos_enforceUniqueMealIdAndPosition() = runTest {
         val dao = database!!.mealDao()

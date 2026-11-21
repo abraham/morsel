@@ -32,17 +32,25 @@ abstract class MorselDatabase : RoomDatabase() {
             val factory = DeferredOpenHelperFactory {
                 System.loadLibrary("sqlcipher")
 
-                val passphrase = keyProvider.getOrCreatePassphrase()
-                // TRUNCATE mode keeps a single SQLite connection so the passphrase array can be
-                // wiped immediately after SQLCipher keys the connection in postKey.
+                // SQLCipher keys every new connection (first open, reopen, extra pool connections)
+                // from this same array. Fill it just before keying and wipe it right after, so each
+                // connection gets the real passphrase without it lingering in memory between opens.
+                val passphraseBuffer = ByteArray(DatabaseKeyProvider.PASSPHRASE_BYTES)
                 val hook = object : SQLiteDatabaseHook {
-                    override fun preKey(connection: SQLiteConnection) = Unit
+                    override fun preKey(connection: SQLiteConnection) {
+                        val passphrase = keyProvider.getOrCreatePassphrase()
+                        try {
+                            passphrase.copyInto(passphraseBuffer)
+                        } finally {
+                            passphrase.fill(0)
+                        }
+                    }
 
                     override fun postKey(connection: SQLiteConnection) {
-                        passphrase.fill(0)
+                        passphraseBuffer.fill(0)
                     }
                 }
-                SupportOpenHelperFactory(passphrase, hook, false)
+                SupportOpenHelperFactory(passphraseBuffer, hook, false)
             }
 
             return Room.databaseBuilder(
