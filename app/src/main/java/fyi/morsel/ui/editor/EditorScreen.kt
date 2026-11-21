@@ -53,6 +53,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,6 +79,7 @@ import coil3.compose.AsyncImage
 import fyi.morsel.R
 import fyi.morsel.data.MealRepository
 import fyi.morsel.data.photo.EncryptedPhotoRequest
+import fyi.morsel.ui.common.DarkSystemBarsEffect
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.DayHeaderLabel
 import java.time.Clock
@@ -102,20 +104,22 @@ fun EditorScreen(
     onDiscardAndNavigateBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var showDiscardDialog by remember { mutableStateOf(false) }
-    var showDatePicker by remember { mutableStateOf(false) }
-    var pickedUtcDateMillis by remember { mutableStateOf<Long?>(null) }
-    var fullScreenPhotoFileName by remember { mutableStateOf<String?>(null) }
+    var showDiscardDialog by rememberSaveable { mutableStateOf(false) }
+    var showDatePicker by rememberSaveable { mutableStateOf(false) }
+    var pickedUtcDateMillis by rememberSaveable { mutableStateOf<Long?>(null) }
+    var fullScreenPhotoFileName by rememberSaveable { mutableStateOf<String?>(null) }
 
+    // Contracts are remembered because rememberLauncherForActivityResult re-registers the launcher
+    // whenever the contract instance changes, which would otherwise happen on every recomposition.
     val singlePhotoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
+        contract = remember { ActivityResultContracts.PickVisualMedia() }
     ) { uri ->
         if (uri != null) onAddFromGallery(listOf(uri))
     }
 
     val multiMax = uiState.remainingPhotoSlots.coerceAtLeast(2)
     val multiPhotoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = multiMax)
+        contract = remember(multiMax) { ActivityResultContracts.PickMultipleVisualMedia(maxItems = multiMax) }
     ) { uris ->
         if (uris.isNotEmpty()) onAddFromGallery(uris)
     }
@@ -378,8 +382,9 @@ fun EditorScreen(
     if (previewFileName != null && imageLoader != null) {
         Dialog(
             onDismissRequest = { fullScreenPhotoFileName = null },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
+            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
         ) {
+            DarkSystemBarsEffect()
             Box(
                 modifier = Modifier
                     .fillMaxSize()

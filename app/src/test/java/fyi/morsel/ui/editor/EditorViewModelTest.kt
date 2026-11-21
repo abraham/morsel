@@ -1,22 +1,22 @@
 package fyi.morsel.ui.editor
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import fyi.morsel.data.FakeMealDao
 import fyi.morsel.data.MealRepository
 import fyi.morsel.data.MutableClock
 import fyi.morsel.data.RecordingTransactionRunner
 import fyi.morsel.data.TransactionRunner
-import fyi.morsel.data.photo.PhotoCipher
-import fyi.morsel.data.photo.PhotoProcessor
+import fyi.morsel.data.photo.PassthroughPhotoProcessor
 import fyi.morsel.data.photo.PhotoStore
-import fyi.morsel.data.photo.ProcessedPhoto
+import fyi.morsel.data.photo.PlaintextPhotoCipher
 import fyi.morsel.ui.MainDispatcherRule
 import fyi.morsel.ui.common.DateTimeFormatting
 import java.io.File
 import java.io.IOException
-import java.io.InputStream
-import java.io.OutputStream
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -55,7 +55,13 @@ class EditorViewModelTest {
 
     @Test
     fun createMode_requiresNonBlankDescriptionAndSavesTrimmedMeal() = runTest {
-        val viewModel = EditorViewModel(mealId = null, mealRepository = repository, clock = clock)
+        val viewModel =
+            EditorViewModel(
+                mealId = null,
+                mealRepository = repository,
+                clock = clock,
+                savedStateHandle = SavedStateHandle()
+            )
 
         assertFalse(viewModel.uiState.value.isEditMode)
         assertFalse(viewModel.uiState.value.canSave)
@@ -89,7 +95,13 @@ class EditorViewModelTest {
         val createdAt = clock.instant()
         clock.advance(Duration.ofMinutes(20))
 
-        val viewModel = EditorViewModel(mealId = mealId, mealRepository = repository, clock = clock)
+        val viewModel =
+            EditorViewModel(
+                mealId = mealId,
+                mealRepository = repository,
+                clock = clock,
+                savedStateHandle = SavedStateHandle()
+            )
         assertTrue(viewModel.uiState.value.isEditMode)
         assertFalse(viewModel.uiState.value.isLoading)
         assertFalse(viewModel.uiState.value.hasUnsavedChanges)
@@ -112,7 +124,13 @@ class EditorViewModelTest {
     @Test
     fun editMode_deleteRemovesMealAndEmitsDeletedEvent() = runTest {
         val mealId = repository.createMeal("Berry smoothie")
-        val viewModel = EditorViewModel(mealId = mealId, mealRepository = repository, clock = clock)
+        val viewModel =
+            EditorViewModel(
+                mealId = mealId,
+                mealRepository = repository,
+                clock = clock,
+                savedStateHandle = SavedStateHandle()
+            )
 
         viewModel.delete()
         val event = viewModel.events.first()
@@ -123,14 +141,26 @@ class EditorViewModelTest {
 
     @Test
     fun editMode_missingMealEmitsNotFound() = runTest {
-        val viewModel = EditorViewModel(mealId = 404L, mealRepository = repository, clock = clock)
+        val viewModel =
+            EditorViewModel(
+                mealId = 404L,
+                mealRepository = repository,
+                clock = clock,
+                savedStateHandle = SavedStateHandle()
+            )
         assertEquals(EditorEvent.NotFound, viewModel.events.first())
     }
 
     @Test
     fun save_failureShowsErrorAndAllowsRetryWithoutNavigating() = runTest {
         val failingRepository = MealRepository(FakeMealDao(), FailingTransactionRunner, clock)
-        val viewModel = EditorViewModel(mealId = null, mealRepository = failingRepository, clock = clock)
+        val viewModel =
+            EditorViewModel(
+                mealId = null,
+                mealRepository = failingRepository,
+                clock = clock,
+                savedStateHandle = SavedStateHandle()
+            )
         viewModel.onDescriptionChange("Lentil soup")
 
         viewModel.save()
@@ -147,7 +177,13 @@ class EditorViewModelTest {
         val dao = FakeMealDao()
         val mealId = MealRepository(dao, RecordingTransactionRunner(), clock).createMeal("Pho")
         val failingRepository = MealRepository(dao, FailingTransactionRunner, clock)
-        val viewModel = EditorViewModel(mealId = mealId, mealRepository = failingRepository, clock = clock)
+        val viewModel =
+            EditorViewModel(
+                mealId = mealId,
+                mealRepository = failingRepository,
+                clock = clock,
+                savedStateHandle = SavedStateHandle()
+            )
 
         viewModel.delete()
 
@@ -182,22 +218,25 @@ class EditorViewModelTest {
         val ioDispatcher = StandardTestDispatcher(testScheduler)
         val photoStore = PhotoStore(
             photosDir = photosDir,
-            photoCipher = UnusedPhotoCipher,
-            photoProcessor = UnusedPhotoProcessor,
+            photoCipher = PlaintextPhotoCipher,
+            photoProcessor = PassthroughPhotoProcessor,
             ioDispatcher = ioDispatcher,
             externalScope = this
         )
         val viewModelStore = ViewModelStore()
-        val viewModel = ViewModelProvider.create(
-            viewModelStore,
-            EditorViewModel.factory(
-                mealId = null,
-                mealRepository = repository,
-                photoStore = photoStore,
-                initialPhotoFileNames = listOf("draft.enc"),
-                clock = clock
-            )
-        )[EditorViewModel::class]
+        val factory = viewModelFactory {
+            initializer {
+                EditorViewModel(
+                    mealId = null,
+                    mealRepository = repository,
+                    photoStore = photoStore,
+                    initialPhotoFileNames = listOf("draft.enc"),
+                    clock = clock,
+                    savedStateHandle = SavedStateHandle()
+                )
+            }
+        }
+        val viewModel = ViewModelProvider.create(viewModelStore, factory)[EditorViewModel::class]
 
         // Mirrors MorselApp: discard, then popBackStack() clears the ViewModel before cleanup runs.
         viewModel.discardUnsavedPhotos()
@@ -209,12 +248,96 @@ class EditorViewModelTest {
     }
 
     @Test
+    fun createMode_restoresDraftAndUncommittedPhotosAfterProcessDeath() = runTest {
+        val photosDir = tempFolder.newFolder("photos")
+        val photoFiles = listOf("picked.enc", "camera.enc").map { name ->
+            File(photosDir, name).apply { writeBytes(byteArrayOf(1)) }
+        }
+        val photoStore = PhotoStore(
+            photosDir = photosDir,
+            photoCipher = PlaintextPhotoCipher,
+            photoProcessor = PassthroughPhotoProcessor,
+            ioDispatcher = StandardTestDispatcher(testScheduler),
+            externalScope = this
+        )
+        val savedStateHandle = SavedStateHandle()
+        val eatenAt = Instant.parse("2026-11-21T17:15:00Z")
+        val original = EditorViewModel(
+            mealId = null,
+            mealRepository = repository,
+            photoStore = photoStore,
+            initialPhotoFileNames = listOf("picked.enc"),
+            clock = clock,
+            savedStateHandle = savedStateHandle
+        )
+        original.onDescriptionChange("Ramen")
+        original.onEatenAtChange(eatenAt)
+        original.onPhotosAdded(listOf("camera.enc"))
+
+        // A new process recreates the ViewModel later with the same route args and saved state.
+        clock.advance(Duration.ofHours(1))
+        val restored = EditorViewModel(
+            mealId = null,
+            mealRepository = repository,
+            photoStore = photoStore,
+            initialPhotoFileNames = listOf("picked.enc"),
+            clock = clock,
+            savedStateHandle = savedStateHandle
+        )
+
+        val state = restored.uiState.value
+        assertEquals("Ramen", state.description)
+        assertEquals(eatenAt, state.eatenAt)
+        assertEquals(listOf("picked.enc", "camera.enc"), state.photoFileNames)
+        assertTrue(state.hasUnsavedChanges)
+
+        restored.discardUnsavedPhotos()
+        advanceUntilIdle()
+        photoFiles.forEach { assertFalse(it.exists()) }
+    }
+
+    @Test
+    fun editMode_restoresDraftOnTopOfSavedMealAfterProcessDeath() = runTest {
+        val mealId = repository.createMeal("Salad", photoFileNames = listOf("saved.enc"))
+        val createdAt = clock.instant()
+        val savedStateHandle = SavedStateHandle()
+        val original = EditorViewModel(
+            mealId = mealId,
+            mealRepository = repository,
+            clock = clock,
+            savedStateHandle = savedStateHandle
+        )
+        original.onDescriptionChange("Caesar salad")
+        original.onPhotosAdded(listOf("new.enc"))
+
+        val restored = EditorViewModel(
+            mealId = mealId,
+            mealRepository = repository,
+            clock = clock,
+            savedStateHandle = savedStateHandle
+        )
+
+        val state = restored.uiState.value
+        assertFalse(state.isLoading)
+        assertEquals("Caesar salad", state.description)
+        assertEquals(listOf("saved.enc", "new.enc"), state.photoFileNames)
+        assertEquals(createdAt, state.createdAt)
+        assertTrue(state.hasUnsavedChanges)
+
+        // The unsaved-changes baseline still comes from the stored meal.
+        restored.onDescriptionChange("Salad")
+        restored.onRemovePhoto("new.enc")
+        assertFalse(restored.uiState.value.hasUnsavedChanges)
+    }
+
+    @Test
     fun editorPhotos_capsAtFiveAndUpdatesUnsavedChanges() = runTest {
         val viewModel = EditorViewModel(
             mealId = null,
             mealRepository = repository,
             initialPhotoFileNames = listOf("p1.enc", "p2.enc"),
-            clock = clock
+            clock = clock,
+            savedStateHandle = SavedStateHandle()
         )
 
         assertTrue(viewModel.uiState.value.hasUnsavedChanges)
@@ -235,19 +358,6 @@ class EditorViewModelTest {
         )
         assertTrue(viewModel.uiState.value.canAddPhoto)
     }
-}
-
-private object UnusedPhotoCipher : PhotoCipher {
-    override fun newEncryptingStream(output: OutputStream, associatedData: ByteArray): OutputStream =
-        throw UnsupportedOperationException()
-
-    override fun newDecryptingStream(input: InputStream, associatedData: ByteArray): InputStream =
-        throw UnsupportedOperationException()
-}
-
-private object UnusedPhotoProcessor : PhotoProcessor {
-    override fun process(openStream: () -> InputStream?, extraRotationDegrees: Int): ProcessedPhoto =
-        throw UnsupportedOperationException()
 }
 
 private object FailingTransactionRunner : TransactionRunner {

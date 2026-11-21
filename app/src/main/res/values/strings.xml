@@ -41,6 +41,7 @@
     <string name="capture_permission_title">Camera access is optional</string>
     <string name="capture_permission_body">Allow camera access to snap your meal, choose from your gallery, or skip photos altogether.</string>
     <string name="capture_grant_permission">Allow camera</string>
+    <string name="capture_open_settings">Open settings</string>
     <string name="editor_photos_label">Photos (%1$d/%2$d)</string>
     <string name="editor_add_camera">Take photo</string>
     <string name="editor_add_gallery">Choose photo</string>

@@ -1,9 +1,14 @@
 package fyi.morsel.ui.capture
 
 import android.Manifest
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.Settings
+import android.util.Log
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -70,19 +75,28 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import fyi.morsel.R
 import fyi.morsel.data.photo.EncryptedPhotoRequest
+import fyi.morsel.ui.common.DarkSystemBarsEffect
+import java.util.concurrent.Executor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asExecutor
 
 @Composable
 fun CaptureScreen(
     uiState: CaptureUiState,
     imageLoader: ImageLoader?,
     returnToEditor: Boolean,
+    onCaptureStarted: () -> Boolean,
     onCapturedJpeg: (ByteArray, Int) -> Unit,
+    onCaptureFailed: () -> Unit,
     onImportUris: (List<Uri>) -> Unit,
     onRemovePhoto: (String) -> Unit,
     onSkip: () -> Unit,
@@ -91,18 +105,20 @@ fun CaptureScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var hasCameraPermission by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
-                PackageManager.PERMISSION_GRANTED
-        )
-    }
+    val activity = LocalActivity.current
+    var hasCameraPermission by remember { mutableStateOf(context.hasCameraPermission()) }
+    var permissionPermanentlyDenied by remember { mutableStateOf(false) }
     var cameraUnavailable by remember { mutableStateOf(false) }
 
+    // Contracts are remembered because rememberLauncherForActivityResult re-registers the launcher
+    // whenever the contract instance changes, which would otherwise happen on every recomposition.
     val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
+        contract = remember { ActivityResultContracts.RequestPermission() }
     ) { granted ->
         hasCameraPermission = granted
+        // A denial without a rationale means Android won't show the dialog again, so only Settings can grant it.
+        permissionPermanentlyDenied = !granted && activity != null &&
+            !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.CAMERA)
     }
 
     LaunchedEffect(Unit) {
@@ -111,15 +127,21 @@ fun CaptureScreen(
         }
     }
 
+    // The permission may have been granted or revoked in system Settings while the app was paused.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        hasCameraPermission = context.hasCameraPermission()
+        if (hasCameraPermission) permissionPermanentlyDenied = false
+    }
+
     val singlePhotoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
+        contract = remember { ActivityResultContracts.PickVisualMedia() }
     ) { uri ->
         if (uri != null) onImportUris(listOf(uri))
     }
 
     val multiMax = uiState.remainingSlots.coerceAtLeast(2)
     val multiPhotoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = multiMax)
+        contract = remember(multiMax) { ActivityResultContracts.PickMultipleVisualMedia(maxItems = multiMax) }
     ) { uris ->
         if (uris.isNotEmpty()) onImportUris(uris)
     }
@@ -140,6 +162,7 @@ fun CaptureScreen(
     }
 
     BackHandler(onBack = onCancel)
+    DarkSystemBarsEffect()
 
     Box(
         modifier = modifier
@@ -155,7 +178,14 @@ fun CaptureScreen(
         } else {
             CameraPermissionFallback(
                 permissionDenied = !hasCameraPermission,
-                onRequestPermission = { permissionLauncher.launch(Manifest.permission.CAMERA) },
+                permissionPermanentlyDenied = permissionPermanentlyDenied,
+                onRequestPermission = {
+                    if (permissionPermanentlyDenied) {
+                        context.openAppSettings()
+                    } else {
+                        permissionLauncher.launch(Manifest.permission.CAMERA)
+                    }
+                },
                 onOpenGallery = openGallery,
                 canOpenGallery = uiState.canAddMore,
                 modifier = Modifier.fillMaxSize()
@@ -293,18 +323,22 @@ fun CaptureScreen(
                 }
 
                 // Shutter button captures directly to memory via OnImageCapturedCallback.
+                val canCapture = hasCameraPermission && !cameraUnavailable && uiState.canAddMore
                 Surface(
                     onClick = {
-                        if (hasCameraPermission && !cameraUnavailable && uiState.canAddMore) {
+                        if (hasCameraPermission && !cameraUnavailable && onCaptureStarted()) {
                             captureToMemory(
                                 imageCapture = imageCapture,
-                                executor = ContextCompat.getMainExecutor(context),
+                                mainExecutor = ContextCompat.getMainExecutor(context),
                                 onSuccess = onCapturedJpeg,
-                                onError = {}
+                                onError = { error ->
+                                    Log.e(TAG, "Photo capture failed", error)
+                                    onCaptureFailed()
+                                }
                             )
                         }
                     },
-                    enabled = hasCameraPermission && !cameraUnavailable && uiState.canAddMore,
+                    enabled = canCapture,
                     shape = CircleShape,
                     color = if (uiState.canAddMore) Color.White else Color.White.copy(alpha = 0.35f),
                     border = BorderStroke(4.dp, Color.White.copy(alpha = 0.5f)),
@@ -351,31 +385,45 @@ private fun CameraPreviewView(
     DisposableEffect(lifecycleOwner, previewView, imageCapture) {
         val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
         var provider: ProcessCameraProvider? = null
-        val executor = ContextCompat.getMainExecutor(context)
+        // Both the listener and onDispose run on the main thread, so a plain flag is enough.
+        var disposed = false
 
         cameraProviderFuture.addListener(
             {
+                // The provider can arrive after the screen is gone; binding then would leak the camera.
+                if (disposed) return@addListener
                 try {
                     val cameraProvider = cameraProviderFuture.get()
-                    provider = cameraProvider
+                    val cameraSelector = when {
+                        cameraProvider.hasCamera(
+                            CameraSelector.DEFAULT_BACK_CAMERA
+                        ) -> CameraSelector.DEFAULT_BACK_CAMERA
+
+                        cameraProvider.hasCamera(
+                            CameraSelector.DEFAULT_FRONT_CAMERA
+                        ) -> CameraSelector.DEFAULT_FRONT_CAMERA
+
+                        else -> {
+                            onCameraUnavailable()
+                            return@addListener
+                        }
+                    }
                     val preview = Preview.Builder().build().also {
                         it.surfaceProvider = previewView.surfaceProvider
                     }
+                    provider = cameraProvider
                     cameraProvider.unbindAll()
-                    cameraProvider.bindToLifecycle(
-                        lifecycleOwner,
-                        CameraSelector.DEFAULT_BACK_CAMERA,
-                        preview,
-                        imageCapture
-                    )
-                } catch (_: Throwable) {
+                    cameraProvider.bindToLifecycle(lifecycleOwner, cameraSelector, preview, imageCapture)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Camera unavailable", e)
                     onCameraUnavailable()
                 }
             },
-            executor
+            ContextCompat.getMainExecutor(context)
         )
 
         onDispose {
+            disposed = true
             provider?.unbindAll()
         }
     }
@@ -389,6 +437,7 @@ private fun CameraPreviewView(
 @Composable
 private fun CameraPermissionFallback(
     permissionDenied: Boolean,
+    permissionPermanentlyDenied: Boolean,
     onRequestPermission: () -> Unit,
     onOpenGallery: () -> Unit,
     canOpenGallery: Boolean,
@@ -423,7 +472,15 @@ private fun CameraPermissionFallback(
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (permissionDenied) {
                 Button(onClick = onRequestPermission) {
-                    Text(text = stringResource(R.string.capture_grant_permission))
+                    Text(
+                        text = stringResource(
+                            if (permissionPermanentlyDenied) {
+                                R.string.capture_open_settings
+                            } else {
+                                R.string.capture_grant_permission
+                            }
+                        )
+                    )
                 }
             }
             OutlinedButton(
@@ -493,29 +550,46 @@ private fun CaptureThumbnailItem(fileName: String, imageLoader: ImageLoader?, on
     }
 }
 
+private const val TAG = "CaptureScreen"
+
+private fun Context.hasCameraPermission(): Boolean =
+    ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+
+private fun Context.openAppSettings() {
+    startActivity(
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
+    )
+}
+
+/**
+ * Captures a JPEG into memory. The multi-megabyte buffer copy runs on a background thread, and
+ * results are delivered back on [mainExecutor].
+ */
 private fun captureToMemory(
     imageCapture: ImageCapture,
-    executor: java.util.concurrent.Executor,
+    mainExecutor: Executor,
     onSuccess: (ByteArray, Int) -> Unit,
-    onError: (ImageCaptureException) -> Unit
+    onError: (Exception) -> Unit
 ) {
     imageCapture.takePicture(
-        executor,
+        Dispatchers.Default.asExecutor(),
         object : ImageCapture.OnImageCapturedCallback() {
             override fun onCaptureSuccess(image: ImageProxy) {
-                try {
+                val (bytes, rotationDegrees) = try {
                     val buffer = image.planes[0].buffer
                     buffer.rewind()
-                    val bytes = ByteArray(buffer.remaining())
-                    buffer.get(bytes)
-                    onSuccess(bytes, image.imageInfo.rotationDegrees)
+                    ByteArray(buffer.remaining()).also(buffer::get) to image.imageInfo.rotationDegrees
+                } catch (e: Exception) {
+                    mainExecutor.execute { onError(e) }
+                    return
                 } finally {
                     image.close()
                 }
+                mainExecutor.execute { onSuccess(bytes, rotationDegrees) }
             }
 
             override fun onError(exception: ImageCaptureException) {
-                onError(exception)
+                mainExecutor.execute { onError(exception) }
             }
         }
     )

@@ -2,12 +2,17 @@ package fyi.morsel.data.photo
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.graphics.Matrix
+import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.core.graphics.scale
 import androidx.exifinterface.media.ExifInterface
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.nio.ByteBuffer
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -46,39 +51,36 @@ object PhotoSizing {
 }
 
 /**
- * Decodes an image stream in memory, normalizes EXIF/sensor orientation, downscales to full and
- * thumbnail sizes, and re-encodes fresh JPEG bytes with all EXIF metadata stripped.
+ * Reads an image once into memory, decodes it upright (EXIF orientation plus any extra camera
+ * rotation), downscales to full and thumbnail sizes, and re-encodes fresh JPEG bytes with all EXIF
+ * metadata stripped.
  */
 class AndroidPhotoProcessor(
     private val maxFullEdgePx: Int = PhotoSizing.MAX_FULL_EDGE_PX,
     private val maxThumbEdgePx: Int = PhotoSizing.MAX_THUMBNAIL_EDGE_PX,
     private val fullJpegQuality: Int = FULL_JPEG_QUALITY,
-    private val thumbJpegQuality: Int = THUMB_JPEG_QUALITY
+    private val thumbJpegQuality: Int = THUMB_JPEG_QUALITY,
+    // Exposed so tests can exercise the API 26–27 BitmapFactory path on newer devices.
+    private val useImageDecoder: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
 ) : PhotoProcessor {
     override fun process(openStream: () -> InputStream?, extraRotationDegrees: Int): ProcessedPhoto {
-        val exifOrientation = readExifOrientation(openStream)
-
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        val boundsStream = openStream() ?: throw IOException("Unable to open image stream")
-        boundsStream.use { stream ->
-            BitmapFactory.decodeStream(stream, null, bounds)
+        // Read the source exactly once: Photo Picker URIs can be backed by remote providers or be
+        // single-use streams, so reopening them for EXIF, bounds, and pixels is slow or can fail.
+        val encoded = readEncoded(openStream)
+        val upright = try {
+            if (useImageDecoder && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                decodeUprightWithImageDecoder(encoded)
+            } else {
+                decodeUprightWithBitmapFactory(encoded)
+            }
+        } finally {
+            // The original bytes may carry EXIF/GPS metadata.
+            encoded.fill(0)
         }
 
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
-            throw IOException("Unsupported or unreadable image format")
-        }
-
-        val decodeOptions = BitmapFactory.Options().apply {
-            inSampleSize = PhotoSizing.calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxFullEdgePx)
-            inPreferredConfig = Bitmap.Config.ARGB_8888
-        }
-        val decoded = openStream()?.use { stream ->
-            BitmapFactory.decodeStream(stream, null, decodeOptions)
-        } ?: throw IOException("Failed to decode image")
-
-        val oriented = applyOrientation(decoded, exifOrientation, extraRotationDegrees)
-        if (oriented !== decoded) {
-            decoded.recycle()
+        val oriented = applyOrientation(upright, ExifInterface.ORIENTATION_NORMAL, extraRotationDegrees)
+        if (oriented !== upright) {
+            upright.recycle()
         }
 
         try {
@@ -102,13 +104,62 @@ class AndroidPhotoProcessor(
         }
     }
 
-    private fun readExifOrientation(openStream: () -> InputStream?): Int = try {
-        openStream()?.use { stream ->
-            ExifInterface(stream).getAttributeInt(
-                ExifInterface.TAG_ORIENTATION,
-                ExifInterface.ORIENTATION_NORMAL
+    private fun readEncoded(openStream: () -> InputStream?): ByteArray {
+        val stream = openStream() ?: throw IOException("Unable to open image stream")
+        return stream.use { input ->
+            val output = ByteArrayOutputStream()
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                if (output.size() + read > MAX_ENCODED_BYTES) {
+                    throw IOException("Image is too large to import")
+                }
+                output.write(buffer, 0, read)
+            }
+            output.toByteArray()
+        }
+    }
+
+    /** ImageDecoder applies EXIF orientation itself and samples during decode to limit peak memory. */
+    @RequiresApi(Build.VERSION_CODES.P)
+    private fun decodeUprightWithImageDecoder(encoded: ByteArray): Bitmap {
+        val source = ImageDecoder.createSource(ByteBuffer.wrap(encoded))
+        return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+            // Software pixels are required for re-encoding and scaling.
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            decoder.setTargetSampleSize(
+                PhotoSizing.calculateInSampleSize(info.size.width, info.size.height, maxFullEdgePx)
             )
-        } ?: ExifInterface.ORIENTATION_NORMAL
+        }
+    }
+
+    private fun decodeUprightWithBitmapFactory(encoded: ByteArray): Bitmap {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(encoded, 0, encoded.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            throw IOException("Unsupported or unreadable image format")
+        }
+
+        val decodeOptions = BitmapFactory.Options().apply {
+            inSampleSize = PhotoSizing.calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxFullEdgePx)
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val decoded = BitmapFactory.decodeByteArray(encoded, 0, encoded.size, decodeOptions)
+            ?: throw IOException("Failed to decode image")
+
+        val upright = applyOrientation(decoded, readExifOrientation(encoded), extraRotationDegrees = 0)
+        if (upright !== decoded) {
+            decoded.recycle()
+        }
+        return upright
+    }
+
+    private fun readExifOrientation(encoded: ByteArray): Int = try {
+        ExifInterface(ByteArrayInputStream(encoded)).getAttributeInt(
+            ExifInterface.TAG_ORIENTATION,
+            ExifInterface.ORIENTATION_NORMAL
+        )
     } catch (_: IOException) {
         ExifInterface.ORIENTATION_NORMAL
     }
@@ -165,5 +216,8 @@ class AndroidPhotoProcessor(
     companion object {
         private const val FULL_JPEG_QUALITY = 85
         private const val THUMB_JPEG_QUALITY = 80
+
+        // Far above any camera JPEG or photo-library image, but bounds memory for a hostile source.
+        private const val MAX_ENCODED_BYTES = 64 * 1024 * 1024
     }
 }

@@ -1,0 +1,86 @@
+package fyi.morsel.ui.editor
+
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.core.app.ActivityOptionsCompat
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import fyi.morsel.ui.theme.MorselTheme
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class EditorScreenTest {
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    @Test
+    fun typing_doesNotReRegisterPhotoPickerLauncher() {
+        val registry = RecordingActivityResultRegistry()
+        val now = Instant.parse("2026-11-21T12:00:00Z")
+        var uiState by mutableStateOf(EditorUiState(isEditMode = false, isLoading = false, eatenAt = now))
+
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalActivityResultRegistryOwner provides object : ActivityResultRegistryOwner {
+                    override val activityResultRegistry: ActivityResultRegistry = registry
+                }
+            ) {
+                MorselTheme(dynamicColor = false) {
+                    EditorScreen(
+                        uiState = uiState,
+                        clock = Clock.fixed(now, ZoneOffset.UTC),
+                        zoneId = ZoneOffset.UTC,
+                        imageLoader = null,
+                        canAddFromCamera = false,
+                        onDescriptionChange = { uiState = uiState.copy(description = it) },
+                        onEatenAtChange = {},
+                        onAddFromCamera = {},
+                        onAddFromGallery = {},
+                        onRemovePhoto = {},
+                        onSave = {},
+                        onDelete = {},
+                        onDiscardAndNavigateBack = {}
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithText("Choose photo").performClick()
+        // Each keystroke recomposes EditorScreen with new state.
+        composeRule.onNodeWithText("What did you eat?").performTextInput("Pad thai")
+        composeRule.onNodeWithText("Choose photo").performClick()
+
+        // A launcher re-registered during recomposition launches with a different contract instance.
+        assertEquals(2, registry.launchedContracts.size)
+        assertSame(registry.launchedContracts[0], registry.launchedContracts[1])
+    }
+}
+
+private class RecordingActivityResultRegistry : ActivityResultRegistry() {
+    val launchedContracts = mutableListOf<ActivityResultContract<*, *>>()
+
+    override fun <I, O> onLaunch(
+        requestCode: Int,
+        contract: ActivityResultContract<I, O>,
+        input: I,
+        options: ActivityOptionsCompat?
+    ) {
+        launchedContracts += contract
+    }
+}
