@@ -1,0 +1,27 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Run Morsel on Emulator",
+      "type": "node-terminal",
+      "request": "launch",
+      "cwd": "${workspaceFolder}",
+      "command": "./scripts/run-emulator.sh"
+    },
+    {
+      "name": "Run Morsel on Emulator (Choose AVD)",
+      "type": "node-terminal",
+      "request": "launch",
+      "cwd": "${workspaceFolder}",
+      "command": "./scripts/run-emulator.sh \"${input:avdName}\""
+    }
+  ],
+  "inputs": [
+    {
+      "id": "avdName",
+      "type": "promptString",
+      "description": "Android Virtual Device (AVD) name from `emulator -list-avds`",
+      "default": "Pixel_10_Pro"
+    }
+  ]
+}
