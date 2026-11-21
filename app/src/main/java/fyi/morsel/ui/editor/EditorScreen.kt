@@ -1,20 +1,30 @@
 package fyi.morsel.ui.editor
 
+import android.net.Uri
 import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -22,8 +32,10 @@ import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -39,9 +51,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -49,7 +65,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import coil3.ImageLoader
+import coil3.compose.AsyncImage
 import fyi.morsel.R
+import fyi.morsel.data.MealRepository
+import fyi.morsel.data.photo.EncryptedPhotoRequest
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.DayHeaderLabel
 import java.time.Clock
@@ -62,23 +82,50 @@ fun EditorScreen(
     uiState: EditorUiState,
     clock: Clock,
     zoneId: ZoneId,
+    imageLoader: ImageLoader?,
+    canAddFromCamera: Boolean,
     onDescriptionChange: (String) -> Unit,
     onEatenAtChange: (Instant) -> Unit,
+    onAddFromCamera: (Int) -> Unit,
+    onAddFromGallery: (List<Uri>) -> Unit,
+    onRemovePhoto: (String) -> Unit,
     onSave: () -> Unit,
     onDelete: () -> Unit,
-    onNavigateBack: () -> Unit,
+    onDiscardAndNavigateBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showDiscardDialog by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
     var pickedUtcDateMillis by remember { mutableStateOf<Long?>(null) }
 
+    val singlePhotoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) onAddFromGallery(listOf(uri))
+    }
+
+    val multiMax = uiState.remainingPhotoSlots.coerceAtLeast(2)
+    val multiPhotoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = multiMax)
+    ) { uris ->
+        if (uris.isNotEmpty()) onAddFromGallery(uris)
+    }
+
+    val launchGallery = {
+        val request = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        if (uiState.remainingPhotoSlots <= 1) {
+            singlePhotoPicker.launch(request)
+        } else {
+            multiPhotoPicker.launch(request)
+        }
+    }
+
     val focusRequester = remember { FocusRequester() }
     val handleBack = {
         if (uiState.hasUnsavedChanges) {
             showDiscardDialog = true
         } else {
-            onNavigateBack()
+            onDiscardAndNavigateBack()
         }
     }
 
@@ -155,6 +202,17 @@ fun EditorScreen(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
+                EditorPhotoSection(
+                    photoFileNames = uiState.photoFileNames,
+                    imageLoader = imageLoader,
+                    canAddPhoto = uiState.canAddPhoto,
+                    canAddFromCamera = canAddFromCamera,
+                    hasImportError = uiState.photoImportError,
+                    onAddFromCamera = { onAddFromCamera(uiState.remainingPhotoSlots) },
+                    onAddFromGallery = launchGallery,
+                    onRemovePhoto = onRemovePhoto
+                )
+
                 OutlinedTextField(
                     value = uiState.description,
                     onValueChange = onDescriptionChange,
@@ -214,7 +272,7 @@ fun EditorScreen(
                 TextButton(
                     onClick = {
                         showDiscardDialog = false
-                        onNavigateBack()
+                        onDiscardAndNavigateBack()
                     }
                 ) {
                     Text(text = stringResource(R.string.action_discard))
@@ -290,6 +348,113 @@ fun EditorScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun EditorPhotoSection(
+    photoFileNames: List<String>,
+    imageLoader: ImageLoader?,
+    canAddPhoto: Boolean,
+    canAddFromCamera: Boolean,
+    hasImportError: Boolean,
+    onAddFromCamera: () -> Unit,
+    onAddFromGallery: () -> Unit,
+    onRemovePhoto: (String) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = stringResource(
+                R.string.editor_photos_label,
+                photoFileNames.size,
+                MealRepository.MAX_PHOTOS_PER_MEAL
+            ),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        if (photoFileNames.isNotEmpty()) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(photoFileNames, key = { it }) { fileName ->
+                    Box(modifier = Modifier.size(96.dp)) {
+                        if (imageLoader != null) {
+                            AsyncImage(
+                                model = EncryptedPhotoRequest(fileName = fileName, thumbnail = true),
+                                imageLoader = imageLoader,
+                                contentDescription = stringResource(R.string.meal_photo_cd),
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                            )
+                        }
+
+                        FilledIconButton(
+                            onClick = { onRemovePhoto(fileName) },
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = Color.Black.copy(alpha = 0.72f),
+                                contentColor = Color.White
+                            ),
+                            modifier = Modifier
+                                .size(28.dp)
+                                .align(Alignment.TopEnd)
+                                .padding(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = stringResource(R.string.capture_remove_photo_cd),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (canAddPhoto) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (canAddFromCamera) {
+                    AssistChip(
+                        onClick = onAddFromCamera,
+                        label = { Text(text = stringResource(R.string.editor_add_camera)) },
+                        leadingIcon = {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_camera),
+                                contentDescription = null,
+                                modifier = Modifier.size(AssistChipDefaults.IconSize)
+                            )
+                        }
+                    )
+                }
+                AssistChip(
+                    onClick = onAddFromGallery,
+                    label = { Text(text = stringResource(R.string.editor_add_gallery)) },
+                    leadingIcon = {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_photo_library),
+                            contentDescription = null,
+                            modifier = Modifier.size(AssistChipDefaults.IconSize)
+                        )
+                    }
+                )
+            }
+        }
+
+        if (hasImportError) {
+            Text(
+                text = stringResource(R.string.photo_import_error),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
     }
 }
 

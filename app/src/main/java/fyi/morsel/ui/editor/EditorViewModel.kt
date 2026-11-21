@@ -1,10 +1,13 @@
 package fyi.morsel.ui.editor
 
+import android.content.ContentResolver
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import fyi.morsel.data.Meal
 import fyi.morsel.data.MealRepository
+import fyi.morsel.data.photo.PhotoStore
 import java.time.Clock
 import java.time.Instant
 import kotlinx.coroutines.channels.Channel
@@ -20,6 +23,8 @@ data class EditorUiState(
     val isEditMode: Boolean,
     val isLoading: Boolean,
     val isSaving: Boolean = false,
+    val isImportingPhoto: Boolean = false,
+    val photoImportError: Boolean = false,
     val description: String = "",
     val eatenAt: Instant,
     val createdAt: Instant? = null,
@@ -27,8 +32,14 @@ data class EditorUiState(
     val photoFileNames: List<String> = emptyList(),
     val hasUnsavedChanges: Boolean = false
 ) {
+    val remainingPhotoSlots: Int
+        get() = (MealRepository.MAX_PHOTOS_PER_MEAL - photoFileNames.size).coerceAtLeast(0)
+
+    val canAddPhoto: Boolean
+        get() = !isLoading && !isSaving && !isImportingPhoto && remainingPhotoSlots > 0
+
     val canSave: Boolean
-        get() = !isLoading && !isSaving && description.isNotBlank()
+        get() = !isLoading && !isSaving && !isImportingPhoto && description.isNotBlank()
 }
 
 sealed interface EditorEvent {
@@ -40,16 +51,25 @@ sealed interface EditorEvent {
 class EditorViewModel(
     private val mealId: Long?,
     private val mealRepository: MealRepository,
+    private val photoStore: PhotoStore? = null,
+    initialPhotoFileNames: List<String> = emptyList(),
     private val clock: Clock = Clock.systemUTC()
 ) : ViewModel() {
     private var initialDescription: String = ""
     private var initialEatenAt: Instant = clock.instant()
+    private var initialSavedPhotos: List<String> = emptyList()
+    private val initialUncommitted = initialPhotoFileNames.take(MealRepository.MAX_PHOTOS_PER_MEAL)
+    private val uncommittedPhotoFileNames = LinkedHashSet<String>().apply {
+        if (mealId == null) addAll(initialUncommitted)
+    }
 
     private val _uiState = MutableStateFlow(
         EditorUiState(
             isEditMode = mealId != null,
             isLoading = mealId != null,
-            eatenAt = initialEatenAt
+            eatenAt = initialEatenAt,
+            photoFileNames = if (mealId == null) initialUncommitted else emptyList(),
+            hasUnsavedChanges = mealId == null && initialUncommitted.isNotEmpty()
         )
     )
     val uiState: StateFlow<EditorUiState> = _uiState.asStateFlow()
@@ -67,7 +87,7 @@ class EditorViewModel(
         _uiState.update { state ->
             state.copy(
                 description = description,
-                hasUnsavedChanges = hasChanges(description, state.eatenAt)
+                hasUnsavedChanges = hasChanges(description, state.eatenAt, state.photoFileNames)
             )
         }
     }
@@ -76,8 +96,96 @@ class EditorViewModel(
         _uiState.update { state ->
             state.copy(
                 eatenAt = eatenAt,
-                hasUnsavedChanges = hasChanges(state.description, eatenAt)
+                hasUnsavedChanges = hasChanges(state.description, eatenAt, state.photoFileNames)
             )
+        }
+    }
+
+    fun onPhotosAdded(fileNames: List<String>) {
+        if (fileNames.isEmpty()) return
+        val overflow = ArrayList<String>()
+        _uiState.update { state ->
+            val uniqueNew = fileNames.filter { it.isNotBlank() && it !in state.photoFileNames }
+            val available = (MealRepository.MAX_PHOTOS_PER_MEAL - state.photoFileNames.size).coerceAtLeast(0)
+            val accepted = uniqueNew.take(available)
+            overflow.addAll(uniqueNew.drop(available))
+            uncommittedPhotoFileNames.addAll(accepted)
+            val updatedPhotos = state.photoFileNames + accepted
+            state.copy(
+                photoFileNames = updatedPhotos,
+                photoImportError = false,
+                hasUnsavedChanges = hasChanges(state.description, state.eatenAt, updatedPhotos)
+            )
+        }
+        if (overflow.isNotEmpty() && photoStore != null) {
+            viewModelScope.launch {
+                photoStore.deletePhotos(overflow)
+            }
+        }
+    }
+
+    fun importPhotosFromPicker(contentResolver: ContentResolver, uris: List<Uri>) {
+        val store = photoStore ?: return
+        val slots = _uiState.value.remainingPhotoSlots
+        if (slots <= 0 || uris.isEmpty() || _uiState.value.isImportingPhoto) return
+        val toImport = uris.take(slots)
+
+        _uiState.update { it.copy(isImportingPhoto = true, photoImportError = false) }
+        viewModelScope.launch {
+            val imported = ArrayList<String>(toImport.size)
+            var failed = false
+            for (uri in toImport) {
+                try {
+                    imported.add(store.importUri(contentResolver, uri))
+                } catch (_: Throwable) {
+                    failed = true
+                }
+            }
+            val overflow = ArrayList<String>()
+            _uiState.update { state ->
+                val available = (MealRepository.MAX_PHOTOS_PER_MEAL - state.photoFileNames.size).coerceAtLeast(0)
+                val accepted = imported.take(available)
+                overflow.addAll(imported.drop(available))
+                uncommittedPhotoFileNames.addAll(accepted)
+                val updatedPhotos = state.photoFileNames + accepted
+                state.copy(
+                    photoFileNames = updatedPhotos,
+                    isImportingPhoto = false,
+                    photoImportError = failed,
+                    hasUnsavedChanges = hasChanges(state.description, state.eatenAt, updatedPhotos)
+                )
+            }
+            if (overflow.isNotEmpty()) {
+                store.deletePhotos(overflow)
+            }
+        }
+    }
+
+    fun onRemovePhoto(fileName: String) {
+        var removed = false
+        _uiState.update { state ->
+            val updatedPhotos = state.photoFileNames.filterNot { it == fileName }
+            removed = updatedPhotos.size != state.photoFileNames.size
+            state.copy(
+                photoFileNames = updatedPhotos,
+                hasUnsavedChanges = hasChanges(state.description, state.eatenAt, updatedPhotos)
+            )
+        }
+        // Delete immediately only if this photo was added during this unsaved session.
+        if (removed && uncommittedPhotoFileNames.remove(fileName) && photoStore != null) {
+            viewModelScope.launch {
+                photoStore.deletePhotos(listOf(fileName))
+            }
+        }
+    }
+
+    fun discardUnsavedPhotos() {
+        val toDelete = uncommittedPhotoFileNames.toList()
+        uncommittedPhotoFileNames.clear()
+        if (toDelete.isNotEmpty() && photoStore != null) {
+            viewModelScope.launch {
+                photoStore.deletePhotos(toDelete)
+            }
         }
     }
 
@@ -95,13 +203,17 @@ class EditorViewModel(
                         photoFileNames = state.photoFileNames
                     )
                 } else {
-                    mealRepository.updateMeal(
+                    val result = mealRepository.updateMeal(
                         mealId = mealId,
                         description = state.description,
                         eatenAt = state.eatenAt,
                         photoFileNames = state.photoFileNames
                     )
+                    if (result.removedPhotoFileNames.isNotEmpty()) {
+                        photoStore?.deletePhotos(result.removedPhotoFileNames)
+                    }
                 }
+                uncommittedPhotoFileNames.clear()
                 _events.send(EditorEvent.Saved)
             } finally {
                 _uiState.update { it.copy(isSaving = false) }
@@ -117,6 +229,12 @@ class EditorViewModel(
         viewModelScope.launch {
             try {
                 val deleted = mealRepository.deleteMeal(targetId)
+                // Clean up any newly added uncommitted photos that weren't part of the saved meal.
+                val uncommittedToDelete = uncommittedPhotoFileNames.toList()
+                uncommittedPhotoFileNames.clear()
+                if (uncommittedToDelete.isNotEmpty()) {
+                    photoStore?.deletePhotos(uncommittedToDelete)
+                }
                 if (deleted != null) {
                     _events.send(EditorEvent.Deleted(deleted))
                 } else {
@@ -138,6 +256,7 @@ class EditorViewModel(
             }
             initialDescription = meal.description
             initialEatenAt = meal.eatenAt
+            initialSavedPhotos = meal.photos.map { it.fileName }
             _uiState.value = EditorUiState(
                 isEditMode = true,
                 isLoading = false,
@@ -145,28 +264,35 @@ class EditorViewModel(
                 eatenAt = meal.eatenAt,
                 createdAt = meal.createdAt,
                 updatedAt = meal.updatedAt,
-                photoFileNames = meal.photos.map { it.fileName },
+                photoFileNames = initialSavedPhotos,
                 hasUnsavedChanges = false
             )
         }
     }
 
-    private fun hasChanges(description: String, eatenAt: Instant): Boolean = if (mealId == null) {
-        description.isNotBlank() || eatenAt != initialEatenAt
-    } else {
-        description.trim() != initialDescription || eatenAt != initialEatenAt
-    }
+    private fun hasChanges(description: String, eatenAt: Instant, photoFileNames: List<String>): Boolean =
+        if (mealId == null) {
+            description.isNotBlank() || eatenAt != initialEatenAt || photoFileNames.isNotEmpty()
+        } else {
+            description.trim() != initialDescription ||
+                eatenAt != initialEatenAt ||
+                photoFileNames != initialSavedPhotos
+        }
 
     companion object {
         fun factory(
             mealId: Long?,
             mealRepository: MealRepository,
+            photoStore: PhotoStore? = null,
+            initialPhotoFileNames: List<String> = emptyList(),
             clock: Clock = Clock.systemUTC()
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T = EditorViewModel(
                 mealId = mealId,
                 mealRepository = mealRepository,
+                photoStore = photoStore,
+                initialPhotoFileNames = initialPhotoFileNames,
                 clock = clock
             ) as T
         }

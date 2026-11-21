@@ -1,0 +1,151 @@
+package fyi.morsel.data.photo
+
+import com.google.crypto.tink.KeysetHandle
+import com.google.crypto.tink.RegistryConfiguration
+import com.google.crypto.tink.StreamingAead
+import com.google.crypto.tink.streamingaead.PredefinedStreamingAeadParameters
+import com.google.crypto.tink.streamingaead.StreamingAeadConfig
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class PhotoStoreTest {
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    private lateinit var photosDir: File
+    private lateinit var cipher: PhotoCipher
+
+    @Before
+    fun setUp() {
+        StreamingAeadConfig.register()
+        val keysetHandle = KeysetHandle.newBuilder()
+            .addEntry(
+                KeysetHandle.generateEntryFromParameters(
+                    PredefinedStreamingAeadParameters.AES256_GCM_HKDF_4KB
+                )
+                    .withRandomId()
+                    .makePrimary()
+            )
+            .build()
+        val aead = keysetHandle.getPrimitive(RegistryConfiguration.get(), StreamingAead::class.java)
+        cipher = TinkStreamingPhotoCipher { aead }
+        photosDir = File(tempFolder.root, PhotoStore.PHOTOS_DIR_NAME)
+    }
+
+    @Test
+    fun importAndDecrypt_roundTripsEncryptedFullAndThumbnailWithoutPlaintextOnDisk() = runTest {
+        val fullPlaintext = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte()) +
+            "FULL_JPEG_PAYLOAD_SECRET".repeat(200).toByteArray()
+        val thumbPlaintext = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte()) +
+            "THUMB_JPEG_PAYLOAD_SECRET".repeat(50).toByteArray()
+
+        val store = PhotoStore(
+            photosDir = photosDir,
+            photoCipher = cipher,
+            photoProcessor = StubPhotoProcessor(fullPlaintext, thumbPlaintext),
+            ioDispatcher = StandardTestDispatcher(testScheduler),
+            fileNameGenerator = { "meal-photo-1.enc" }
+        )
+
+        val fileName = store.importJpeg(fullPlaintext)
+        assertEquals("meal-photo-1.enc", fileName)
+
+        val fullFile = File(photosDir, fileName)
+        val thumbFile = File(photosDir, PhotoStore.thumbnailFileName(fileName))
+        assertTrue(fullFile.exists())
+        assertTrue(thumbFile.exists())
+
+        // Files on disk must NOT start with JPEG magic bytes (FF D8 FF).
+        val diskHeader = fullFile.readBytes().copyOfRange(0, 3)
+        assertFalse(diskHeader.contentEquals(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte())))
+        assertFalse(String(fullFile.readBytes(), Charsets.ISO_8859_1).contains("FULL_JPEG_PAYLOAD_SECRET"))
+
+        val decryptedFull = store.openDecryptedStream(fileName, thumbnail = false).use { it.readBytes() }
+        val decryptedThumb = store.openDecryptedStream(fileName, thumbnail = true).use { it.readBytes() }
+        assertArrayEquals(fullPlaintext, decryptedFull)
+        assertArrayEquals(thumbPlaintext, decryptedThumb)
+    }
+
+    @Test(expected = IOException::class)
+    fun openDecryptedStream_failsWhenCiphertextRenamedToDifferentFileName() = runTest {
+        val store = PhotoStore(
+            photosDir = photosDir,
+            photoCipher = cipher,
+            photoProcessor = StubPhotoProcessor("full".toByteArray(), "thumb".toByteArray()),
+            ioDispatcher = StandardTestDispatcher(testScheduler),
+            fileNameGenerator = { "original.enc" }
+        )
+        store.importJpeg("full".toByteArray())
+
+        // Rename file on disk: AAD binding to fileName must reject decryption.
+        val renamed = File(photosDir, "swapped.enc")
+        assertTrue(File(photosDir, "original.enc").renameTo(renamed))
+
+        store.openDecryptedStream("swapped.enc", thumbnail = false).use { it.readBytes() }
+    }
+
+    @Test
+    fun deletePhotosAndSweepOrphans_cleanUpUnreferencedFilesOnly() = runTest {
+        val counter = AtomicInteger(0)
+        val store = PhotoStore(
+            photosDir = photosDir,
+            photoCipher = cipher,
+            photoProcessor = StubPhotoProcessor("full".toByteArray(), "thumb".toByteArray()),
+            ioDispatcher = StandardTestDispatcher(testScheduler),
+            fileNameGenerator = { "p${counter.incrementAndGet()}.enc" }
+        )
+
+        val kept = store.importJpeg("a".toByteArray())
+        val toDelete = store.importJpeg("b".toByteArray())
+        val orphan = store.importJpeg("c".toByteArray())
+        val staleTemp = File(photosDir, "interrupted.enc.tmp").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+
+        store.deletePhotos(listOf(toDelete))
+        assertFalse(File(photosDir, toDelete).exists())
+        assertFalse(File(photosDir, PhotoStore.thumbnailFileName(toDelete)).exists())
+
+        val swept = store.sweepOrphans(referencedFileNames = setOf(kept))
+        // orphan full + orphan thumb + staleTemp = 3 files
+        assertEquals(3, swept)
+        assertTrue(File(photosDir, kept).exists())
+        assertTrue(File(photosDir, PhotoStore.thumbnailFileName(kept)).exists())
+        assertFalse(File(photosDir, orphan).exists())
+        assertFalse(staleTemp.exists())
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun openDecryptedStream_rejectsPathTraversalFileName() {
+        val store = PhotoStore(
+            photosDir = photosDir,
+            photoCipher = cipher,
+            photoProcessor = StubPhotoProcessor(ByteArray(0), ByteArray(0))
+        )
+        store.openDecryptedStream("../secret.enc")
+    }
+
+    @Test
+    fun photoSizing_downscalesWithoutUpscaling() {
+        assertEquals(2048 to 1536, PhotoSizing.computeScaledDimensions(4096, 3072, 2048))
+        assertEquals(1536 to 2048, PhotoSizing.computeScaledDimensions(3072, 4096, 2048))
+        assertEquals(800 to 600, PhotoSizing.computeScaledDimensions(800, 600, 2048))
+        assertEquals(2, PhotoSizing.calculateInSampleSize(4096, 3072, 2048))
+        assertEquals(1, PhotoSizing.calculateInSampleSize(1200, 900, 2048))
+    }
+}
+
+private class StubPhotoProcessor(private val full: ByteArray, private val thumb: ByteArray) : PhotoProcessor {
+    override fun process(openStream: () -> InputStream?, extraRotationDegrees: Int): ProcessedPhoto =
+        ProcessedPhoto(fullJpeg = full.copyOf(), thumbnailJpeg = thumb.copyOf())
+}

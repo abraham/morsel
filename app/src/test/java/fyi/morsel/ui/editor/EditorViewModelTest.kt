@@ -125,4 +125,32 @@ class EditorViewModelTest {
 
         assertEquals(lateEvening, combined)
     }
+
+    @Test
+    fun editorPhotos_capsAtFiveAndUpdatesUnsavedChanges() = runTest {
+        val viewModel = EditorViewModel(
+            mealId = null,
+            mealRepository = repository,
+            initialPhotoFileNames = listOf("p1.enc", "p2.enc"),
+            clock = clock
+        )
+
+        assertTrue(viewModel.uiState.value.hasUnsavedChanges)
+        assertEquals(3, viewModel.uiState.value.remainingPhotoSlots)
+
+        viewModel.onPhotosAdded(listOf("p3.enc", "p4.enc", "p5.enc", "p6.enc"))
+        assertEquals(
+            listOf("p1.enc", "p2.enc", "p3.enc", "p4.enc", "p5.enc"),
+            viewModel.uiState.value.photoFileNames
+        )
+        assertEquals(0, viewModel.uiState.value.remainingPhotoSlots)
+        assertFalse(viewModel.uiState.value.canAddPhoto)
+
+        viewModel.onRemovePhoto("p2.enc")
+        assertEquals(
+            listOf("p1.enc", "p3.enc", "p4.enc", "p5.enc"),
+            viewModel.uiState.value.photoFileNames
+        )
+        assertTrue(viewModel.uiState.value.canAddPhoto)
+    }
 }

@@ -32,7 +32,8 @@ class LogViewModel(
     private val mealRepository: MealRepository,
     private val clock: Clock = Clock.systemUTC(),
     private val zoneId: ZoneId = ZoneId.systemDefault(),
-    private val locale: Locale = Locale.getDefault()
+    private val locale: Locale = Locale.getDefault(),
+    private val onFinalizeDelete: suspend (Meal) -> Unit = {}
 ) : ViewModel() {
     private var nextUndoEventId = 0L
     private val pendingUndo = MutableStateFlow<PendingUndoDelete?>(null)
@@ -73,14 +74,27 @@ class LogViewModel(
     }
 
     fun dismissUndo(eventId: Long) {
-        if (pendingUndo.value?.eventId == eventId) {
+        val current = pendingUndo.value
+        if (current != null && current.eventId == eventId) {
             pendingUndo.value = null
+            finalizeDelete(current.meal)
         }
     }
 
     private fun showUndo(meal: Meal) {
+        val superseded = pendingUndo.value
         nextUndoEventId += 1
         pendingUndo.value = PendingUndoDelete(eventId = nextUndoEventId, meal = meal)
+        if (superseded != null) {
+            finalizeDelete(superseded.meal)
+        }
+    }
+
+    private fun finalizeDelete(meal: Meal) {
+        if (meal.photos.isEmpty()) return
+        viewModelScope.launch {
+            onFinalizeDelete(meal)
+        }
     }
 
     private fun groupMealsByDay(meals: List<Meal>, today: LocalDate): List<MealDaySection> {
@@ -105,13 +119,15 @@ class LogViewModel(
         fun factory(
             mealRepository: MealRepository,
             clock: Clock = Clock.systemUTC(),
-            zoneId: ZoneId = ZoneId.systemDefault()
+            zoneId: ZoneId = ZoneId.systemDefault(),
+            onFinalizeDelete: suspend (Meal) -> Unit = {}
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T = LogViewModel(
                 mealRepository = mealRepository,
                 clock = clock,
-                zoneId = zoneId
+                zoneId = zoneId,
+                onFinalizeDelete = onFinalizeDelete
             ) as T
         }
     }
