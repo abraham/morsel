@@ -67,18 +67,24 @@ class AndroidPhotoProcessor(
         // Read the source exactly once: Photo Picker URIs can be backed by remote providers or be
         // single-use streams, so reopening them for EXIF, bounds, and pixels is slow or can fail.
         val encoded = readEncoded(openStream)
+        val exifOrientation: Int
         val upright = try {
+            exifOrientation = readExifOrientation(encoded)
             if (useImageDecoder && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 decodeUprightWithImageDecoder(encoded)
             } else {
-                decodeUprightWithBitmapFactory(encoded)
+                decodeUprightWithBitmapFactory(encoded, exifOrientation)
             }
         } finally {
             // The original bytes may carry EXIF/GPS metadata.
             encoded.fill(0)
         }
 
-        val oriented = applyOrientation(upright, ExifInterface.ORIENTATION_NORMAL, extraRotationDegrees)
+        // CameraX in-memory JPEGs report their rotation twice: as the EXIF orientation (already applied
+        // while decoding) and as ImageInfo.rotationDegrees. Applying both turned portrait photos
+        // sideways, so the extra rotation is only used when the image has no orientation of its own.
+        val remainingRotation = if (exifOrientation.hasOrientation()) 0 else extraRotationDegrees
+        val oriented = applyOrientation(upright, ExifInterface.ORIENTATION_NORMAL, remainingRotation)
         if (oriented !== upright) {
             upright.recycle()
         }
@@ -134,7 +140,7 @@ class AndroidPhotoProcessor(
         }
     }
 
-    private fun decodeUprightWithBitmapFactory(encoded: ByteArray): Bitmap {
+    private fun decodeUprightWithBitmapFactory(encoded: ByteArray, exifOrientation: Int): Bitmap {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(encoded, 0, encoded.size, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
@@ -148,12 +154,15 @@ class AndroidPhotoProcessor(
         val decoded = BitmapFactory.decodeByteArray(encoded, 0, encoded.size, decodeOptions)
             ?: throw IOException("Failed to decode image")
 
-        val upright = applyOrientation(decoded, readExifOrientation(encoded), extraRotationDegrees = 0)
+        val upright = applyOrientation(decoded, exifOrientation, extraRotationDegrees = 0)
         if (upright !== decoded) {
             decoded.recycle()
         }
         return upright
     }
+
+    private fun Int.hasOrientation(): Boolean =
+        this != ExifInterface.ORIENTATION_NORMAL && this != ExifInterface.ORIENTATION_UNDEFINED
 
     private fun readExifOrientation(encoded: ByteArray): Int = try {
         ExifInterface(ByteArrayInputStream(encoded)).getAttributeInt(
