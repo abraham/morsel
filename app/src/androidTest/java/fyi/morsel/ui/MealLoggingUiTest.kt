@@ -60,7 +60,7 @@ class MealLoggingUiTest {
                 MorselApp(
                     mealRepository = repository,
                     clock = fixedClock,
-                    zoneId = ZoneOffset.UTC
+                    fixedZoneId = ZoneOffset.UTC
                 )
             }
         }
@@ -111,7 +111,7 @@ class MealLoggingUiTest {
                 MorselApp(
                     mealRepository = repository,
                     clock = fixedClock,
-                    zoneId = ZoneOffset.UTC
+                    fixedZoneId = ZoneOffset.UTC
                 )
             }
         }

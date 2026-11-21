@@ -6,9 +6,10 @@ import fyi.morsel.data.MutableClock
 import fyi.morsel.data.RecordingTransactionRunner
 import fyi.morsel.ui.MainDispatcherRule
 import fyi.morsel.ui.common.DayHeaderLabel
+import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
-import java.util.Locale
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -39,8 +40,7 @@ class LogViewModelTest {
         viewModel = LogViewModel(
             mealRepository = repository,
             clock = clock,
-            zoneId = chicagoZone,
-            locale = Locale.US
+            zoneId = chicagoZone
         )
     }
 
@@ -67,8 +67,32 @@ class LogViewModelTest {
         assertEquals(DayHeaderLabel.Yesterday, state.sections[1].header)
         assertEquals(listOf("Late snack"), state.sections[1].meals.map { it.description })
 
-        assertEquals(DayHeaderLabel.Formatted("Tue, Nov 17"), state.sections[2].header)
-        assertEquals(DayHeaderLabel.Formatted("Wed, Dec 31, 2025"), state.sections[3].header)
+        assertEquals(DayHeaderLabel.Date(LocalDate.of(2026, 11, 17), includeYear = false), state.sections[2].header)
+        assertEquals(DayHeaderLabel.Date(LocalDate.of(2025, 12, 31), includeYear = true), state.sections[3].header)
+
+        collector.cancel()
+    }
+
+    @Test
+    fun onTimeChanged_refreshesDayHeadersAfterMidnightAndTimeZoneChanges() = runTest {
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect {}
+        }
+        // 2026-11-21 10:00 Chicago
+        repository.createMeal("Oatmeal", eatenAt = Instant.parse("2026-11-21T16:00:00Z"))
+        assertEquals(DayHeaderLabel.Today, viewModel.uiState.value.sections.single().header)
+
+        // The app stays open past midnight; headers only change once told the date rolled over.
+        clock.advance(Duration.ofHours(12))
+        assertEquals(DayHeaderLabel.Today, viewModel.uiState.value.sections.single().header)
+        viewModel.onTimeChanged(chicagoZone)
+        assertEquals(DayHeaderLabel.Yesterday, viewModel.uiState.value.sections.single().header)
+
+        // 2026-11-22T08:00Z is 17:00 on Nov 22 in Tokyo, where the meal (01:00 Nov 22) is today.
+        viewModel.onTimeChanged(ZoneId.of("Asia/Tokyo"))
+        val section = viewModel.uiState.value.sections.single()
+        assertEquals(LocalDate.of(2026, 11, 22), section.date)
+        assertEquals(DayHeaderLabel.Today, section.header)
 
         collector.cancel()
     }
@@ -101,7 +125,6 @@ class LogViewModelTest {
             mealRepository = repository,
             clock = clock,
             zoneId = chicagoZone,
-            locale = Locale.US,
             onFinalizeDelete = { meal -> finalizedMeals.add(meal.id) }
         )
         val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {

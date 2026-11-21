@@ -1,5 +1,6 @@
 package fyi.morsel.ui.common
 
+import android.text.format.DateFormat
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -7,35 +8,47 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 sealed interface DayHeaderLabel {
     data object Today : DayHeaderLabel
     data object Yesterday : DayHeaderLabel
-    data class Formatted(val text: String) : DayHeaderLabel
+
+    /** Formatted in the UI with the user's locale; the year is shown only outside the current year. */
+    data class Date(val date: LocalDate, val includeYear: Boolean) : DayHeaderLabel
 }
 
 object DateTimeFormatting {
-    fun dayHeader(date: LocalDate, today: LocalDate, locale: Locale = Locale.getDefault()): DayHeaderLabel =
-        when (date) {
-            today -> DayHeaderLabel.Today
+    // DateTimeFormatter is immutable and thread-safe, so one instance per locale/format is reused
+    // instead of allocating a new formatter for every list row.
+    private val formatters = ConcurrentHashMap<Pair<Locale, String>, DateTimeFormatter>()
 
-            today.minusDays(1) -> DayHeaderLabel.Yesterday
+    fun dayHeader(date: LocalDate, today: LocalDate): DayHeaderLabel = when (date) {
+        today -> DayHeaderLabel.Today
+        today.minusDays(1) -> DayHeaderLabel.Yesterday
+        else -> DayHeaderLabel.Date(date, includeYear = date.year != today.year)
+    }
 
-            else -> {
-                val pattern = if (date.year == today.year) "EEE, MMM d" else "EEE, MMM d, yyyy"
-                val formatter = DateTimeFormatter.ofPattern(pattern, locale)
-                DayHeaderLabel.Formatted(date.format(formatter))
-            }
+    /** Formats a day like "Tue, Nov 17" (or "Di., 17. Nov.") using the locale's preferred field order. */
+    fun formatDay(date: LocalDate, includeYear: Boolean, locale: Locale = Locale.getDefault()): String {
+        val skeleton = if (includeYear) "EEEMMMdyyyy" else "EEEMMMd"
+        val formatter = formatters.getOrPut(locale to "skeleton:$skeleton") {
+            DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, skeleton), locale)
         }
+        return date.format(formatter)
+    }
 
     fun formatShortTime(instant: Instant, zoneId: ZoneId, locale: Locale = Locale.getDefault()): String {
-        val formatter = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale)
+        val formatter = formatters.getOrPut(locale to "time:short") {
+            DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale)
+        }
         return instant.atZone(zoneId).format(formatter)
     }
 
     fun formatMetadataDateTime(instant: Instant, zoneId: ZoneId, locale: Locale = Locale.getDefault()): String {
-        val formatter = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
-            .withLocale(locale)
+        val formatter = formatters.getOrPut(locale to "datetime:medium-short") {
+            DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withLocale(locale)
+        }
         return instant.atZone(zoneId).format(formatter)
     }
 

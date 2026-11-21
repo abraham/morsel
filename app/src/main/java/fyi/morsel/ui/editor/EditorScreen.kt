@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -82,6 +84,7 @@ import fyi.morsel.data.photo.EncryptedPhotoRequest
 import fyi.morsel.ui.common.DarkSystemBarsEffect
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.DayHeaderLabel
+import fyi.morsel.ui.common.MaxContentWidth
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
@@ -146,9 +149,13 @@ fun EditorScreen(
         showDiscardDialog = true
     }
 
+    // Focus the description once for a new meal; not again after rotation, which would reopen a
+    // keyboard the user dismissed.
+    var hasAutoFocused by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(uiState.isEditMode, uiState.isLoading) {
-        if (!uiState.isEditMode && !uiState.isLoading) {
+        if (!hasAutoFocused && !uiState.isEditMode && !uiState.isLoading) {
             focusRequester.requestFocus()
+            hasAutoFocused = true
         }
     }
 
@@ -212,6 +219,10 @@ fun EditorScreen(
                     .fillMaxSize()
                     .padding(innerPadding)
                     .verticalScroll(rememberScrollState())
+                    // Inside the scroll container, so the full width still scrolls on wide screens.
+                    .wrapContentWidth()
+                    .widthIn(max = MaxContentWidth)
+                    .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
@@ -550,7 +561,7 @@ private fun formatEatenAtChipLabel(instant: Instant, today: java.time.LocalDate,
     val dayText = when (val header = DateTimeFormatting.dayHeader(date = localDate, today = today)) {
         DayHeaderLabel.Today -> stringResource(R.string.day_today)
         DayHeaderLabel.Yesterday -> stringResource(R.string.day_yesterday)
-        is DayHeaderLabel.Formatted -> header.text
+        is DayHeaderLabel.Date -> DateTimeFormatting.formatDay(header.date, header.includeYear)
     }
     val timeText = DateTimeFormatting.formatShortTime(instant, zoneId)
     return stringResource(R.string.date_time_joined, dayText, timeText)

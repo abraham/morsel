@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -65,6 +66,7 @@ import fyi.morsel.data.Meal
 import fyi.morsel.data.photo.EncryptedPhotoRequest
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.DayHeaderLabel
+import fyi.morsel.ui.common.MaxContentWidth
 import java.time.ZoneId
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -142,27 +144,34 @@ fun LogScreen(
             }
 
             else -> {
-                LazyColumn(
+                BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(innerPadding),
-                    contentPadding = PaddingValues(bottom = 96.dp)
+                        .padding(innerPadding)
                 ) {
-                    uiState.sections.forEach { section ->
-                        stickyHeader(key = "header_${section.date}") {
-                            DaySectionHeader(header = section.header)
-                        }
-                        items(
-                            items = section.meals,
-                            key = { meal -> meal.id }
-                        ) { meal ->
-                            SwipeableMealRow(
-                                meal = meal,
-                                zoneId = zoneId,
-                                imageLoader = imageLoader,
-                                onClick = { onMealClick(meal.id) },
-                                onDelete = { onDeleteMeal(meal.id) }
-                            )
+                    // Center a readable column on wide screens while keeping the full width scrollable.
+                    val sidePadding = ((maxWidth - MaxContentWidth) / 2).coerceAtLeast(0.dp)
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = sidePadding, end = sidePadding, bottom = 96.dp)
+                    ) {
+                        uiState.sections.forEach { section ->
+                            stickyHeader(key = "header_${section.date}") {
+                                DaySectionHeader(header = section.header)
+                            }
+                            items(
+                                items = section.meals,
+                                key = { meal -> meal.id }
+                            ) { meal ->
+                                SwipeableMealRow(
+                                    meal = meal,
+                                    zoneId = zoneId,
+                                    imageLoader = imageLoader,
+                                    onClick = { onMealClick(meal.id) },
+                                    onDelete = { onDeleteMeal(meal.id) },
+                                    modifier = Modifier.animateItem()
+                                )
+                            }
                         }
                     }
                 }
@@ -213,7 +222,7 @@ private fun DaySectionHeader(header: DayHeaderLabel) {
     val label = when (header) {
         DayHeaderLabel.Today -> stringResource(R.string.day_today)
         DayHeaderLabel.Yesterday -> stringResource(R.string.day_yesterday)
-        is DayHeaderLabel.Formatted -> header.text
+        is DayHeaderLabel.Date -> DateTimeFormatting.formatDay(header.date, header.includeYear)
     }
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -237,13 +246,15 @@ private fun SwipeableMealRow(
     zoneId: ZoneId,
     imageLoader: ImageLoader?,
     onClick: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val dismissState = rememberSwipeToDismissBoxState()
     val deleteLabel = stringResource(R.string.action_delete)
 
     SwipeToDismissBox(
         state = dismissState,
+        modifier = modifier,
         enableDismissFromStartToEnd = false,
         onDismiss = { direction ->
             if (direction == SwipeToDismissBoxValue.EndToStart) {
