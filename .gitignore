@@ -1,0 +1,27 @@
+# Gradle
+.gradle/
+build/
+*/build/
+
+# Android / Local configuration
+local.properties
+*.apk
+*.ap_
+*.aab
+*.dex
+*.class
+captures/
+
+# Keystores & signing
+*.jks
+*.keystore
+
+# IDE
+.idea/
+*.iml
+.vscode/
+*.hprof
+
+# OS
+.DS_Store
+Thumbs.db

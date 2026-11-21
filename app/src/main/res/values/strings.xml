@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Morsel</string>
+    <string name="empty_log_title">No meals logged yet</string>
+    <string name="empty_log_subtitle">Your private, offline food journal starts here.</string>
+</resources>
