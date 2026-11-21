@@ -7,18 +7,22 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -32,7 +36,6 @@ import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -61,10 +64,15 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import fyi.morsel.R
@@ -97,6 +105,7 @@ fun EditorScreen(
     var showDiscardDialog by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
     var pickedUtcDateMillis by remember { mutableStateOf<Long?>(null) }
+    var fullScreenPhotoFileName by remember { mutableStateOf<String?>(null) }
 
     val singlePhotoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -210,6 +219,7 @@ fun EditorScreen(
                     hasImportError = uiState.photoImportError,
                     onAddFromCamera = { onAddFromCamera(uiState.remainingPhotoSlots) },
                     onAddFromGallery = launchGallery,
+                    onViewPhoto = { fileName -> fullScreenPhotoFileName = fileName },
                     onRemovePhoto = onRemovePhoto
                 )
 
@@ -349,8 +359,47 @@ fun EditorScreen(
             }
         )
     }
+
+    val previewFileName = fullScreenPhotoFileName
+    if (previewFileName != null && imageLoader != null) {
+        Dialog(
+            onDismissRequest = { fullScreenPhotoFileName = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+            ) {
+                AsyncImage(
+                    model = EncryptedPhotoRequest(fileName = previewFileName, thumbnail = false),
+                    imageLoader = imageLoader,
+                    contentDescription = stringResource(R.string.meal_photo_cd),
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
+                )
+                IconButton(
+                    onClick = { fullScreenPhotoFileName = null },
+                    colors = IconButtonDefaults.iconButtonColors(
+                        containerColor = Color.Black.copy(alpha = 0.55f),
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .statusBarsPadding()
+                        .padding(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = stringResource(R.string.editor_close_photo_cd)
+                    )
+                }
+            }
+        }
+    }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EditorPhotoSection(
     photoFileNames: List<String>,
@@ -360,6 +409,7 @@ private fun EditorPhotoSection(
     hasImportError: Boolean,
     onAddFromCamera: () -> Unit,
     onAddFromGallery: () -> Unit,
+    onViewPhoto: (String) -> Unit,
     onRemovePhoto: (String) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -376,17 +426,19 @@ private fun EditorPhotoSection(
         if (photoFileNames.isNotEmpty()) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(photoFileNames, key = { it }) { fileName ->
+                    val viewPhotoLabel = stringResource(R.string.editor_view_photo_cd)
                     Box(modifier = Modifier.size(96.dp)) {
                         if (imageLoader != null) {
                             AsyncImage(
                                 model = EncryptedPhotoRequest(fileName = fileName, thumbnail = true),
                                 imageLoader = imageLoader,
-                                contentDescription = stringResource(R.string.meal_photo_cd),
+                                contentDescription = viewPhotoLabel,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .clickable(onClick = { onViewPhoto(fileName) })
                             )
                         } else {
                             Box(
@@ -397,22 +449,33 @@ private fun EditorPhotoSection(
                             )
                         }
 
-                        FilledIconButton(
-                            onClick = { onRemovePhoto(fileName) },
-                            colors = IconButtonDefaults.filledIconButtonColors(
-                                containerColor = Color.Black.copy(alpha = 0.72f),
-                                contentColor = Color.White
-                            ),
+                        // Full 48dp accessible hit area wrapping a compact 24dp visual badge.
+                        Box(
+                            contentAlignment = Alignment.TopEnd,
                             modifier = Modifier
-                                .size(28.dp)
+                                .size(48.dp)
                                 .align(Alignment.TopEnd)
+                                .clickable(
+                                    role = Role.Button,
+                                    onClickLabel = stringResource(R.string.capture_remove_photo_cd),
+                                    onClick = { onRemovePhoto(fileName) }
+                                )
                                 .padding(4.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.Close,
-                                contentDescription = stringResource(R.string.capture_remove_photo_cd),
-                                modifier = Modifier.size(16.dp)
-                            )
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.72f))
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = stringResource(R.string.capture_remove_photo_cd),
+                                    tint = Color.White,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -420,7 +483,10 @@ private fun EditorPhotoSection(
         }
 
         if (canAddPhoto) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                 if (canAddFromCamera) {
                     AssistChip(
                         onClick = onAddFromCamera,
@@ -452,7 +518,8 @@ private fun EditorPhotoSection(
             Text(
                 text = stringResource(R.string.photo_import_error),
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.error
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
             )
         }
     }

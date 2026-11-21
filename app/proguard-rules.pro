@@ -1,1 +1,2 @@
-# Add project-specific ProGuard / R8 keep rules here as dependencies are added.
+# Keep SQLCipher JNI-referenced classes and methods intact under R8 minification.
+-keep class net.zetetic.** { *; }

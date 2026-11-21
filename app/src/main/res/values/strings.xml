@@ -33,6 +33,10 @@
     <string name="capture_close_cd">Close camera</string>
     <string name="capture_remove_photo_cd">Remove photo</string>
     <string name="capture_counter">%1$d/%2$d</string>
+    <plurals name="capture_counter_cd">
+        <item quantity="one">%1$d of %2$d photo</item>
+        <item quantity="other">%1$d of %2$d photos</item>
+    </plurals>
     <string name="capture_done">Done</string>
     <string name="capture_permission_title">Camera access is optional</string>
     <string name="capture_permission_body">Allow camera access to snap your meal, choose from your gallery, or skip photos altogether.</string>
@@ -40,7 +44,13 @@
     <string name="editor_photos_label">Photos (%1$d/%2$d)</string>
     <string name="editor_add_camera">Take photo</string>
     <string name="editor_add_gallery">Choose photo</string>
+    <string name="editor_view_photo_cd">View full-size meal photo</string>
+    <string name="editor_close_photo_cd">Close full-size photo</string>
     <string name="meal_photo_cd">Meal photo</string>
+    <plurals name="meal_photo_with_extra_cd">
+        <item quantity="one">Meal photo, plus %1$d more</item>
+        <item quantity="other">Meal photo, plus %1$d more</item>
+    </plurals>
     <string name="meal_photo_extra_badge">+%1$d</string>
     <string name="photo_import_error">Could not save photo. Please try again.</string>
 </resources>

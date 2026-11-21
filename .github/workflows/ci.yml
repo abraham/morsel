@@ -49,8 +49,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6.4.1
       - name: Accept Android SDK licenses
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-      - name: Run unit tests and assemble debug APK
-        run: ./gradlew testDebugUnitTest assembleDebug
+      - name: Run unit tests, privacy audit, and assemble APKs
+        run: ./gradlew testDebugUnitTest verifyReleaseManifestPrivacy assembleDebug assembleRelease
 
   ci-required:
     if: ${{ !cancelled() }}

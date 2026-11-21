@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -46,7 +47,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -170,19 +178,27 @@ private fun EmptyLogState(modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_launcher_foreground),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.primaryContainer,
             modifier = Modifier.size(96.dp)
-        )
-        Spacer(modifier = Modifier.height(8.dp))
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_launcher_monochrome),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(72.dp)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(20.dp))
         Text(
             text = stringResource(R.string.empty_log_title),
             style = MaterialTheme.typography.titleMedium,
             textAlign = TextAlign.Center
         )
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = stringResource(R.string.empty_log_subtitle),
             style = MaterialTheme.typography.bodyLarge,
@@ -207,7 +223,9 @@ private fun DaySectionHeader(header: DayHeaderLabel) {
             text = label,
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+            modifier = Modifier
+                .semantics { heading() }
+                .padding(horizontal = 16.dp, vertical = 10.dp)
         )
     }
 }
@@ -222,6 +240,7 @@ private fun SwipeableMealRow(
     onDelete: () -> Unit
 ) {
     val dismissState = rememberSwipeToDismissBoxState()
+    val deleteLabel = stringResource(R.string.action_delete)
 
     SwipeToDismissBox(
         state = dismissState,
@@ -241,7 +260,7 @@ private fun SwipeableMealRow(
             ) {
                 Icon(
                     imageVector = Icons.Filled.Delete,
-                    contentDescription = stringResource(R.string.action_delete),
+                    contentDescription = null,
                     tint = MaterialTheme.colorScheme.onErrorContainer
                 )
             }
@@ -253,6 +272,14 @@ private fun SwipeableMealRow(
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 64.dp)
+                        .semantics {
+                            customActions = listOf(
+                                CustomAccessibilityAction(deleteLabel) {
+                                    onDelete()
+                                    true
+                                }
+                            )
+                        }
                         .clickable(onClick = onClick)
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -296,12 +323,21 @@ private fun SwipeableMealRow(
 
 @Composable
 private fun MealRowThumbnail(fileName: String, extraPhotoCount: Int, imageLoader: ImageLoader?) {
-    Box(modifier = Modifier.size(56.dp)) {
+    val photoDescription = if (extraPhotoCount > 0) {
+        pluralStringResource(R.plurals.meal_photo_with_extra_cd, extraPhotoCount, extraPhotoCount)
+    } else {
+        stringResource(R.string.meal_photo_cd)
+    }
+    Box(
+        modifier = Modifier
+            .size(56.dp)
+            .clearAndSetSemantics { contentDescription = photoDescription }
+    ) {
         if (imageLoader != null) {
             AsyncImage(
                 model = EncryptedPhotoRequest(fileName = fileName, thumbnail = true),
                 imageLoader = imageLoader,
-                contentDescription = stringResource(R.string.meal_photo_cd),
+                contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()

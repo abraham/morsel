@@ -4,13 +4,19 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Minimalist bowl centered in the 66dp adaptive safe zone -->
     <path
         android:fillColor="#FBF9F5"
-        android:pathData="M34,54a20,20 0 0,0 40,0H34z" />
+        android:pathData="M31,54h46c0,12.7 -10.3,23 -23,23S31,66.7 31,54z" />
+    <!-- Subtle bowl foot -->
+    <path
+        android:fillColor="#CEE9DC"
+        android:pathData="M44,78h20c1.1,0 2,0.9 2,2s-0.9,2 -2,2H44c-1.1,0 -2,-0.9 -2,-2s0.9,-2 2,-2z" />
+    <!-- Two small morsel/leaf dots above the rim -->
+    <path
+        android:fillColor="#B3F0D8"
+        android:pathData="M45,42a4.5,4.5 0 1,0 9,0a4.5,4.5 0 1,0 -9,0z" />
     <path
         android:fillColor="#FBF9F5"
-        android:pathData="M44,44a4,4 0 1,0 8,0a4,4 0 1,0 -8,0z" />
-    <path
-        android:fillColor="#FBF9F5"
-        android:pathData="M56,40a3,3 0 1,0 6,0a3,3 0 1,0 -6,0z" />
+        android:pathData="M58,36a3.5,3.5 0 1,0 7,0a3.5,3.5 0 1,0 -7,0z" />
 </vector>
