@@ -96,4 +96,27 @@ class MealLoggingUiTest {
 
         composeRule.onNodeWithText("Avocado toast with egg").assertIsDisplayed()
     }
+
+    @Test
+    fun mealWithMultiplePhotos_displaysPlusCountBadge() {
+        kotlinx.coroutines.runBlocking {
+            repository.createMeal(
+                description = "Dim sum spread",
+                photoFileNames = listOf("a.enc", "b.enc", "c.enc")
+            )
+        }
+
+        composeRule.setContent {
+            MorselTheme(dynamicColor = false) {
+                MorselApp(
+                    mealRepository = repository,
+                    clock = fixedClock,
+                    zoneId = ZoneOffset.UTC
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Dim sum spread").assertIsDisplayed()
+        composeRule.onNodeWithText("+2").assertIsDisplayed()
+    }
 }

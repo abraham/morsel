@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
@@ -41,13 +42,19 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil3.ImageLoader
+import coil3.compose.AsyncImage
 import fyi.morsel.R
 import fyi.morsel.data.Meal
+import fyi.morsel.data.photo.EncryptedPhotoRequest
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.DayHeaderLabel
 import java.time.ZoneId
@@ -57,6 +64,7 @@ import java.time.ZoneId
 fun LogScreen(
     uiState: LogUiState,
     zoneId: ZoneId,
+    imageLoader: ImageLoader?,
     onAddMeal: () -> Unit,
     onMealClick: (Long) -> Unit,
     onDeleteMeal: (Long) -> Unit,
@@ -143,6 +151,7 @@ fun LogScreen(
                             SwipeableMealRow(
                                 meal = meal,
                                 zoneId = zoneId,
+                                imageLoader = imageLoader,
                                 onClick = { onMealClick(meal.id) },
                                 onDelete = { onDeleteMeal(meal.id) }
                             )
@@ -205,7 +214,13 @@ private fun DaySectionHeader(header: DayHeaderLabel) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SwipeableMealRow(meal: Meal, zoneId: ZoneId, onClick: () -> Unit, onDelete: () -> Unit) {
+private fun SwipeableMealRow(
+    meal: Meal,
+    zoneId: ZoneId,
+    imageLoader: ImageLoader?,
+    onClick: () -> Unit,
+    onDelete: () -> Unit
+) {
     val dismissState = rememberSwipeToDismissBoxState()
 
     SwipeToDismissBox(
@@ -243,6 +258,15 @@ private fun SwipeableMealRow(meal: Meal, zoneId: ZoneId, onClick: () -> Unit, on
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val firstPhoto = meal.photos.firstOrNull()
+                    if (firstPhoto != null) {
+                        MealRowThumbnail(
+                            fileName = firstPhoto.fileName,
+                            extraPhotoCount = (meal.photos.size - 1).coerceAtLeast(0),
+                            imageLoader = imageLoader
+                        )
+                    }
+
                     Column(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -264,6 +288,48 @@ private fun SwipeableMealRow(meal: Meal, zoneId: ZoneId, onClick: () -> Unit, on
                 HorizontalDivider(
                     modifier = Modifier.padding(horizontal = 16.dp),
                     color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MealRowThumbnail(fileName: String, extraPhotoCount: Int, imageLoader: ImageLoader?) {
+    Box(modifier = Modifier.size(56.dp)) {
+        if (imageLoader != null) {
+            AsyncImage(
+                model = EncryptedPhotoRequest(fileName = fileName, thumbnail = true),
+                imageLoader = imageLoader,
+                contentDescription = stringResource(R.string.meal_photo_cd),
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+            )
+        }
+
+        if (extraPhotoCount > 0) {
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = Color.Black.copy(alpha = 0.72f),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(3.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.meal_photo_extra_badge, extraPhotoCount),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                 )
             }
         }

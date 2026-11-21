@@ -95,25 +95,40 @@ class LogViewModelTest {
     }
 
     @Test
-    fun dismissUndo_ignoresStaleEventId() = runTest {
+    fun dismissUndo_ignoresStaleEventIdAndFinalizesDeletedPhotosOnlyAfterWindow() = runTest {
+        val finalizedMeals = ArrayList<Long>()
+        val vm = LogViewModel(
+            mealRepository = repository,
+            clock = clock,
+            zoneId = chicagoZone,
+            locale = Locale.US,
+            onFinalizeDelete = { meal -> finalizedMeals.add(meal.id) }
+        )
         val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-            viewModel.uiState.collect {}
+            vm.uiState.collect {}
         }
 
-        val firstId = repository.createMeal("First")
-        val secondId = repository.createMeal("Second")
+        val firstId = repository.createMeal("First", photoFileNames = listOf("a.enc"))
+        val secondId = repository.createMeal("Second", photoFileNames = listOf("b.enc"))
 
-        viewModel.deleteMeal(firstId)
-        val firstEventId = viewModel.uiState.value.pendingUndo!!.eventId
+        vm.deleteMeal(firstId)
+        val firstEventId = vm.uiState.value.pendingUndo!!.eventId
+        assertTrue(finalizedMeals.isEmpty())
 
-        viewModel.deleteMeal(secondId)
-        val secondEventId = viewModel.uiState.value.pendingUndo!!.eventId
+        // Superseding the first undo finalizes the first meal's photo deletion.
+        vm.deleteMeal(secondId)
+        val secondEventId = vm.uiState.value.pendingUndo!!.eventId
+        assertEquals(listOf(firstId), finalizedMeals)
 
-        viewModel.dismissUndo(firstEventId)
-        assertEquals(secondEventId, viewModel.uiState.value.pendingUndo?.eventId)
+        // Dismissing the stale event ID does not clear or finalize the second meal.
+        vm.dismissUndo(firstEventId)
+        assertEquals(secondEventId, vm.uiState.value.pendingUndo?.eventId)
+        assertEquals(listOf(firstId), finalizedMeals)
 
-        viewModel.dismissUndo(secondEventId)
-        assertNull(viewModel.uiState.value.pendingUndo)
+        // Dismissing the active event finalizes the second meal.
+        vm.dismissUndo(secondEventId)
+        assertNull(vm.uiState.value.pendingUndo)
+        assertEquals(listOf(firstId, secondId), finalizedMeals)
 
         collector.cancel()
     }

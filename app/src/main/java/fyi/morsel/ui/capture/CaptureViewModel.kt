@@ -1,0 +1,128 @@
+package fyi.morsel.ui.capture
+
+import android.content.ContentResolver
+import android.net.Uri
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import fyi.morsel.data.MealRepository
+import fyi.morsel.data.photo.PhotoStore
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class CaptureUiState(
+    val photoFileNames: List<String> = emptyList(),
+    val maxPhotos: Int = MealRepository.MAX_PHOTOS_PER_MEAL,
+    val isProcessing: Boolean = false,
+    val hasError: Boolean = false
+) {
+    val remainingSlots: Int
+        get() = (maxPhotos - photoFileNames.size).coerceAtLeast(0)
+
+    val canAddMore: Boolean
+        get() = remainingSlots > 0 && !isProcessing
+}
+
+class CaptureViewModel(private val photoStore: PhotoStore, maxPhotos: Int = MealRepository.MAX_PHOTOS_PER_MEAL) :
+    ViewModel() {
+    private val cappedMaxPhotos = maxPhotos.coerceIn(1, MealRepository.MAX_PHOTOS_PER_MEAL)
+    private val _uiState = MutableStateFlow(CaptureUiState(maxPhotos = cappedMaxPhotos))
+    val uiState: StateFlow<CaptureUiState> = _uiState.asStateFlow()
+
+    fun importCapturedJpeg(jpegBytes: ByteArray, rotationDegrees: Int) {
+        if (!_uiState.value.canAddMore) return
+        _uiState.update { it.copy(isProcessing = true, hasError = false) }
+        viewModelScope.launch {
+            try {
+                val fileName = photoStore.importJpeg(jpegBytes, rotationDegrees)
+                var overflow = false
+                _uiState.update { state ->
+                    if (state.photoFileNames.size < state.maxPhotos) {
+                        state.copy(
+                            photoFileNames = state.photoFileNames + fileName,
+                            isProcessing = false
+                        )
+                    } else {
+                        overflow = true
+                        state.copy(isProcessing = false)
+                    }
+                }
+                if (overflow) {
+                    photoStore.deletePhotos(listOf(fileName))
+                }
+            } catch (_: Throwable) {
+                _uiState.update { it.copy(isProcessing = false, hasError = true) }
+            }
+        }
+    }
+
+    fun importFromPicker(contentResolver: ContentResolver, uris: List<Uri>) {
+        val slots = _uiState.value.remainingSlots
+        if (slots <= 0 || uris.isEmpty() || _uiState.value.isProcessing) return
+        val toImport = uris.take(slots)
+
+        _uiState.update { it.copy(isProcessing = true, hasError = false) }
+        viewModelScope.launch {
+            val imported = ArrayList<String>(toImport.size)
+            var failed = false
+            for (uri in toImport) {
+                try {
+                    imported.add(photoStore.importUri(contentResolver, uri))
+                } catch (_: Throwable) {
+                    failed = true
+                }
+            }
+            val overflow = ArrayList<String>()
+            _uiState.update { state ->
+                val available = (state.maxPhotos - state.photoFileNames.size).coerceAtLeast(0)
+                val accepted = imported.take(available)
+                overflow.addAll(imported.drop(available))
+                state.copy(
+                    photoFileNames = state.photoFileNames + accepted,
+                    isProcessing = false,
+                    hasError = failed
+                )
+            }
+            if (overflow.isNotEmpty()) {
+                photoStore.deletePhotos(overflow)
+            }
+        }
+    }
+
+    fun removePhoto(fileName: String) {
+        var removed = false
+        _uiState.update { state ->
+            val next = state.photoFileNames.filterNot { it == fileName }
+            removed = next.size != state.photoFileNames.size
+            state.copy(photoFileNames = next)
+        }
+        if (removed) {
+            viewModelScope.launch {
+                photoStore.deletePhotos(listOf(fileName))
+            }
+        }
+    }
+
+    fun discardCapturedPhotos() {
+        val toDelete = _uiState.value.photoFileNames
+        if (toDelete.isEmpty()) return
+        _uiState.update { it.copy(photoFileNames = emptyList()) }
+        viewModelScope.launch {
+            photoStore.deletePhotos(toDelete)
+        }
+    }
+
+    companion object {
+        fun factory(
+            photoStore: PhotoStore,
+            maxPhotos: Int = MealRepository.MAX_PHOTOS_PER_MEAL
+        ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                CaptureViewModel(photoStore = photoStore, maxPhotos = maxPhotos) as T
+        }
+    }
+}

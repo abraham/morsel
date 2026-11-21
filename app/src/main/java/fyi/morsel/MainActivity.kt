@@ -15,6 +15,8 @@ class MainActivity : ComponentActivity() {
             MorselTheme {
                 MorselApp(
                     mealRepository = container.mealRepository,
+                    photoStore = container.photoStore,
+                    imageLoader = container.imageLoader,
                     clock = container.clock
                 )
             }

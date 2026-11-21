@@ -1,0 +1,169 @@
+package fyi.morsel.data.photo
+
+import android.content.ContentResolver
+import android.content.Context
+import android.net.Uri
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.util.UUID
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * Encrypts and stores meal photos and thumbnails in app-private storage (`filesDir/photos/`).
+ * Plaintext image bytes are processed strictly in memory and never written to disk.
+ */
+class PhotoStore(
+    private val photosDir: File,
+    private val photoCipher: PhotoCipher,
+    private val photoProcessor: PhotoProcessor,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val fileNameGenerator: () -> String = { "${UUID.randomUUID()}$PHOTO_EXTENSION" }
+) {
+    suspend fun importJpeg(jpegBytes: ByteArray, rotationDegrees: Int = 0): String = importStream(
+        openStream = { ByteArrayInputStream(jpegBytes) },
+        extraRotationDegrees = rotationDegrees
+    )
+
+    suspend fun importUri(contentResolver: ContentResolver, uri: Uri): String =
+        importStream(openStream = { contentResolver.openInputStream(uri) })
+
+    suspend fun importStream(openStream: () -> InputStream?, extraRotationDegrees: Int = 0): String =
+        withContext(ioDispatcher) {
+            val processed = photoProcessor.process(openStream, extraRotationDegrees)
+            val fileName = validateFileName(fileNameGenerator())
+            val thumbName = thumbnailFileName(fileName)
+
+            ensurePhotosDir()
+            try {
+                writeEncryptedAtomically(
+                    targetFile = File(photosDir, fileName),
+                    plaintext = processed.fullJpeg,
+                    associatedData = fullAssociatedData(fileName)
+                )
+                writeEncryptedAtomically(
+                    targetFile = File(photosDir, thumbName),
+                    plaintext = processed.thumbnailJpeg,
+                    associatedData = thumbAssociatedData(fileName)
+                )
+                fileName
+            } catch (e: Throwable) {
+                File(photosDir, fileName).delete()
+                File(photosDir, thumbName).delete()
+                throw e
+            }
+        }
+
+    fun openDecryptedStream(fileName: String, thumbnail: Boolean = false): InputStream {
+        val safeName = validateFileName(fileName)
+        val diskFile = if (thumbnail) {
+            val thumbFile = File(photosDir, thumbnailFileName(safeName))
+            if (thumbFile.exists()) thumbFile else File(photosDir, safeName)
+        } else {
+            File(photosDir, safeName)
+        }
+        val aad = if (diskFile.name == thumbnailFileName(safeName)) {
+            thumbAssociatedData(safeName)
+        } else {
+            fullAssociatedData(safeName)
+        }
+        val rawInput = FileInputStream(diskFile)
+        return try {
+            photoCipher.newDecryptingStream(rawInput, aad)
+        } catch (e: Throwable) {
+            rawInput.close()
+            throw e
+        }
+    }
+
+    suspend fun deletePhotos(fileNames: Collection<String>) = withContext(ioDispatcher) {
+        for (fileName in fileNames) {
+            if (!isSafeFileName(fileName)) continue
+            File(photosDir, fileName).delete()
+            File(photosDir, thumbnailFileName(fileName)).delete()
+        }
+    }
+
+    suspend fun sweepOrphans(referencedFileNames: Set<String>): Int = withContext(ioDispatcher) {
+        val entries = photosDir.listFiles() ?: return@withContext 0
+        val keepNames = HashSet<String>(referencedFileNames.size * 2)
+        for (name in referencedFileNames) {
+            if (isSafeFileName(name)) {
+                keepNames.add(name)
+                keepNames.add(thumbnailFileName(name))
+            }
+        }
+        var deletedCount = 0
+        for (file in entries) {
+            if (file.isFile && file.name !in keepNames) {
+                if (file.delete()) {
+                    deletedCount += 1
+                }
+            }
+        }
+        deletedCount
+    }
+
+    private fun writeEncryptedAtomically(targetFile: File, plaintext: ByteArray, associatedData: ByteArray) {
+        val tempFile = File(photosDir, "${targetFile.name}.tmp")
+        try {
+            FileOutputStream(tempFile).use { fileOut ->
+                photoCipher.newEncryptingStream(fileOut, associatedData).use { encOut ->
+                    encOut.write(plaintext)
+                }
+            }
+            if (!tempFile.renameTo(targetFile)) {
+                throw IOException("Failed to move encrypted photo into place: ${targetFile.name}")
+            }
+        } catch (e: Throwable) {
+            tempFile.delete()
+            throw e
+        }
+    }
+
+    private fun ensurePhotosDir() {
+        if (!photosDir.exists() && !photosDir.mkdirs()) {
+            throw IOException("Failed to create photos directory: $photosDir")
+        }
+    }
+
+    private fun fullAssociatedData(fileName: String): ByteArray = fileName.toByteArray(Charsets.UTF_8)
+
+    private fun thumbAssociatedData(fileName: String): ByteArray = "$fileName:thumb".toByteArray(Charsets.UTF_8)
+
+    private fun validateFileName(fileName: String): String {
+        require(isSafeFileName(fileName)) { "Unsafe photo file name: $fileName" }
+        return fileName
+    }
+
+    private fun isSafeFileName(fileName: String): Boolean = fileName.isNotBlank() &&
+        !fileName.contains('/') &&
+        !fileName.contains('\\') &&
+        !fileName.contains("..")
+
+    companion object {
+        const val PHOTOS_DIR_NAME = "photos"
+        const val PHOTO_EXTENSION = ".enc"
+        const val THUMB_SUFFIX = ".thumb.enc"
+
+        fun thumbnailFileName(fileName: String): String = if (fileName.endsWith(PHOTO_EXTENSION)) {
+            fileName.removeSuffix(PHOTO_EXTENSION) + THUMB_SUFFIX
+        } else {
+            "$fileName$THUMB_SUFFIX"
+        }
+
+        fun create(context: Context): PhotoStore {
+            val appContext = context.applicationContext
+            return PhotoStore(
+                photosDir = File(appContext.filesDir, PHOTOS_DIR_NAME),
+                photoCipher = TinkStreamingPhotoCipher.createAndroid(appContext),
+                photoProcessor = AndroidPhotoProcessor()
+            )
+        }
+    }
+}
