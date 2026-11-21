@@ -53,4 +53,6 @@
     </plurals>
     <string name="meal_photo_extra_badge">+%1$d</string>
     <string name="photo_import_error">Could not save photo. Please try again.</string>
+    <string name="editor_save_error">Could not save meal. Please try again.</string>
+    <string name="editor_delete_error">Could not delete meal. Please try again.</string>
 </resources>

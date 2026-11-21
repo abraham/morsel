@@ -8,6 +8,10 @@ import com.google.crypto.tink.streamingaead.StreamingAeadConfig
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneOffset
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -112,17 +116,49 @@ class PhotoStoreTest {
         val orphan = store.importJpeg("c".toByteArray())
         val staleTemp = File(photosDir, "interrupted.enc.tmp").apply { writeBytes(byteArrayOf(1, 2, 3)) }
 
-        store.deletePhotos(listOf(toDelete))
+        store.deletePhotos(listOf(toDelete)).join()
         assertFalse(File(photosDir, toDelete).exists())
         assertFalse(File(photosDir, PhotoStore.thumbnailFileName(toDelete)).exists())
 
-        val swept = store.sweepOrphans(referencedFileNames = setOf(kept))
+        val swept = store.sweepOrphans(referencedFileNames = setOf(kept), minAge = Duration.ZERO)
         // orphan full + orphan thumb + staleTemp = 3 files
         assertEquals(3, swept)
         assertTrue(File(photosDir, kept).exists())
         assertTrue(File(photosDir, PhotoStore.thumbnailFileName(kept)).exists())
         assertFalse(File(photosDir, orphan).exists())
         assertFalse(staleTemp.exists())
+    }
+
+    @Test
+    fun sweepOrphans_keepsRecentUnreferencedFilesForUnsavedDrafts() = runTest {
+        val now = Instant.parse("2026-11-21T20:00:00Z")
+        val store = PhotoStore(
+            photosDir = photosDir,
+            photoCipher = cipher,
+            photoProcessor = StubPhotoProcessor("full".toByteArray(), "thumb".toByteArray()),
+            ioDispatcher = StandardTestDispatcher(testScheduler),
+            fileNameGenerator = sequenceOf("draft.enc", "old.enc").iterator()::next,
+            clock = Clock.fixed(now, ZoneOffset.UTC)
+        )
+        val draft = store.importJpeg("a".toByteArray())
+        val old = store.importJpeg("b".toByteArray())
+
+        val recentMillis = now.minus(Duration.ofHours(1)).toEpochMilli()
+        val staleMillis = now.minus(PhotoStore.ORPHAN_MIN_AGE).minusSeconds(1).toEpochMilli()
+        for (name in listOf(draft, PhotoStore.thumbnailFileName(draft))) {
+            assertTrue(File(photosDir, name).setLastModified(recentMillis))
+        }
+        for (name in listOf(old, PhotoStore.thumbnailFileName(old))) {
+            assertTrue(File(photosDir, name).setLastModified(staleMillis))
+        }
+
+        val swept = store.sweepOrphans(referencedFileNames = emptySet())
+
+        assertEquals(2, swept)
+        assertTrue(File(photosDir, draft).exists())
+        assertTrue(File(photosDir, PhotoStore.thumbnailFileName(draft)).exists())
+        assertFalse(File(photosDir, old).exists())
+        assertFalse(File(photosDir, PhotoStore.thumbnailFileName(old)).exists())
     }
 
     @Test(expected = IllegalArgumentException::class)

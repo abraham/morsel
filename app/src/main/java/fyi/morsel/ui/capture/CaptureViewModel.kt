@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import fyi.morsel.data.MealRepository
 import fyi.morsel.data.photo.PhotoStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -54,7 +55,9 @@ class CaptureViewModel(private val photoStore: PhotoStore, maxPhotos: Int = Meal
                 if (overflow) {
                     photoStore.deletePhotos(listOf(fileName))
                 }
-            } catch (e: Throwable) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 Log.e(TAG, "Failed to import captured photo", e)
                 _uiState.update { it.copy(isProcessing = false, hasError = true) }
             }
@@ -73,7 +76,11 @@ class CaptureViewModel(private val photoStore: PhotoStore, maxPhotos: Int = Meal
             for (uri in toImport) {
                 try {
                     imported.add(photoStore.importUri(contentResolver, uri))
-                } catch (e: Throwable) {
+                } catch (e: CancellationException) {
+                    // These files never reached UI state, so nothing else would clean them up.
+                    photoStore.deletePhotos(imported)
+                    throw e
+                } catch (e: Exception) {
                     Log.e(TAG, "Failed to import selected photo", e)
                     failed = true
                 }
@@ -103,9 +110,7 @@ class CaptureViewModel(private val photoStore: PhotoStore, maxPhotos: Int = Meal
             state.copy(photoFileNames = next)
         }
         if (removed) {
-            viewModelScope.launch {
-                photoStore.deletePhotos(listOf(fileName))
-            }
+            photoStore.deletePhotos(listOf(fileName))
         }
     }
 
@@ -113,9 +118,7 @@ class CaptureViewModel(private val photoStore: PhotoStore, maxPhotos: Int = Meal
         val toDelete = _uiState.value.photoFileNames
         if (toDelete.isEmpty()) return
         _uiState.update { it.copy(photoFileNames = emptyList()) }
-        viewModelScope.launch {
-            photoStore.deletePhotos(toDelete)
-        }
+        photoStore.deletePhotos(toDelete)
     }
 
     companion object {

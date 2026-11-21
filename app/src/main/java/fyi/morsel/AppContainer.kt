@@ -9,9 +9,15 @@ import fyi.morsel.data.db.MorselDatabase
 import fyi.morsel.data.photo.MorselImageLoader
 import fyi.morsel.data.photo.PhotoStore
 import java.time.Clock
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
     private val appContext = context.applicationContext
+
+    /** Process-lifetime scope for work that must outlive any single screen. */
+    val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     val databaseKeyProvider: DatabaseKeyProvider by lazy {
         DatabaseKeyProvider.create(appContext)
@@ -30,7 +36,7 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
     }
 
     val photoStore: PhotoStore by lazy {
-        PhotoStore.create(appContext)
+        PhotoStore.create(appContext, applicationScope)
     }
 
     val imageLoader: ImageLoader by lazy {

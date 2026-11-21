@@ -211,6 +211,20 @@ fun EditorScreen(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
+                uiState.actionError?.let { error ->
+                    Text(
+                        text = stringResource(
+                            when (error) {
+                                EditorActionError.SaveFailed -> R.string.editor_save_error
+                                EditorActionError.DeleteFailed -> R.string.editor_delete_error
+                            }
+                        ),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                    )
+                }
+
                 EditorPhotoSection(
                     photoFileNames = uiState.photoFileNames,
                     imageLoader = imageLoader,

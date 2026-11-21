@@ -1,25 +1,31 @@
 package fyi.morsel
 
 import android.app.Application
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
+import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 class MorselApplication : Application() {
     lateinit var container: AppContainer
         private set
 
-    private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
-        applicationScope.launch {
-            runCatching {
+        container.applicationScope.launch {
+            try {
                 val referenced = container.mealRepository.getAllReferencedPhotoFileNames()
                 container.photoStore.sweepOrphans(referenced)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Best-effort cleanup; orphans are retried on the next launch.
+                Log.w(TAG, "Orphan photo sweep failed", e)
             }
         }
+    }
+
+    private companion object {
+        const val TAG = "MorselApplication"
     }
 }
