@@ -9,6 +9,8 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.time.Clock
+import java.time.Duration
 import java.util.UUID
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -23,7 +25,8 @@ class PhotoStore(
     private val photoCipher: PhotoCipher,
     private val photoProcessor: PhotoProcessor,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val fileNameGenerator: () -> String = { "${UUID.randomUUID()}$PHOTO_EXTENSION" }
+    private val fileNameGenerator: () -> String = { "${UUID.randomUUID()}$PHOTO_EXTENSION" },
+    private val clock: Clock = Clock.systemUTC()
 ) {
     suspend fun importJpeg(jpegBytes: ByteArray, rotationDegrees: Int = 0): String = importStream(
         openStream = { ByteArrayInputStream(jpegBytes) },
@@ -89,25 +92,32 @@ class PhotoStore(
         }
     }
 
-    suspend fun sweepOrphans(referencedFileNames: Set<String>): Int = withContext(ioDispatcher) {
-        val entries = photosDir.listFiles() ?: return@withContext 0
-        val keepNames = HashSet<String>(referencedFileNames.size * 2)
-        for (name in referencedFileNames) {
-            if (isSafeFileName(name)) {
-                keepNames.add(name)
-                keepNames.add(thumbnailFileName(name))
-            }
-        }
-        var deletedCount = 0
-        for (file in entries) {
-            if (file.isFile && file.name !in keepNames) {
-                if (file.delete()) {
-                    deletedCount += 1
+    /**
+     * Deletes files not in [referencedFileNames] that were last modified more than [minAge] ago.
+     * Recent files are kept because they may belong to an unsaved draft (e.g. an editor restored
+     * after process death) or to an import that finished after [referencedFileNames] was read.
+     */
+    suspend fun sweepOrphans(referencedFileNames: Set<String>, minAge: Duration = ORPHAN_MIN_AGE): Int =
+        withContext(ioDispatcher) {
+            val entries = photosDir.listFiles() ?: return@withContext 0
+            val cutoffMillis = clock.millis() - minAge.toMillis()
+            val keepNames = HashSet<String>(referencedFileNames.size * 2)
+            for (name in referencedFileNames) {
+                if (isSafeFileName(name)) {
+                    keepNames.add(name)
+                    keepNames.add(thumbnailFileName(name))
                 }
             }
+            var deletedCount = 0
+            for (file in entries) {
+                if (file.isFile && file.name !in keepNames && file.lastModified() <= cutoffMillis) {
+                    if (file.delete()) {
+                        deletedCount += 1
+                    }
+                }
+            }
+            deletedCount
         }
-        deletedCount
-    }
 
     private fun writeEncryptedAtomically(targetFile: File, plaintext: ByteArray, associatedData: ByteArray) {
         val tempFile = File(photosDir, "${targetFile.name}.tmp")
@@ -150,6 +160,7 @@ class PhotoStore(
         const val PHOTOS_DIR_NAME = "photos"
         const val PHOTO_EXTENSION = ".enc"
         const val THUMB_SUFFIX = ".thumb.enc"
+        val ORPHAN_MIN_AGE: Duration = Duration.ofHours(24)
 
         fun thumbnailFileName(fileName: String): String = if (fileName.endsWith(PHOTO_EXTENSION)) {
             fileName.removeSuffix(PHOTO_EXTENSION) + THUMB_SUFFIX
