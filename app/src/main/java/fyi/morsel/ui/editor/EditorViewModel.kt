@@ -117,10 +117,8 @@ class EditorViewModel(
                 hasUnsavedChanges = hasChanges(state.description, state.eatenAt, updatedPhotos)
             )
         }
-        if (overflow.isNotEmpty() && photoStore != null) {
-            viewModelScope.launch {
-                photoStore.deletePhotos(overflow)
-            }
+        if (overflow.isNotEmpty()) {
+            photoStore?.deletePhotos(overflow)
         }
     }
 
@@ -172,20 +170,16 @@ class EditorViewModel(
             )
         }
         // Delete immediately only if this photo was added during this unsaved session.
-        if (removed && uncommittedPhotoFileNames.remove(fileName) && photoStore != null) {
-            viewModelScope.launch {
-                photoStore.deletePhotos(listOf(fileName))
-            }
+        if (removed && uncommittedPhotoFileNames.remove(fileName)) {
+            photoStore?.deletePhotos(listOf(fileName))
         }
     }
 
     fun discardUnsavedPhotos() {
         val toDelete = uncommittedPhotoFileNames.toList()
         uncommittedPhotoFileNames.clear()
-        if (toDelete.isNotEmpty() && photoStore != null) {
-            viewModelScope.launch {
-                photoStore.deletePhotos(toDelete)
-            }
+        if (toDelete.isNotEmpty()) {
+            photoStore?.deletePhotos(toDelete)
         }
     }
 

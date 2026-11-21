@@ -13,7 +13,11 @@ import java.time.Clock
 import java.time.Duration
 import java.util.UUID
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -26,7 +30,8 @@ class PhotoStore(
     private val photoProcessor: PhotoProcessor,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val fileNameGenerator: () -> String = { "${UUID.randomUUID()}$PHOTO_EXTENSION" },
-    private val clock: Clock = Clock.systemUTC()
+    private val clock: Clock = Clock.systemUTC(),
+    private val externalScope: CoroutineScope = CoroutineScope(SupervisorJob() + ioDispatcher)
 ) {
     suspend fun importJpeg(jpegBytes: ByteArray, rotationDegrees: Int = 0): String = importStream(
         openStream = { ByteArrayInputStream(jpegBytes) },
@@ -84,11 +89,18 @@ class PhotoStore(
         }
     }
 
-    suspend fun deletePhotos(fileNames: Collection<String>) = withContext(ioDispatcher) {
-        for (fileName in fileNames) {
-            if (!isSafeFileName(fileName)) continue
-            File(photosDir, fileName).delete()
-            File(photosDir, thumbnailFileName(fileName)).delete()
+    /**
+     * Deletes photos on [externalScope] so cleanup completes even when the caller's scope (e.g. a
+     * `viewModelScope` cleared by navigating away) is cancelled. Join the returned [Job] to wait.
+     */
+    fun deletePhotos(fileNames: Collection<String>): Job {
+        val toDelete = fileNames.toList()
+        return externalScope.launch(ioDispatcher) {
+            for (fileName in toDelete) {
+                if (!isSafeFileName(fileName)) continue
+                File(photosDir, fileName).delete()
+                File(photosDir, thumbnailFileName(fileName)).delete()
+            }
         }
     }
 
@@ -168,12 +180,13 @@ class PhotoStore(
             "$fileName$THUMB_SUFFIX"
         }
 
-        fun create(context: Context): PhotoStore {
+        fun create(context: Context, externalScope: CoroutineScope): PhotoStore {
             val appContext = context.applicationContext
             return PhotoStore(
                 photosDir = File(appContext.filesDir, PHOTOS_DIR_NAME),
                 photoCipher = TinkStreamingPhotoCipher.createAndroid(appContext),
-                photoProcessor = AndroidPhotoProcessor()
+                photoProcessor = AndroidPhotoProcessor(),
+                externalScope = externalScope
             )
         }
     }

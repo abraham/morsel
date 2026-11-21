@@ -1,17 +1,28 @@
 package fyi.morsel.ui.editor
 
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import fyi.morsel.data.FakeMealDao
 import fyi.morsel.data.MealRepository
 import fyi.morsel.data.MutableClock
 import fyi.morsel.data.RecordingTransactionRunner
+import fyi.morsel.data.photo.PhotoCipher
+import fyi.morsel.data.photo.PhotoProcessor
+import fyi.morsel.data.photo.PhotoStore
+import fyi.morsel.data.photo.ProcessedPhoto
 import fyi.morsel.ui.MainDispatcherRule
 import fyi.morsel.ui.common.DateTimeFormatting
+import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -20,11 +31,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class EditorViewModelTest {
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
 
     private lateinit var clock: MutableClock
     private lateinit var repository: MealRepository
@@ -127,6 +142,40 @@ class EditorViewModelTest {
     }
 
     @Test
+    fun discardUnsavedPhotos_deletesFilesEvenWhenViewModelIsClearedImmediately() = runTest {
+        val photosDir = tempFolder.newFolder("photos")
+        val draftFile = File(photosDir, "draft.enc").apply { writeBytes(byteArrayOf(1)) }
+        val draftThumb = File(photosDir, PhotoStore.thumbnailFileName("draft.enc")).apply { writeBytes(byteArrayOf(1)) }
+        val ioDispatcher = StandardTestDispatcher(testScheduler)
+        val photoStore = PhotoStore(
+            photosDir = photosDir,
+            photoCipher = UnusedPhotoCipher,
+            photoProcessor = UnusedPhotoProcessor,
+            ioDispatcher = ioDispatcher,
+            externalScope = this
+        )
+        val viewModelStore = ViewModelStore()
+        val viewModel = ViewModelProvider.create(
+            viewModelStore,
+            EditorViewModel.factory(
+                mealId = null,
+                mealRepository = repository,
+                photoStore = photoStore,
+                initialPhotoFileNames = listOf("draft.enc"),
+                clock = clock
+            )
+        )[EditorViewModel::class]
+
+        // Mirrors MorselApp: discard, then popBackStack() clears the ViewModel before cleanup runs.
+        viewModel.discardUnsavedPhotos()
+        viewModelStore.clear()
+        advanceUntilIdle()
+
+        assertFalse(draftFile.exists())
+        assertFalse(draftThumb.exists())
+    }
+
+    @Test
     fun editorPhotos_capsAtFiveAndUpdatesUnsavedChanges() = runTest {
         val viewModel = EditorViewModel(
             mealId = null,
@@ -153,4 +202,17 @@ class EditorViewModelTest {
         )
         assertTrue(viewModel.uiState.value.canAddPhoto)
     }
+}
+
+private object UnusedPhotoCipher : PhotoCipher {
+    override fun newEncryptingStream(output: OutputStream, associatedData: ByteArray): OutputStream =
+        throw UnsupportedOperationException()
+
+    override fun newDecryptingStream(input: InputStream, associatedData: ByteArray): InputStream =
+        throw UnsupportedOperationException()
+}
+
+private object UnusedPhotoProcessor : PhotoProcessor {
+    override fun process(openStream: () -> InputStream?, extraRotationDegrees: Int): ProcessedPhoto =
+        throw UnsupportedOperationException()
 }

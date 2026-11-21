@@ -116,7 +116,7 @@ class PhotoStoreTest {
         val orphan = store.importJpeg("c".toByteArray())
         val staleTemp = File(photosDir, "interrupted.enc.tmp").apply { writeBytes(byteArrayOf(1, 2, 3)) }
 
-        store.deletePhotos(listOf(toDelete))
+        store.deletePhotos(listOf(toDelete)).join()
         assertFalse(File(photosDir, toDelete).exists())
         assertFalse(File(photosDir, PhotoStore.thumbnailFileName(toDelete)).exists())
 

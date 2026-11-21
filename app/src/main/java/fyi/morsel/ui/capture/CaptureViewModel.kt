@@ -103,9 +103,7 @@ class CaptureViewModel(private val photoStore: PhotoStore, maxPhotos: Int = Meal
             state.copy(photoFileNames = next)
         }
         if (removed) {
-            viewModelScope.launch {
-                photoStore.deletePhotos(listOf(fileName))
-            }
+            photoStore.deletePhotos(listOf(fileName))
         }
     }
 
@@ -113,9 +111,7 @@ class CaptureViewModel(private val photoStore: PhotoStore, maxPhotos: Int = Meal
         val toDelete = _uiState.value.photoFileNames
         if (toDelete.isEmpty()) return
         _uiState.update { it.copy(photoFileNames = emptyList()) }
-        viewModelScope.launch {
-            photoStore.deletePhotos(toDelete)
-        }
+        photoStore.deletePhotos(toDelete)
     }
 
     companion object {
