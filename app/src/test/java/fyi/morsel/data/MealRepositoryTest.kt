@@ -123,6 +123,24 @@ class MealRepositoryTest {
         assertEquals(2, txRunner.transactionCount)
     }
 
+    @Test
+    fun updateMeal_leavesPhotoRowsUntouchedWhenPhotosAreUnchanged() = runTest {
+        val mealId = repository.createMeal("Lunch", photoFileNames = listOf("p1.enc", "p2.enc"))
+        val photoIdsBefore = repository.getMeal(mealId)!!.photos.map { it.id }
+
+        val result = repository.updateMeal(
+            mealId = mealId,
+            description = "Bigger lunch",
+            eatenAt = clock.instant(),
+            photoFileNames = listOf("p1.enc", "p2.enc")
+        )
+
+        // Re-inserting would assign new row ids; unchanged rows keep theirs.
+        assertEquals(photoIdsBefore, repository.getMeal(mealId)!!.photos.map { it.id })
+        assertTrue(result.removedPhotoFileNames.isEmpty())
+        assertEquals("Bigger lunch", repository.getMeal(mealId)!!.description)
+    }
+
     @Test(expected = NoSuchElementException::class)
     fun updateMeal_throwsWhenMealDoesNotExist() = runTest {
         repository.updateMeal(

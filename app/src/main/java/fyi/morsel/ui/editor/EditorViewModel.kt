@@ -1,6 +1,5 @@
 package fyi.morsel.ui.editor
 
-import android.content.ContentResolver
 import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -12,6 +11,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import fyi.morsel.data.Meal
 import fyi.morsel.data.MealRepository
 import fyi.morsel.data.photo.PhotoStore
+import fyi.morsel.data.photo.fitPhotos
 import java.time.Clock
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -132,27 +132,10 @@ class EditorViewModel(
 
     fun onPhotosAdded(fileNames: List<String>) {
         if (fileNames.isEmpty()) return
-        val overflow = ArrayList<String>()
-        _uiState.update { state ->
-            val uniqueNew = fileNames.filter { it.isNotBlank() && it !in state.photoFileNames }
-            val available = (MealRepository.MAX_PHOTOS_PER_MEAL - state.photoFileNames.size).coerceAtLeast(0)
-            val accepted = uniqueNew.take(available)
-            overflow.addAll(uniqueNew.drop(available))
-            uncommittedPhotoFileNames.addAll(accepted)
-            val updatedPhotos = state.photoFileNames + accepted
-            state.copy(
-                photoFileNames = updatedPhotos,
-                photoImportError = false,
-                hasUnsavedChanges = hasChanges(state.description, state.eatenAt, updatedPhotos)
-            )
-        }
-        persistDraft()
-        if (overflow.isNotEmpty()) {
-            photoStore?.deletePhotos(overflow)
-        }
+        addPhotos(fileNames, importFailed = false, finishesPickerImport = false)
     }
 
-    fun importPhotosFromPicker(contentResolver: ContentResolver, uris: List<Uri>) {
+    fun importPhotosFromPicker(uris: List<Uri>) {
         val store = photoStore ?: return
         val slots = _uiState.value.remainingPhotoSlots
         if (slots <= 0 || uris.isEmpty() || _uiState.value.isImportingPhoto) return
@@ -160,37 +143,31 @@ class EditorViewModel(
 
         _uiState.update { it.copy(isImportingPhoto = true, photoImportError = false) }
         viewModelScope.launch {
-            val imported = ArrayList<String>(toImport.size)
-            var failed = false
-            for (uri in toImport) {
-                try {
-                    imported.add(store.importUri(contentResolver, uri))
-                } catch (e: CancellationException) {
-                    // These files never reached UI state, so nothing else would clean them up.
-                    store.deletePhotos(imported)
-                    throw e
-                } catch (_: Exception) {
-                    failed = true
-                }
-            }
-            val overflow = ArrayList<String>()
-            _uiState.update { state ->
-                val available = (MealRepository.MAX_PHOTOS_PER_MEAL - state.photoFileNames.size).coerceAtLeast(0)
-                val accepted = imported.take(available)
-                overflow.addAll(imported.drop(available))
-                uncommittedPhotoFileNames.addAll(accepted)
-                val updatedPhotos = state.photoFileNames + accepted
-                state.copy(
-                    photoFileNames = updatedPhotos,
-                    isImportingPhoto = false,
-                    photoImportError = failed,
-                    hasUnsavedChanges = hasChanges(state.description, state.eatenAt, updatedPhotos)
-                )
-            }
-            persistDraft()
-            if (overflow.isNotEmpty()) {
-                store.deletePhotos(overflow)
-            }
+            val result = store.importUris(toImport)
+            addPhotos(result.fileNames, importFailed = result.failures.isNotEmpty(), finishesPickerImport = true)
+        }
+    }
+
+    private fun addPhotos(fileNames: List<String>, importFailed: Boolean, finishesPickerImport: Boolean) {
+        var accepted = emptyList<String>()
+        var overflow = emptyList<String>()
+        _uiState.update { state ->
+            val uniqueNew = fileNames.filter { it.isNotBlank() && it !in state.photoFileNames }.distinct()
+            val fit = fitPhotos(state.photoFileNames, uniqueNew, MealRepository.MAX_PHOTOS_PER_MEAL)
+            accepted = fit.accepted
+            overflow = fit.overflow
+            val updatedPhotos = state.photoFileNames + fit.accepted
+            state.copy(
+                photoFileNames = updatedPhotos,
+                isImportingPhoto = if (finishesPickerImport) false else state.isImportingPhoto,
+                photoImportError = importFailed,
+                hasUnsavedChanges = hasChanges(state.description, state.eatenAt, updatedPhotos)
+            )
+        }
+        uncommittedPhotoFileNames.addAll(accepted)
+        persistDraft()
+        if (overflow.isNotEmpty()) {
+            photoStore?.deletePhotos(overflow)
         }
     }
 

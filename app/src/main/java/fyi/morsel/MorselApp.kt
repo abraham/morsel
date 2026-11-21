@@ -4,13 +4,13 @@ import android.os.Bundle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.core.os.bundleOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -25,6 +25,7 @@ import fyi.morsel.data.MealRepository
 import fyi.morsel.data.photo.PhotoStore
 import fyi.morsel.ui.capture.CaptureScreen
 import fyi.morsel.ui.capture.CaptureViewModel
+import fyi.morsel.ui.common.SystemTimeChangedEffect
 import fyi.morsel.ui.editor.EditorEvent
 import fyi.morsel.ui.editor.EditorScreen
 import fyi.morsel.ui.editor.EditorViewModel
@@ -95,10 +96,21 @@ fun MorselApp(
     photoStore: PhotoStore? = null,
     imageLoader: ImageLoader? = null,
     clock: Clock = Clock.systemUTC(),
-    zoneId: ZoneId = ZoneId.systemDefault()
+    // Null follows the device time zone, including changes while the app is running.
+    fixedZoneId: ZoneId? = null
 ) {
     val navController = rememberNavController()
     var pendingDeletedMeal by rememberSaveable(stateSaver = DeletedMealSaver) { mutableStateOf<Meal?>(null) }
+
+    var systemZoneId by remember { mutableStateOf(ZoneId.systemDefault()) }
+    var timeRevision by remember { mutableIntStateOf(0) }
+    if (fixedZoneId == null) {
+        SystemTimeChangedEffect {
+            systemZoneId = ZoneId.systemDefault()
+            timeRevision += 1
+        }
+    }
+    val zoneId = fixedZoneId ?: systemZoneId
 
     NavHost(
         navController = navController,
@@ -117,6 +129,10 @@ fun MorselApp(
                 )
             )
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+            LaunchedEffect(viewModel, zoneId, timeRevision) {
+                viewModel.onTimeChanged(zoneId)
+            }
 
             LaunchedEffect(pendingDeletedMeal) {
                 val deleted = pendingDeletedMeal ?: return@LaunchedEffect
@@ -155,7 +171,6 @@ fun MorselApp(
                 return@composable
             }
 
-            val context = LocalContext.current
             val viewModel: CaptureViewModel = viewModel(
                 factory = CaptureViewModel.factory(
                     photoStore = store,
@@ -172,7 +187,7 @@ fun MorselApp(
                 onCapturedJpeg = viewModel::importCapturedJpeg,
                 onCaptureFailed = viewModel::onCaptureFailed,
                 onImportUris = { uris ->
-                    viewModel.importFromPicker(context.contentResolver, uris)
+                    viewModel.importFromPicker(uris)
                 },
                 onRemovePhoto = viewModel::removePhoto,
                 onSkip = {
@@ -204,7 +219,6 @@ fun MorselApp(
 
         composable<EditorRoute> { backStackEntry ->
             val route = backStackEntry.toRoute<EditorRoute>()
-            val context = LocalContext.current
             val viewModel: EditorViewModel = viewModel(
                 factory = EditorViewModel.factory(
                     mealId = route.mealId,
@@ -257,7 +271,7 @@ fun MorselApp(
                     )
                 },
                 onAddFromGallery = { uris ->
-                    viewModel.importPhotosFromPicker(context.contentResolver, uris)
+                    viewModel.importPhotosFromPicker(uris)
                 },
                 onRemovePhoto = viewModel::onRemovePhoto,
                 onSave = viewModel::save,

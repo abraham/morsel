@@ -323,6 +323,7 @@ fun CaptureScreen(
                 }
 
                 // Shutter button captures directly to memory via OnImageCapturedCallback.
+                val shutterLabel = stringResource(R.string.capture_shutter_cd)
                 val canCapture = hasCameraPermission && !cameraUnavailable && uiState.canAddMore
                 Surface(
                     onClick = {
@@ -342,7 +343,10 @@ fun CaptureScreen(
                     shape = CircleShape,
                     color = if (uiState.canAddMore) Color.White else Color.White.copy(alpha = 0.35f),
                     border = BorderStroke(4.dp, Color.White.copy(alpha = 0.5f)),
-                    modifier = Modifier.size(72.dp)
+                    // Labelled on the button itself so it stays announced while the spinner replaces the icon.
+                    modifier = Modifier
+                        .size(72.dp)
+                        .semantics { contentDescription = shutterLabel }
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         if (uiState.isProcessing) {
@@ -354,7 +358,7 @@ fun CaptureScreen(
                         } else {
                             Icon(
                                 painter = painterResource(R.drawable.ic_camera),
-                                contentDescription = stringResource(R.string.capture_shutter_cd),
+                                contentDescription = null,
                                 tint = Color.Black,
                                 modifier = Modifier.size(28.dp)
                             )

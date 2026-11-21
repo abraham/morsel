@@ -1,6 +1,5 @@
 package fyi.morsel.data.photo
 
-import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import fyi.morsel.data.writeFileAtomically
@@ -12,6 +11,7 @@ import java.io.InputStream
 import java.time.Clock
 import java.time.Duration
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,7 +31,8 @@ class PhotoStore(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val fileNameGenerator: () -> String = { "${UUID.randomUUID()}$PHOTO_EXTENSION" },
     private val clock: Clock = Clock.systemUTC(),
-    private val externalScope: CoroutineScope = CoroutineScope(SupervisorJob() + ioDispatcher)
+    private val externalScope: CoroutineScope = CoroutineScope(SupervisorJob() + ioDispatcher),
+    private val openUri: (Uri) -> InputStream? = { throw IllegalStateException("No URI opener configured") }
 ) {
     /** Imports a captured JPEG. [jpegBytes] is zeroed afterwards because it may contain EXIF/GPS metadata. */
     suspend fun importJpeg(jpegBytes: ByteArray, rotationDegrees: Int = 0): String = try {
@@ -43,8 +44,31 @@ class PhotoStore(
         jpegBytes.fill(0)
     }
 
-    suspend fun importUri(contentResolver: ContentResolver, uri: Uri): String =
-        importStream(openStream = { contentResolver.openInputStream(uri) })
+    suspend fun importUri(uri: Uri): String = importStream(openStream = { openUri(uri) })
+
+    /** Imports picker [uris] in order; see [importStreams]. */
+    suspend fun importUris(uris: List<Uri>): PhotoImportResult = importStreams(uris.map { uri -> { openUri(uri) } })
+
+    /**
+     * Imports each source in order, continuing past individual failures, which are returned rather
+     * than thrown. If cancelled, photos this call already imported are deleted before cancellation
+     * propagates, because the caller never received their file names.
+     */
+    suspend fun importStreams(sources: List<() -> InputStream?>): PhotoImportResult {
+        val imported = ArrayList<String>(sources.size)
+        val failures = ArrayList<Exception>()
+        for (openStream in sources) {
+            try {
+                imported += importStream(openStream)
+            } catch (e: CancellationException) {
+                deletePhotos(imported)
+                throw e
+            } catch (e: Exception) {
+                failures += e
+            }
+        }
+        return PhotoImportResult(fileNames = imported, failures = failures)
+    }
 
     suspend fun importStream(openStream: () -> InputStream?, extraRotationDegrees: Int = 0): String =
         withContext(ioDispatcher) {
@@ -184,12 +208,25 @@ class PhotoStore(
 
         fun create(context: Context, externalScope: CoroutineScope): PhotoStore {
             val appContext = context.applicationContext
+            // Picker URI grants apply to the app's UID, so the application ContentResolver can read them.
+            val contentResolver = appContext.contentResolver
             return PhotoStore(
                 photosDir = File(appContext.filesDir, PHOTOS_DIR_NAME),
                 photoCipher = TinkStreamingPhotoCipher.createAndroid(appContext),
                 photoProcessor = AndroidPhotoProcessor(),
-                externalScope = externalScope
+                externalScope = externalScope,
+                openUri = contentResolver::openInputStream
             )
         }
     }
+}
+
+class PhotoImportResult(val fileNames: List<String>, val failures: List<Exception>)
+
+/** The [incoming] photos that fit after [current] within [maxPhotos], and the [overflow] that doesn't. */
+class PhotoFit(val accepted: List<String>, val overflow: List<String>)
+
+fun fitPhotos(current: List<String>, incoming: List<String>, maxPhotos: Int): PhotoFit {
+    val available = (maxPhotos - current.size).coerceAtLeast(0)
+    return PhotoFit(accepted = incoming.take(available), overflow = incoming.drop(available))
 }

@@ -16,8 +16,8 @@ fi
 
 ADB="$ANDROID_HOME/platform-tools/adb"
 EMULATOR="$ANDROID_HOME/emulator/emulator"
-APP_ID="fyi.morsel"
-MAIN_ACTIVITY="fyi.morsel/.MainActivity"
+APP_ID="fyi.morsel.debug"
+MAIN_ACTIVITY="$APP_ID/fyi.morsel.MainActivity"
 REQUESTED_AVD="${1:-${MORSEL_AVD:-}}"
 
 find_running_emulator() {

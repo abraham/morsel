@@ -1,3 +1,4 @@
+import com.android.build.api.artifact.SingleArtifact
 import javax.xml.parsers.DocumentBuilderFactory
 import org.w3c.dom.Element
 
@@ -28,6 +29,10 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Lets debug builds install next to a release build without replacing its encrypted data.
+            applicationIdSuffix = ".debug"
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -50,7 +55,6 @@ android {
     lint {
         warningsAsErrors = true
         abortOnError = true
-        checkReleaseBuilds = false
         disable += setOf(
             "AndroidGradlePluginVersion",
             "GradleDependency",
@@ -61,6 +65,10 @@ android {
 
 room {
     schemaDirectory("$projectDir/schemas")
+}
+
+composeCompiler {
+    stabilityConfigurationFiles.add(layout.projectDirectory.file("compose-stability.conf"))
 }
 
 dependencies {
@@ -105,85 +113,90 @@ dependencies {
     androidTestImplementation(libs.kotlinx.coroutines.test)
 }
 
-tasks.register("verifyReleaseManifestPrivacy") {
-    group = "verification"
-    description = "Audits the merged release AndroidManifest and backup rules for privacy invariants."
-    dependsOn("processReleaseManifest")
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        tasks.register("verifyReleaseManifestPrivacy") {
+            group = "verification"
+            description = "Audits the merged release AndroidManifest and backup rules for privacy invariants."
 
-    val manifestFile = layout.buildDirectory.file(
-        "intermediates/merged_manifests/release/processReleaseManifest/AndroidManifest.xml"
-    )
-    val dataExtractionRulesFile = layout.projectDirectory.file("src/main/res/xml/data_extraction_rules.xml")
-    val backupRulesFile = layout.projectDirectory.file("src/main/res/xml/backup_rules.xml")
+            // The public artifact API both locates the merged manifest and wires the task dependency,
+            // instead of reading AGP's internal intermediates path.
+            val manifestFile = variant.artifacts.get(SingleArtifact.MERGED_MANIFEST)
+            val dataExtractionRulesFile = layout.projectDirectory.file("src/main/res/xml/data_extraction_rules.xml")
+            val backupRulesFile = layout.projectDirectory.file("src/main/res/xml/backup_rules.xml")
 
-    inputs.file(manifestFile)
-    inputs.file(dataExtractionRulesFile)
-    inputs.file(backupRulesFile)
+            inputs.file(manifestFile)
+            inputs.file(dataExtractionRulesFile)
+            inputs.file(backupRulesFile)
 
-    doLast {
-        val allowedPermissions = setOf(
-            "android.permission.CAMERA",
-            "fyi.morsel.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
-        )
-        val androidNs = "http://schemas.android.com/apk/res/android"
-        val parser = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
-
-        val manifestDoc = parser.newDocumentBuilder().parse(manifestFile.get().asFile)
-        val permissionNodes = manifestDoc.getElementsByTagName("uses-permission")
-        val foundPermissions = mutableSetOf<String>()
-        for (i in 0 until permissionNodes.length) {
-            val element = permissionNodes.item(i) as Element
-            val name = element.getAttributeNS(androidNs, "name")
-            foundPermissions.add(name)
-        }
-        val unexpectedPermissions = foundPermissions - allowedPermissions
-        if (unexpectedPermissions.isNotEmpty()) {
-            throw GradleException(
-                "Privacy audit failed: unexpected permissions in release manifest: $unexpectedPermissions"
-            )
-        }
-
-        val appElement = manifestDoc.getElementsByTagName("application").item(0) as Element
-        if (appElement.getAttributeNS(androidNs, "allowBackup") != "false") {
-            throw GradleException("Privacy audit failed: android:allowBackup must be false")
-        }
-        if (appElement.getAttributeNS(androidNs, "debuggable") == "true") {
-            throw GradleException("Privacy audit failed: release manifest must not be debuggable")
-        }
-        if (appElement.getAttributeNS(androidNs, "dataExtractionRules") != "@xml/data_extraction_rules") {
-            throw GradleException("Privacy audit failed: android:dataExtractionRules must be set")
-        }
-        if (appElement.getAttributeNS(androidNs, "fullBackupContent") != "@xml/backup_rules") {
-            throw GradleException("Privacy audit failed: android:fullBackupContent must be set")
-        }
-
-        val requiredExcludedDomains = setOf("root", "file", "database", "sharedpref", "external")
-        val extractionDoc = parser.newDocumentBuilder().parse(dataExtractionRulesFile.asFile)
-        for (section in listOf("cloud-backup", "device-transfer")) {
-            val sectionNode = extractionDoc.getElementsByTagName(section).item(0) as? Element
-                ?: throw GradleException("Privacy audit failed: missing <$section> in data_extraction_rules.xml")
-            val excludes = sectionNode.getElementsByTagName("exclude")
-            val excludedDomains = (0 until excludes.length)
-                .map { (excludes.item(it) as Element).getAttribute("domain") }
-                .toSet()
-            if (!excludedDomains.containsAll(requiredExcludedDomains)) {
-                throw GradleException(
-                    "Privacy audit failed: <$section> missing excluded domains: " +
-                        "${requiredExcludedDomains - excludedDomains}"
+            doLast {
+                val allowedPermissions = setOf(
+                    "android.permission.CAMERA",
+                    "fyi.morsel.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
                 )
-            }
-        }
+                val androidNs = "http://schemas.android.com/apk/res/android"
+                val parser = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
 
-        val backupDoc = parser.newDocumentBuilder().parse(backupRulesFile.asFile)
-        val backupExcludes = backupDoc.getElementsByTagName("exclude")
-        val backupExcludedDomains = (0 until backupExcludes.length)
-            .map { (backupExcludes.item(it) as Element).getAttribute("domain") }
-            .toSet()
-        if (!backupExcludedDomains.containsAll(requiredExcludedDomains)) {
-            throw GradleException(
-                "Privacy audit failed: backup_rules.xml missing excluded domains: " +
-                    "${requiredExcludedDomains - backupExcludedDomains}"
-            )
+                val manifestDoc = parser.newDocumentBuilder().parse(manifestFile.get().asFile)
+                val permissionNodes = manifestDoc.getElementsByTagName("uses-permission")
+                val foundPermissions = mutableSetOf<String>()
+                for (i in 0 until permissionNodes.length) {
+                    val element = permissionNodes.item(i) as Element
+                    val name = element.getAttributeNS(androidNs, "name")
+                    foundPermissions.add(name)
+                }
+                val unexpectedPermissions = foundPermissions - allowedPermissions
+                if (unexpectedPermissions.isNotEmpty()) {
+                    throw GradleException(
+                        "Privacy audit failed: unexpected permissions in release manifest: $unexpectedPermissions"
+                    )
+                }
+
+                val appElement = manifestDoc.getElementsByTagName("application").item(0) as Element
+                if (appElement.getAttributeNS(androidNs, "allowBackup") != "false") {
+                    throw GradleException("Privacy audit failed: android:allowBackup must be false")
+                }
+                if (appElement.getAttributeNS(androidNs, "debuggable") == "true") {
+                    throw GradleException("Privacy audit failed: release manifest must not be debuggable")
+                }
+                if (appElement.getAttributeNS(androidNs, "dataExtractionRules") != "@xml/data_extraction_rules") {
+                    throw GradleException("Privacy audit failed: android:dataExtractionRules must be set")
+                }
+                if (appElement.getAttributeNS(androidNs, "fullBackupContent") != "@xml/backup_rules") {
+                    throw GradleException("Privacy audit failed: android:fullBackupContent must be set")
+                }
+
+                val requiredExcludedDomains = setOf("root", "file", "database", "sharedpref", "external")
+                val extractionDoc = parser.newDocumentBuilder().parse(dataExtractionRulesFile.asFile)
+                for (section in listOf("cloud-backup", "device-transfer")) {
+                    val sectionNode = extractionDoc.getElementsByTagName(section).item(0) as? Element
+                        ?: throw GradleException(
+                            "Privacy audit failed: missing <$section> in data_extraction_rules.xml"
+                        )
+                    val excludes = sectionNode.getElementsByTagName("exclude")
+                    val excludedDomains = (0 until excludes.length)
+                        .map { (excludes.item(it) as Element).getAttribute("domain") }
+                        .toSet()
+                    if (!excludedDomains.containsAll(requiredExcludedDomains)) {
+                        throw GradleException(
+                            "Privacy audit failed: <$section> missing excluded domains: " +
+                                "${requiredExcludedDomains - excludedDomains}"
+                        )
+                    }
+                }
+
+                val backupDoc = parser.newDocumentBuilder().parse(backupRulesFile.asFile)
+                val backupExcludes = backupDoc.getElementsByTagName("exclude")
+                val backupExcludedDomains = (0 until backupExcludes.length)
+                    .map { (backupExcludes.item(it) as Element).getAttribute("domain") }
+                    .toSet()
+                if (!backupExcludedDomains.containsAll(requiredExcludedDomains)) {
+                    throw GradleException(
+                        "Privacy audit failed: backup_rules.xml missing excluded domains: " +
+                            "${requiredExcludedDomains - backupExcludedDomains}"
+                    )
+                }
+            }
         }
     }
 }

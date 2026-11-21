@@ -1,6 +1,5 @@
 package fyi.morsel.ui.capture
 
-import android.content.ContentResolver
 import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.SavedStateHandle
@@ -12,6 +11,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import fyi.morsel.data.MealRepository
 import fyi.morsel.data.photo.PhotoStore
+import fyi.morsel.data.photo.fitPhotos
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -72,21 +72,15 @@ class CaptureViewModel(
         viewModelScope.launch {
             try {
                 val fileName = photoStore.importJpeg(jpegBytes, rotationDegrees)
-                var overflow = false
+                var overflow = emptyList<String>()
                 _uiState.update { state ->
-                    if (state.photoFileNames.size < state.maxPhotos) {
-                        state.copy(
-                            photoFileNames = state.photoFileNames + fileName,
-                            isProcessing = false
-                        )
-                    } else {
-                        overflow = true
-                        state.copy(isProcessing = false)
-                    }
+                    val fit = fitPhotos(state.photoFileNames, listOf(fileName), state.maxPhotos)
+                    overflow = fit.overflow
+                    state.copy(photoFileNames = state.photoFileNames + fit.accepted, isProcessing = false)
                 }
                 persistPhotos()
-                if (overflow) {
-                    photoStore.deletePhotos(listOf(fileName))
+                if (overflow.isNotEmpty()) {
+                    photoStore.deletePhotos(overflow)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -97,36 +91,23 @@ class CaptureViewModel(
         }
     }
 
-    fun importFromPicker(contentResolver: ContentResolver, uris: List<Uri>) {
+    fun importFromPicker(uris: List<Uri>) {
         val slots = _uiState.value.remainingSlots
         if (slots <= 0 || uris.isEmpty() || _uiState.value.isProcessing) return
         val toImport = uris.take(slots)
 
         _uiState.update { it.copy(isProcessing = true, hasError = false) }
         viewModelScope.launch {
-            val imported = ArrayList<String>(toImport.size)
-            var failed = false
-            for (uri in toImport) {
-                try {
-                    imported.add(photoStore.importUri(contentResolver, uri))
-                } catch (e: CancellationException) {
-                    // These files never reached UI state, so nothing else would clean them up.
-                    photoStore.deletePhotos(imported)
-                    throw e
-                } catch (e: Exception) {
-                    Log.e(TAG, "Failed to import selected photo", e)
-                    failed = true
-                }
-            }
-            val overflow = ArrayList<String>()
+            val result = photoStore.importUris(toImport)
+            result.failures.forEach { Log.e(TAG, "Failed to import selected photo", it) }
+            var overflow = emptyList<String>()
             _uiState.update { state ->
-                val available = (state.maxPhotos - state.photoFileNames.size).coerceAtLeast(0)
-                val accepted = imported.take(available)
-                overflow.addAll(imported.drop(available))
+                val fit = fitPhotos(state.photoFileNames, result.fileNames, state.maxPhotos)
+                overflow = fit.overflow
                 state.copy(
-                    photoFileNames = state.photoFileNames + accepted,
+                    photoFileNames = state.photoFileNames + fit.accepted,
                     isProcessing = false,
-                    hasError = failed
+                    hasError = result.failures.isNotEmpty()
                 )
             }
             persistPhotos()
