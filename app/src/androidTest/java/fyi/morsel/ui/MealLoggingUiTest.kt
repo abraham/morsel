@@ -69,7 +69,7 @@ class MealLoggingUiTest {
         composeRule.onNodeWithText("No meals logged yet").assertIsDisplayed()
 
         // Create a meal.
-        composeRule.onNodeWithText("Log food").performClick()
+        composeRule.onNodeWithText("Log food", useUnmergedTree = true).performClick()
         composeRule.onNodeWithText("Save").assertIsNotEnabled()
         composeRule.onNodeWithText("What did you eat?").performTextInput("Avocado toast")
         composeRule.onNodeWithText("Save").assertIsEnabled().performClick()

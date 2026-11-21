@@ -505,6 +505,7 @@ private fun captureToMemory(
             override fun onCaptureSuccess(image: ImageProxy) {
                 try {
                     val buffer = image.planes[0].buffer
+                    buffer.rewind()
                     val bytes = ByteArray(buffer.remaining())
                     buffer.get(bytes)
                     onSuccess(bytes, image.imageInfo.rotationDegrees)
