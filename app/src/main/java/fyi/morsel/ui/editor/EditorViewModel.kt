@@ -10,6 +10,7 @@ import fyi.morsel.data.MealRepository
 import fyi.morsel.data.photo.PhotoStore
 import java.time.Clock
 import java.time.Instant
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,7 +31,8 @@ data class EditorUiState(
     val createdAt: Instant? = null,
     val updatedAt: Instant? = null,
     val photoFileNames: List<String> = emptyList(),
-    val hasUnsavedChanges: Boolean = false
+    val hasUnsavedChanges: Boolean = false,
+    val actionError: EditorActionError? = null
 ) {
     val remainingPhotoSlots: Int
         get() = (MealRepository.MAX_PHOTOS_PER_MEAL - photoFileNames.size).coerceAtLeast(0)
@@ -40,6 +42,11 @@ data class EditorUiState(
 
     val canSave: Boolean
         get() = !isLoading && !isSaving && !isImportingPhoto && description.isNotBlank()
+}
+
+enum class EditorActionError {
+    SaveFailed,
+    DeleteFailed
 }
 
 sealed interface EditorEvent {
@@ -135,7 +142,11 @@ class EditorViewModel(
             for (uri in toImport) {
                 try {
                     imported.add(store.importUri(contentResolver, uri))
-                } catch (_: Throwable) {
+                } catch (e: CancellationException) {
+                    // These files never reached UI state, so nothing else would clean them up.
+                    store.deletePhotos(imported)
+                    throw e
+                } catch (_: Exception) {
                     failed = true
                 }
             }
@@ -187,7 +198,7 @@ class EditorViewModel(
         val state = _uiState.value
         if (!state.canSave) return
 
-        _uiState.update { it.copy(isSaving = true) }
+        _uiState.update { it.copy(isSaving = true, actionError = null) }
         viewModelScope.launch {
             try {
                 if (mealId == null) {
@@ -209,6 +220,10 @@ class EditorViewModel(
                 }
                 uncommittedPhotoFileNames.clear()
                 _events.send(EditorEvent.Saved)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _uiState.update { it.copy(actionError = EditorActionError.SaveFailed) }
             } finally {
                 _uiState.update { it.copy(isSaving = false) }
             }
@@ -219,7 +234,7 @@ class EditorViewModel(
         val targetId = mealId ?: return
         if (_uiState.value.isSaving) return
 
-        _uiState.update { it.copy(isSaving = true) }
+        _uiState.update { it.copy(isSaving = true, actionError = null) }
         viewModelScope.launch {
             try {
                 val deleted = mealRepository.deleteMeal(targetId)
@@ -234,6 +249,10 @@ class EditorViewModel(
                 } else {
                     _events.send(EditorEvent.NotFound)
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _uiState.update { it.copy(actionError = EditorActionError.DeleteFailed) }
             } finally {
                 _uiState.update { it.copy(isSaving = false) }
             }

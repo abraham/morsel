@@ -6,6 +6,7 @@ import fyi.morsel.data.FakeMealDao
 import fyi.morsel.data.MealRepository
 import fyi.morsel.data.MutableClock
 import fyi.morsel.data.RecordingTransactionRunner
+import fyi.morsel.data.TransactionRunner
 import fyi.morsel.data.photo.PhotoCipher
 import fyi.morsel.data.photo.PhotoProcessor
 import fyi.morsel.data.photo.PhotoStore
@@ -13,6 +14,7 @@ import fyi.morsel.data.photo.ProcessedPhoto
 import fyi.morsel.ui.MainDispatcherRule
 import fyi.morsel.ui.common.DateTimeFormatting
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.time.Duration
@@ -24,6 +26,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -125,6 +128,36 @@ class EditorViewModelTest {
     }
 
     @Test
+    fun save_failureShowsErrorAndAllowsRetryWithoutNavigating() = runTest {
+        val failingRepository = MealRepository(FakeMealDao(), FailingTransactionRunner, clock)
+        val viewModel = EditorViewModel(mealId = null, mealRepository = failingRepository, clock = clock)
+        viewModel.onDescriptionChange("Lentil soup")
+
+        viewModel.save()
+
+        val state = viewModel.uiState.value
+        assertEquals(EditorActionError.SaveFailed, state.actionError)
+        assertFalse(state.isSaving)
+        assertTrue(state.canSave)
+        assertNull(withTimeoutOrNull(1) { viewModel.events.first() })
+    }
+
+    @Test
+    fun delete_failureShowsErrorWithoutNavigating() = runTest {
+        val dao = FakeMealDao()
+        val mealId = MealRepository(dao, RecordingTransactionRunner(), clock).createMeal("Pho")
+        val failingRepository = MealRepository(dao, FailingTransactionRunner, clock)
+        val viewModel = EditorViewModel(mealId = mealId, mealRepository = failingRepository, clock = clock)
+
+        viewModel.delete()
+
+        val state = viewModel.uiState.value
+        assertEquals(EditorActionError.DeleteFailed, state.actionError)
+        assertFalse(state.isSaving)
+        assertNull(withTimeoutOrNull(1) { viewModel.events.first() })
+    }
+
+    @Test
     fun datePickerRoundTrip_preservesLocalDateAcrossUtcMidnightBoundary() {
         val chicago = ZoneId.of("America/Chicago")
         // 2026-11-21 22:15 local == 2026-11-22 04:15 UTC
@@ -215,4 +248,8 @@ private object UnusedPhotoCipher : PhotoCipher {
 private object UnusedPhotoProcessor : PhotoProcessor {
     override fun process(openStream: () -> InputStream?, extraRotationDegrees: Int): ProcessedPhoto =
         throw UnsupportedOperationException()
+}
+
+private object FailingTransactionRunner : TransactionRunner {
+    override suspend fun <T> runInTransaction(block: suspend () -> T): T = throw IOException("disk full")
 }
