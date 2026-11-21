@@ -1,11 +1,8 @@
 package fyi.morsel.data.photo
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.graphics.Matrix
-import android.os.Build
-import androidx.annotation.RequiresApi
 import androidx.core.graphics.scale
 import androidx.exifinterface.media.ExifInterface
 import java.io.ByteArrayInputStream
@@ -59,9 +56,7 @@ class AndroidPhotoProcessor(
     private val maxFullEdgePx: Int = PhotoSizing.MAX_FULL_EDGE_PX,
     private val maxThumbEdgePx: Int = PhotoSizing.MAX_THUMBNAIL_EDGE_PX,
     private val fullJpegQuality: Int = FULL_JPEG_QUALITY,
-    private val thumbJpegQuality: Int = THUMB_JPEG_QUALITY,
-    // Exposed so tests can exercise the API 26–27 BitmapFactory path on newer devices.
-    private val useImageDecoder: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+    private val thumbJpegQuality: Int = THUMB_JPEG_QUALITY
 ) : PhotoProcessor {
     override fun process(openStream: () -> InputStream?, extraRotationDegrees: Int): ProcessedPhoto {
         // Read the source exactly once: Photo Picker URIs can be backed by remote providers or be
@@ -70,11 +65,7 @@ class AndroidPhotoProcessor(
         val exifOrientation: Int
         val upright = try {
             exifOrientation = readExifOrientation(encoded)
-            if (useImageDecoder && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                decodeUprightWithImageDecoder(encoded)
-            } else {
-                decodeUprightWithBitmapFactory(encoded, exifOrientation)
-            }
+            decodeUpright(encoded)
         } finally {
             // The original bytes may carry EXIF/GPS metadata.
             encoded.fill(0)
@@ -84,7 +75,7 @@ class AndroidPhotoProcessor(
         // while decoding) and as ImageInfo.rotationDegrees. Applying both turned portrait photos
         // sideways, so the extra rotation is only used when the image has no orientation of its own.
         val remainingRotation = if (exifOrientation.hasOrientation()) 0 else extraRotationDegrees
-        val oriented = applyOrientation(upright, ExifInterface.ORIENTATION_NORMAL, remainingRotation)
+        val oriented = rotate(upright, remainingRotation)
         if (oriented !== upright) {
             upright.recycle()
         }
@@ -128,8 +119,7 @@ class AndroidPhotoProcessor(
     }
 
     /** ImageDecoder applies EXIF orientation itself and samples during decode to limit peak memory. */
-    @RequiresApi(Build.VERSION_CODES.P)
-    private fun decodeUprightWithImageDecoder(encoded: ByteArray): Bitmap {
+    private fun decodeUpright(encoded: ByteArray): Bitmap {
         val source = ImageDecoder.createSource(ByteBuffer.wrap(encoded))
         return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
             // Software pixels are required for re-encoding and scaling.
@@ -138,27 +128,6 @@ class AndroidPhotoProcessor(
                 PhotoSizing.calculateInSampleSize(info.size.width, info.size.height, maxFullEdgePx)
             )
         }
-    }
-
-    private fun decodeUprightWithBitmapFactory(encoded: ByteArray, exifOrientation: Int): Bitmap {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(encoded, 0, encoded.size, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
-            throw IOException("Unsupported or unreadable image format")
-        }
-
-        val decodeOptions = BitmapFactory.Options().apply {
-            inSampleSize = PhotoSizing.calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxFullEdgePx)
-            inPreferredConfig = Bitmap.Config.ARGB_8888
-        }
-        val decoded = BitmapFactory.decodeByteArray(encoded, 0, encoded.size, decodeOptions)
-            ?: throw IOException("Failed to decode image")
-
-        val upright = applyOrientation(decoded, exifOrientation, extraRotationDegrees = 0)
-        if (upright !== decoded) {
-            decoded.recycle()
-        }
-        return upright
     }
 
     private fun Int.hasOrientation(): Boolean =
@@ -173,34 +142,10 @@ class AndroidPhotoProcessor(
         ExifInterface.ORIENTATION_NORMAL
     }
 
-    private fun applyOrientation(bitmap: Bitmap, exifOrientation: Int, extraRotationDegrees: Int): Bitmap {
-        val matrix = Matrix()
-        when (exifOrientation) {
-            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
-
-            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
-
-            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
-
-            ExifInterface.ORIENTATION_TRANSPOSE -> {
-                matrix.postRotate(90f)
-                matrix.postScale(-1f, 1f)
-            }
-
-            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
-
-            ExifInterface.ORIENTATION_TRANSVERSE -> {
-                matrix.postRotate(270f)
-                matrix.postScale(-1f, 1f)
-            }
-
-            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
-        }
-        val normalizedExtra = ((extraRotationDegrees % 360) + 360) % 360
-        if (normalizedExtra != 0) {
-            matrix.postRotate(normalizedExtra.toFloat())
-        }
-        if (matrix.isIdentity) return bitmap
+    private fun rotate(bitmap: Bitmap, degrees: Int): Bitmap {
+        val normalized = ((degrees % 360) + 360) % 360
+        if (normalized == 0) return bitmap
+        val matrix = Matrix().apply { postRotate(normalized.toFloat()) }
         return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
     }
 

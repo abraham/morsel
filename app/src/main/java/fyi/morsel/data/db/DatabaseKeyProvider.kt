@@ -1,7 +1,6 @@
 package fyi.morsel.data.db
 
 import android.content.Context
-import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import fyi.morsel.data.writeFileAtomically
@@ -45,15 +44,13 @@ class AndroidKeystoreKeyWrapper(private val keyAlias: String = DEFAULT_KEY_ALIAS
     private fun getOrCreateSecretKey(): SecretKey {
         getExistingSecretKey()?.let { return it }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            try {
-                return generateSecretKey(strongBoxBacked = true)
-            } catch (_: ProviderException) {
-                // Most devices have no StrongBox (StrongBoxUnavailableException) or it can't create
-                // this key type; fall back to the TEE-backed Keystore below.
-            }
+        return try {
+            generateSecretKey(strongBoxBacked = true)
+        } catch (_: ProviderException) {
+            // Most devices have no StrongBox (StrongBoxUnavailableException) or it can't create
+            // this key type; fall back to the TEE-backed Keystore.
+            generateSecretKey(strongBoxBacked = false)
         }
-        return generateSecretKey(strongBoxBacked = false)
     }
 
     private fun generateSecretKey(strongBoxBacked: Boolean): SecretKey {
@@ -65,7 +62,7 @@ class AndroidKeystoreKeyWrapper(private val keyAlias: String = DEFAULT_KEY_ALIAS
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .setRandomizedEncryptionRequired(true)
-        if (strongBoxBacked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        if (strongBoxBacked) {
             specBuilder.setIsStrongBoxBacked(true)
         }
         val keyGenerator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
