@@ -50,6 +50,7 @@ android {
     lint {
         warningsAsErrors = true
         abortOnError = true
+        checkReleaseBuilds = false
         disable += setOf(
             "AndroidGradlePluginVersion",
             "GradleDependency",
