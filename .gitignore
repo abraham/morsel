@@ -3,6 +3,9 @@
 build/
 */build/
 
+# Kotlin compiler session data
+.kotlin/
+
 # Android / Local configuration
 local.properties
 *.apk

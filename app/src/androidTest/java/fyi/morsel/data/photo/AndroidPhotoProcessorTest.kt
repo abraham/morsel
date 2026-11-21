@@ -60,6 +60,17 @@ class AndroidPhotoProcessorTest(private val useImageDecoder: Boolean) {
         assertRotatedClockwise(output)
     }
 
+    @Test
+    fun process_doesNotRotateTwiceWhenCameraReportsRotationInBothExifAndRotationDegrees() {
+        // What CameraX's in-memory capture produces on real devices: EXIF=ROTATE_90 and rotationDegrees=90.
+        val jpeg = createLeftRedRightBlueJpeg(exifOrientation = ExifInterface.ORIENTATION_ROTATE_90)
+
+        val output = processor.process(openStream = { ByteArrayInputStream(jpeg) }, extraRotationDegrees = 90)
+            .fullJpeg.decode()
+
+        assertRotatedClockwise(output)
+    }
+
     /** A 300x200 image rotated 90° clockwise is 200x300, with the left (red) half on top. */
     private fun assertRotatedClockwise(bitmap: Bitmap) {
         assertEquals(200, bitmap.width)
