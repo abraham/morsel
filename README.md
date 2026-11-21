@@ -26,3 +26,12 @@ Debug builds use the application ID `fyi.morsel.debug`, so they install alongsid
 ./gradlew spotlessApply
 ./gradlew testDebugUnitTest verifyReleaseManifestPrivacy assembleDebug assembleRelease
 ```
+
+## Commit messages
+
+Commits and pull request titles follow [Conventional Commits](https://www.conventionalcommits.org) (`feat:`, `fix:`, `chore:`, `ci:`, …), checked in CI by the `commitlint` job using [`commitlint.config.mjs`](commitlint.config.mjs). To check a message locally (Node 26, version from `package.json`):
+
+```sh
+npm ci
+echo "feat: add meal search" | npm run --silent commitlint
+```

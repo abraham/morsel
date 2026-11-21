@@ -80,9 +80,40 @@ jobs:
       - name: Assemble release APK
         run: ./gradlew assembleRelease
 
+  commitlint:
+    # Commits reach main only through pull requests, so they're validated there.
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version-file: package.json
+          cache: npm
+      - name: Install commitlint
+        run: npm ci --no-audit --no-fund
+      - name: Lint pull request commits
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: npx --no-install commitlint --from "$BASE_SHA" --to "$HEAD_SHA" --verbose
+      - name: Lint pull request title
+        # Squash merges can use the PR title as the commit message. Read the current title rather than
+        # the event payload so re-running this job after editing the title picks up the fix.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json title --jq .title | npx --no-install commitlint --verbose
+
   ci-required:
     if: ${{ !cancelled() }}
-    needs: [lint, android-lint, test, build]
+    needs: [lint, android-lint, test, build, commitlint]
     runs-on: ubuntu-latest
     permissions: {}
     steps:
