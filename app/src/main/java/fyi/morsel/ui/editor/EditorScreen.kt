@@ -73,6 +73,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -85,9 +87,11 @@ import fyi.morsel.ui.common.DarkSystemBarsEffect
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.DayHeaderLabel
 import fyi.morsel.ui.common.MaxContentWidth
+import fyi.morsel.ui.theme.MorselTheme
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
+import java.time.ZoneOffset
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -565,4 +569,66 @@ private fun formatEatenAtChipLabel(instant: Instant, today: java.time.LocalDate,
     }
     val timeText = DateTimeFormatting.formatShortTime(instant, zoneId)
     return stringResource(R.string.date_time_joined, dayText, timeText)
+}
+
+private val PreviewNow: Instant = Instant.parse("2026-11-21T18:30:00Z")
+
+@PreviewLightDark
+@Composable
+private fun EditorScreenNewMealPreview() {
+    MorselTheme(dynamicColor = false) {
+        EditorScreen(
+            uiState = EditorUiState(
+                isEditMode = false,
+                isLoading = false,
+                description = "Pad thai with tofu",
+                eatenAt = PreviewNow,
+                hasUnsavedChanges = true
+            ),
+            clock = Clock.fixed(PreviewNow, ZoneOffset.UTC),
+            zoneId = ZoneOffset.UTC,
+            imageLoader = null,
+            canAddFromCamera = true,
+            onDescriptionChange = {},
+            onEatenAtChange = {},
+            onAddFromCamera = {},
+            onAddFromGallery = {},
+            onRemovePhoto = {},
+            onSave = {},
+            onDelete = {},
+            onDiscardAndNavigateBack = {}
+        )
+    }
+}
+
+@Preview
+@Composable
+private fun EditorScreenEditWithErrorPreview() {
+    MorselTheme(dynamicColor = false) {
+        EditorScreen(
+            uiState = EditorUiState(
+                isEditMode = true,
+                isLoading = false,
+                description = "Tonkotsu ramen",
+                eatenAt = PreviewNow,
+                createdAt = PreviewNow,
+                updatedAt = PreviewNow.plusSeconds(600),
+                photoFileNames = listOf("preview-1.enc", "preview-2.enc"),
+                hasUnsavedChanges = true,
+                actionError = EditorActionError.SaveFailed
+            ),
+            clock = Clock.fixed(PreviewNow, ZoneOffset.UTC),
+            zoneId = ZoneOffset.UTC,
+            imageLoader = null,
+            canAddFromCamera = true,
+            onDescriptionChange = {},
+            onEatenAtChange = {},
+            onAddFromCamera = {},
+            onAddFromGallery = {},
+            onRemovePhoto = {},
+            onSave = {},
+            onDelete = {},
+            onDiscardAndNavigateBack = {}
+        )
+    }
 }

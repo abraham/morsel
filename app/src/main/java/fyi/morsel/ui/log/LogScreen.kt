@@ -58,16 +58,23 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import fyi.morsel.R
 import fyi.morsel.data.Meal
+import fyi.morsel.data.MealPhoto
 import fyi.morsel.data.photo.EncryptedPhotoRequest
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.DayHeaderLabel
 import fyi.morsel.ui.common.MaxContentWidth
+import fyi.morsel.ui.theme.MorselTheme
+import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZoneOffset
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -380,5 +387,68 @@ private fun MealRowThumbnail(fileName: String, extraPhotoCount: Int, imageLoader
                 )
             }
         }
+    }
+}
+
+private val PreviewNow: Instant = Instant.parse("2026-11-21T18:30:00Z")
+
+private fun previewMeal(id: Long, description: String, eatenAt: Instant, photoCount: Int = 0) = Meal(
+    id = id,
+    description = description,
+    eatenAt = eatenAt,
+    createdAt = eatenAt,
+    updatedAt = eatenAt,
+    photos = List(photoCount) { index -> MealPhoto(index.toLong(), id, "preview-$id-$index.enc", index, eatenAt) }
+)
+
+@PreviewLightDark
+@Composable
+private fun LogScreenPreview() {
+    val olderDay = LocalDate.of(2026, 11, 17)
+    MorselTheme(dynamicColor = false) {
+        LogScreen(
+            uiState = LogUiState(
+                isLoading = false,
+                sections = listOf(
+                    MealDaySection(
+                        date = LocalDate.of(2026, 11, 21),
+                        header = DayHeaderLabel.Today,
+                        meals = listOf(
+                            previewMeal(3, "Sourdough toast with avocado and eggs", PreviewNow, photoCount = 3),
+                            previewMeal(2, "Oat milk latte", PreviewNow.minusSeconds(3 * 3600))
+                        )
+                    ),
+                    MealDaySection(
+                        date = olderDay,
+                        header = DayHeaderLabel.Date(olderDay, includeYear = false),
+                        meals = listOf(previewMeal(1, "Tonkotsu ramen", PreviewNow.minusSeconds(4 * 24 * 3600), 1))
+                    )
+                )
+            ),
+            zoneId = ZoneOffset.UTC,
+            imageLoader = null,
+            onAddMeal = {},
+            onMealClick = {},
+            onDeleteMeal = {},
+            onUndoDelete = {},
+            onDismissUndo = {}
+        )
+    }
+}
+
+@Preview
+@Composable
+private fun LogScreenEmptyPreview() {
+    MorselTheme(dynamicColor = false) {
+        LogScreen(
+            uiState = LogUiState(isLoading = false),
+            zoneId = ZoneOffset.UTC,
+            imageLoader = null,
+            onAddMeal = {},
+            onMealClick = {},
+            onDeleteMeal = {},
+            onUndoDelete = {},
+            onDismissUndo = {}
+        )
     }
 }

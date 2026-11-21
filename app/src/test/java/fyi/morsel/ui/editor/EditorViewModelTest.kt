@@ -24,6 +24,7 @@ import java.time.ZonedDateTime
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeoutOrNull
@@ -358,6 +359,66 @@ class EditorViewModelTest {
         )
         assertTrue(viewModel.uiState.value.canAddPhoto)
     }
+
+    @Test
+    fun editMode_unsavedPhotoIsDeletedOnRemovalButSavedPhotoOnlyAfterSave() = runTest {
+        val photosDir = tempFolder.newFolder("photos")
+        val saved = File(photosDir, "saved.enc").apply { writeBytes(byteArrayOf(1)) }
+        val added = File(photosDir, "added.enc").apply { writeBytes(byteArrayOf(1)) }
+        val mealId = repository.createMeal("Curry", photoFileNames = listOf("saved.enc"))
+        val viewModel = EditorViewModel(
+            mealId = mealId,
+            mealRepository = repository,
+            photoStore = createPhotoStore(photosDir),
+            clock = clock,
+            savedStateHandle = SavedStateHandle()
+        )
+        viewModel.onPhotosAdded(listOf("added.enc"))
+
+        viewModel.onRemovePhoto("added.enc")
+        viewModel.onRemovePhoto("saved.enc")
+        advanceUntilIdle()
+        assertFalse("Unsaved photo has no other owner", added.exists())
+        assertTrue("Saved photo must survive until the edit is saved (it could be discarded)", saved.exists())
+
+        viewModel.save()
+        assertEquals(EditorEvent.Saved, viewModel.events.first())
+        advanceUntilIdle()
+        assertFalse(saved.exists())
+        assertTrue(repository.getMeal(mealId)!!.photos.isEmpty())
+    }
+
+    @Test
+    fun editMode_deleteRemovesUnsavedPhotosButKeepsSavedOnesForUndo() = runTest {
+        val photosDir = tempFolder.newFolder("photos")
+        val saved = File(photosDir, "saved.enc").apply { writeBytes(byteArrayOf(1)) }
+        val added = File(photosDir, "added.enc").apply { writeBytes(byteArrayOf(1)) }
+        val mealId = repository.createMeal("Curry", photoFileNames = listOf("saved.enc"))
+        val viewModel = EditorViewModel(
+            mealId = mealId,
+            mealRepository = repository,
+            photoStore = createPhotoStore(photosDir),
+            clock = clock,
+            savedStateHandle = SavedStateHandle()
+        )
+        viewModel.onPhotosAdded(listOf("added.enc"))
+
+        viewModel.delete()
+        assertTrue(viewModel.events.first() is EditorEvent.Deleted)
+        advanceUntilIdle()
+
+        assertFalse(added.exists())
+        // The log screen offers Undo and only deletes saved photos once that window closes.
+        assertTrue(saved.exists())
+    }
+
+    private fun TestScope.createPhotoStore(photosDir: File) = PhotoStore(
+        photosDir = photosDir,
+        photoCipher = PlaintextPhotoCipher,
+        photoProcessor = PassthroughPhotoProcessor,
+        ioDispatcher = StandardTestDispatcher(testScheduler),
+        externalScope = this
+    )
 }
 
 private object FailingTransactionRunner : TransactionRunner {

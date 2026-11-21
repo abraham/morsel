@@ -3,7 +3,9 @@ package fyi.morsel.ui
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -66,7 +68,7 @@ class MealLoggingUiTest {
         }
 
         // Empty state is shown initially.
-        composeRule.onNodeWithText("No meals logged yet").assertIsDisplayed()
+        awaitDisplayed("No meals logged yet")
 
         // Create a meal.
         composeRule.onNodeWithText("Log food", useUnmergedTree = true).performClick()
@@ -116,7 +118,18 @@ class MealLoggingUiTest {
             }
         }
 
-        composeRule.onNodeWithText("Dim sum spread").assertIsDisplayed()
+        awaitDisplayed("Dim sum spread")
         composeRule.onNodeWithContentDescription("Meal photo, plus 2 more").assertIsDisplayed()
+    }
+
+    /**
+     * The first screen can be composed before the test activity's window is visible, so asserting
+     * immediately is flaky; wait for it to actually be on screen.
+     */
+    private fun awaitDisplayed(text: String) {
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onNodeWithText(text).isDisplayed()
+        }
     }
 }
