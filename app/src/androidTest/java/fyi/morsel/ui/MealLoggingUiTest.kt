@@ -117,6 +117,6 @@ class MealLoggingUiTest {
         }
 
         composeRule.onNodeWithText("Dim sum spread").assertIsDisplayed()
-        composeRule.onNodeWithText("+2").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Meal photo, plus 2 more").assertIsDisplayed()
     }
 }

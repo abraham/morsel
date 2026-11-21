@@ -16,6 +16,7 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,7 +38,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -60,7 +60,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -179,9 +185,19 @@ fun CaptureScreen(
                 )
             }
 
+            val counterCd = pluralStringResource(
+                R.plurals.capture_counter_cd,
+                uiState.maxPhotos,
+                uiState.photoFileNames.size,
+                uiState.maxPhotos
+            )
             Surface(
                 shape = RoundedCornerShape(999.dp),
-                color = Color.Black.copy(alpha = 0.55f)
+                color = Color.Black.copy(alpha = 0.55f),
+                modifier = Modifier.semantics {
+                    contentDescription = counterCd
+                    liveRegion = LiveRegionMode.Polite
+                }
             ) {
                 Text(
                     text = stringResource(
@@ -234,6 +250,7 @@ fun CaptureScreen(
                     textAlign = TextAlign.Center,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .semantics { liveRegion = LiveRegionMode.Polite }
                         .padding(horizontal = 16.dp)
                 )
             }
@@ -445,22 +462,33 @@ private fun CaptureThumbnailItem(fileName: String, imageLoader: ImageLoader?, on
             )
         }
 
-        FilledIconButton(
-            onClick = onRemove,
-            colors = IconButtonDefaults.filledIconButtonColors(
-                containerColor = Color.Black.copy(alpha = 0.75f),
-                contentColor = Color.White
-            ),
+        // Full 48dp accessible hit area wrapping a compact 24dp visual badge.
+        Box(
+            contentAlignment = Alignment.TopEnd,
             modifier = Modifier
-                .size(24.dp)
+                .size(48.dp)
                 .align(Alignment.TopEnd)
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = stringResource(R.string.capture_remove_photo_cd),
+                    onClick = onRemove
+                )
                 .padding(2.dp)
         ) {
-            Icon(
-                imageVector = Icons.Filled.Close,
-                contentDescription = stringResource(R.string.capture_remove_photo_cd),
-                modifier = Modifier.size(14.dp)
-            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.75f))
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = stringResource(R.string.capture_remove_photo_cd),
+                    tint = Color.White,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
         }
     }
 }
