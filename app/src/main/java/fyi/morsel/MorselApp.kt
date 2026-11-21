@@ -10,7 +10,6 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.core.os.bundleOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -155,7 +154,6 @@ fun MorselApp(
                 return@composable
             }
 
-            val context = LocalContext.current
             val viewModel: CaptureViewModel = viewModel(
                 factory = CaptureViewModel.factory(
                     photoStore = store,
@@ -172,7 +170,7 @@ fun MorselApp(
                 onCapturedJpeg = viewModel::importCapturedJpeg,
                 onCaptureFailed = viewModel::onCaptureFailed,
                 onImportUris = { uris ->
-                    viewModel.importFromPicker(context.contentResolver, uris)
+                    viewModel.importFromPicker(uris)
                 },
                 onRemovePhoto = viewModel::removePhoto,
                 onSkip = {
@@ -204,7 +202,6 @@ fun MorselApp(
 
         composable<EditorRoute> { backStackEntry ->
             val route = backStackEntry.toRoute<EditorRoute>()
-            val context = LocalContext.current
             val viewModel: EditorViewModel = viewModel(
                 factory = EditorViewModel.factory(
                     mealId = route.mealId,
@@ -257,7 +254,7 @@ fun MorselApp(
                     )
                 },
                 onAddFromGallery = { uris ->
-                    viewModel.importPhotosFromPicker(context.contentResolver, uris)
+                    viewModel.importPhotosFromPicker(uris)
                 },
                 onRemovePhoto = viewModel::onRemovePhoto,
                 onSave = viewModel::save,

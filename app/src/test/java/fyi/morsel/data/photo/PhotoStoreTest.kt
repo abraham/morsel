@@ -13,7 +13,9 @@ import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -194,6 +196,67 @@ class PhotoStoreTest {
         for (name in listOf("", ".hidden.enc", "a b.enc", "photo\u0000.enc", "dir\\x.enc", "x".repeat(201))) {
             assertThrows(IllegalArgumentException::class.java) { store.openDecryptedStream(name) }
         }
+    }
+
+    @Test
+    fun importStreams_continuesPastFailuresAndReportsThem() = runTest {
+        val counter = AtomicInteger(0)
+        val store = PhotoStore(
+            photosDir = photosDir,
+            photoCipher = cipher,
+            photoProcessor = PassthroughPhotoProcessor,
+            ioDispatcher = StandardTestDispatcher(testScheduler),
+            fileNameGenerator = { "p${counter.incrementAndGet()}.enc" }
+        )
+
+        val result = store.importStreams(
+            listOf(
+                { "first".byteInputStream() },
+                { throw IOException("provider unavailable") },
+                { "third".byteInputStream() }
+            )
+        )
+
+        assertEquals(listOf("p1.enc", "p2.enc"), result.fileNames)
+        assertEquals(1, result.failures.size)
+        assertTrue(result.failures.single() is IOException)
+    }
+
+    @Test
+    fun importStreams_deletesAlreadyImportedPhotosWhenCancelled() = runTest {
+        val store = PhotoStore(
+            photosDir = photosDir,
+            photoCipher = cipher,
+            photoProcessor = PassthroughPhotoProcessor,
+            ioDispatcher = StandardTestDispatcher(testScheduler),
+            fileNameGenerator = { "imported.enc" },
+            externalScope = this
+        )
+
+        val cancellation = try {
+            store.importStreams(
+                listOf(
+                    { "first".byteInputStream() },
+                    { throw CancellationException("screen closed") }
+                )
+            )
+            null
+        } catch (e: CancellationException) {
+            e
+        }
+        advanceUntilIdle()
+
+        assertEquals("screen closed", cancellation?.message)
+        assertFalse(File(photosDir, "imported.enc").exists())
+        assertFalse(File(photosDir, PhotoStore.thumbnailFileName("imported.enc")).exists())
+    }
+
+    @Test
+    fun fitPhotos_splitsIncomingIntoAcceptedAndOverflow() {
+        val fit = fitPhotos(current = listOf("a", "b"), incoming = listOf("c", "d", "e"), maxPhotos = 3)
+
+        assertEquals(listOf("c"), fit.accepted)
+        assertEquals(listOf("d", "e"), fit.overflow)
     }
 
     @Test(expected = IllegalArgumentException::class)
