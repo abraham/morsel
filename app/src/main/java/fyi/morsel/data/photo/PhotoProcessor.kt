@@ -59,9 +59,10 @@ class AndroidPhotoProcessor(
         val exifOrientation = readExifOrientation(openStream)
 
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        openStream()?.use { stream ->
+        val boundsStream = openStream() ?: throw IOException("Unable to open image stream")
+        boundsStream.use { stream ->
             BitmapFactory.decodeStream(stream, null, bounds)
-        } ?: throw IOException("Unable to open image stream")
+        }
 
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
             throw IOException("Unsupported or unreadable image format")

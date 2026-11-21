@@ -87,6 +87,7 @@ dependencies {
     implementation(libs.androidx.camera.view)
     implementation(libs.androidx.exifinterface)
     implementation(libs.coil.compose)
+    implementation(libs.kotlinx.coroutines.android)
 
     ksp(libs.androidx.room.compiler)
 

@@ -2,6 +2,7 @@ package fyi.morsel.ui.capture
 
 import android.content.ContentResolver
 import android.net.Uri
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -53,7 +54,8 @@ class CaptureViewModel(private val photoStore: PhotoStore, maxPhotos: Int = Meal
                 if (overflow) {
                     photoStore.deletePhotos(listOf(fileName))
                 }
-            } catch (_: Throwable) {
+            } catch (e: Throwable) {
+                Log.e(TAG, "Failed to import captured photo", e)
                 _uiState.update { it.copy(isProcessing = false, hasError = true) }
             }
         }
@@ -71,7 +73,8 @@ class CaptureViewModel(private val photoStore: PhotoStore, maxPhotos: Int = Meal
             for (uri in toImport) {
                 try {
                     imported.add(photoStore.importUri(contentResolver, uri))
-                } catch (_: Throwable) {
+                } catch (e: Throwable) {
+                    Log.e(TAG, "Failed to import selected photo", e)
                     failed = true
                 }
             }
@@ -116,6 +119,8 @@ class CaptureViewModel(private val photoStore: PhotoStore, maxPhotos: Int = Meal
     }
 
     companion object {
+        private const val TAG = "CaptureViewModel"
+
         fun factory(
             photoStore: PhotoStore,
             maxPhotos: Int = MealRepository.MAX_PHOTOS_PER_MEAL
