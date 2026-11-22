@@ -20,6 +20,8 @@ import fyi.morsel.navigation.AiSettingsRoute
 import fyi.morsel.navigation.CaptureRoute
 import fyi.morsel.navigation.CapturedPhotosNavResult
 import fyi.morsel.navigation.EditorRoute
+import fyi.morsel.navigation.GoalEditorRoute
+import fyi.morsel.navigation.GoalsRoute
 import fyi.morsel.navigation.LogHandoffViewModel
 import fyi.morsel.navigation.LogRoute
 import fyi.morsel.navigation.MealNotificationsRoute
@@ -32,6 +34,8 @@ import fyi.morsel.navigation.SignalsRoute
 import fyi.morsel.ui.capture.CaptureDestination
 import fyi.morsel.ui.common.SystemTimeChangedEffect
 import fyi.morsel.ui.editor.EditorDestination
+import fyi.morsel.ui.goals.GoalEditorDestination
+import fyi.morsel.ui.goals.GoalsDestination
 import fyi.morsel.ui.log.LogDestination
 import fyi.morsel.ui.plan.PlanMealDestination
 import fyi.morsel.ui.settings.AiSettingsDestination
@@ -95,6 +99,9 @@ fun MorselApp(
                         launchSingleTop = true
                     }
                 },
+                onNavigateToGoal = { goalId ->
+                    navController.navigate(GoalEditorRoute(goalId = goalId))
+                },
                 onNavigateToSettings = {
                     navController.navigate(SettingsRoute) {
                         launchSingleTop = true
@@ -154,6 +161,11 @@ fun MorselApp(
                         launchSingleTop = true
                     }
                 },
+                onOpenGoals = {
+                    navController.navigate(GoalsRoute) {
+                        launchSingleTop = true
+                    }
+                },
                 onOpenMealNotifications = {
                     navController.navigate(MealNotificationsRoute) {
                         launchSingleTop = true
@@ -173,6 +185,37 @@ fun MorselApp(
                 dependencies = dependencies,
                 zoneId = zoneId,
                 timeRevision = timeRevision,
+                onOpenGoals = {
+                    navController.navigate(GoalsRoute) {
+                        launchSingleTop = true
+                    }
+                },
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable<GoalsRoute> {
+            GoalsDestination(
+                dependencies = dependencies,
+                zoneId = zoneId,
+                timeRevision = timeRevision,
+                handoffViewModel = handoffViewModel,
+                onCreateGoal = {
+                    navController.navigate(GoalEditorRoute())
+                },
+                onEditGoal = { goalId ->
+                    navController.navigate(GoalEditorRoute(goalId = goalId))
+                },
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable<GoalEditorRoute> { backStackEntry ->
+            GoalEditorDestination(
+                route = backStackEntry.toRoute(),
+                dependencies = dependencies,
+                zoneId = zoneId,
+                handoffViewModel = handoffViewModel,
                 onNavigateBack = { navController.popBackStack() }
             )
         }

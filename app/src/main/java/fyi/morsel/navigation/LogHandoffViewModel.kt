@@ -3,6 +3,7 @@ package fyi.morsel.navigation
 import androidx.lifecycle.ViewModel
 import fyi.morsel.data.LogEntry
 import fyi.morsel.data.PlannedEntry
+import fyi.morsel.data.goals.Goal
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,6 +25,9 @@ internal class LogHandoffViewModel : ViewModel() {
     private val _pendingPlanHandoff = MutableStateFlow<PendingPlanHandoff?>(null)
     val pendingPlanHandoff: StateFlow<PendingPlanHandoff?> = _pendingPlanHandoff.asStateFlow()
 
+    private val _pendingDeletedGoal = MutableStateFlow<Goal?>(null)
+    val pendingDeletedGoal: StateFlow<Goal?> = _pendingDeletedGoal.asStateFlow()
+
     fun setPendingDelete(entry: LogEntry) {
         _pendingDeletedEntry.value = entry
     }
@@ -35,4 +39,10 @@ internal class LogHandoffViewModel : ViewModel() {
     }
 
     fun consumePlan(): PendingPlanHandoff? = _pendingPlanHandoff.value.also { _pendingPlanHandoff.value = null }
+
+    fun setPendingDeletedGoal(goal: Goal) {
+        _pendingDeletedGoal.value = goal
+    }
+
+    fun consumeDeletedGoal(): Goal? = _pendingDeletedGoal.value.also { _pendingDeletedGoal.value = null }
 }

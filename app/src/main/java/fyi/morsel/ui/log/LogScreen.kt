@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,6 +37,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -101,6 +105,8 @@ import fyi.morsel.data.LogEntry
 import fyi.morsel.data.LogItem
 import fyi.morsel.data.Origin
 import fyi.morsel.data.PlannedEntry
+import fyi.morsel.data.goals.GoalEvaluation
+import fyi.morsel.data.goals.GoalPeriodStatus
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.MaxContentWidth
 import fyi.morsel.ui.common.MorselFloatingTab
@@ -134,6 +140,7 @@ data class LogCallbacks(
     val onDismissUndo: (Long) -> Unit = {},
     val onPlanMeal: (() -> Unit)? = null,
     val onOpenShoppingList: (() -> Unit)? = null,
+    val onOpenGoal: ((Long) -> Unit)? = null,
     val onPlanMealForDate: ((LocalDate) -> Unit)? = null,
     val onLogPlannedEntry: (Long) -> Unit = {},
     val onLogPlannedWithPhoto: (PlannedEntry) -> Unit = {},
@@ -400,11 +407,27 @@ fun LogScreen(
                 }
 
                 isFirstRunEmpty -> {
-                    EmptyLogState(
+                    Column(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(innerPadding)
-                    )
+                    ) {
+                        if (uiState.pinnedGoals.isNotEmpty() && callbacks.onOpenGoal != null) {
+                            PinnedGoalsStrip(
+                                pinnedGoals = uiState.pinnedGoals,
+                                onOpenGoal = callbacks.onOpenGoal,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .zIndex(1f)
+                                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                            )
+                        }
+                        EmptyLogState(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                        )
+                    }
                 }
 
                 else -> {
@@ -434,6 +457,20 @@ fun LogScreen(
                                             start = sidePadding + 16.dp,
                                             end = sidePadding + 16.dp,
                                             top = 4.dp,
+                                            bottom = 8.dp
+                                        )
+                                )
+                            }
+                            if (uiState.pinnedGoals.isNotEmpty() && callbacks.onOpenGoal != null) {
+                                PinnedGoalsStrip(
+                                    pinnedGoals = uiState.pinnedGoals,
+                                    onOpenGoal = callbacks.onOpenGoal,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .zIndex(1f)
+                                        .padding(
+                                            start = sidePadding + 16.dp,
+                                            end = sidePadding + 16.dp,
                                             bottom = 8.dp
                                         )
                                 )
@@ -765,6 +802,93 @@ private fun resolveFocalAnchor(uiState: LogUiState, listState: LazyListState, ce
 
     val fraction = (centroidY / viewportHeight.toFloat()).coerceIn(0f, 0.7f)
     return PinchFocalAnchor(date = date, viewportFraction = fraction)
+}
+
+@Composable
+private fun PinnedGoalsStrip(
+    pinnedGoals: List<GoalEvaluation>,
+    onOpenGoal: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        pinnedGoals.forEach { evaluation ->
+            val period = evaluation.currentPeriod
+            val containerColor = when (period.status) {
+                GoalPeriodStatus.MET, GoalPeriodStatus.COMPLETED -> MaterialTheme.colorScheme.primaryContainer
+
+                GoalPeriodStatus.OVER_LIMIT, GoalPeriodStatus.NOT_MET -> MaterialTheme.colorScheme.errorContainer
+
+                GoalPeriodStatus.AT_LIMIT -> MaterialTheme.colorScheme.tertiaryContainer
+
+                GoalPeriodStatus.ON_TRACK, GoalPeriodStatus.UNLIKELY, GoalPeriodStatus.NO_DATA ->
+                    MaterialTheme.colorScheme.secondaryContainer
+            }
+            val labelColor = when (period.status) {
+                GoalPeriodStatus.MET, GoalPeriodStatus.COMPLETED -> MaterialTheme.colorScheme.onPrimaryContainer
+
+                GoalPeriodStatus.OVER_LIMIT, GoalPeriodStatus.NOT_MET -> MaterialTheme.colorScheme.onErrorContainer
+
+                GoalPeriodStatus.AT_LIMIT -> MaterialTheme.colorScheme.onTertiaryContainer
+
+                GoalPeriodStatus.ON_TRACK, GoalPeriodStatus.UNLIKELY, GoalPeriodStatus.NO_DATA ->
+                    MaterialTheme.colorScheme.onSecondaryContainer
+            }
+            val statusLabel = stringResource(
+                when (period.status) {
+                    GoalPeriodStatus.ON_TRACK, GoalPeriodStatus.NO_DATA -> R.string.goals_status_on_track
+                    GoalPeriodStatus.AT_LIMIT -> R.string.goals_status_at_limit
+                    GoalPeriodStatus.OVER_LIMIT -> R.string.goals_status_over_limit
+                    GoalPeriodStatus.MET -> R.string.goals_status_met
+                    GoalPeriodStatus.NOT_MET -> R.string.goals_status_not_met
+                    GoalPeriodStatus.UNLIKELY -> R.string.goals_status_unlikely
+                    GoalPeriodStatus.COMPLETED -> R.string.goals_status_completed
+                }
+            )
+            val chipLabel = stringResource(
+                R.string.goals_pinned_chip_label,
+                evaluation.goal.title,
+                period.actualCount,
+                period.targetCount
+            )
+            val chipCd = stringResource(
+                R.string.goals_pinned_chip_cd,
+                evaluation.goal.title,
+                period.actualCount,
+                period.targetCount,
+                statusLabel
+            )
+            AssistChip(
+                onClick = { onOpenGoal(evaluation.goal.id) },
+                label = {
+                    Text(
+                        text = chipLabel,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_target),
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                },
+                colors = AssistChipDefaults.assistChipColors(
+                    containerColor = containerColor,
+                    labelColor = labelColor,
+                    leadingIconContentColor = labelColor
+                ),
+                border = null,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .semantics { contentDescription = chipCd }
+            )
+        }
+    }
 }
 
 @Composable

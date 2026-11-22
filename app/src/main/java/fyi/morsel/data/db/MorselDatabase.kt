@@ -20,9 +20,10 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         PlannedEntryItemEntity::class,
         SignalEventEntity::class,
         ShoppingListStateEntity::class,
-        ShoppingListItemEntity::class
+        ShoppingListItemEntity::class,
+        GoalEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = true
 )
 abstract class MorselDatabase : RoomDatabase() {
@@ -37,6 +38,8 @@ abstract class MorselDatabase : RoomDatabase() {
     abstract fun signalEventDao(): SignalEventDao
 
     abstract fun shoppingListDao(): ShoppingListDao
+
+    abstract fun goalDao(): GoalDao
 
     private var keying: SqlCipherKeying? = null
 

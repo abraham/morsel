@@ -16,6 +16,8 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -24,6 +26,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -49,6 +52,7 @@ import fyi.morsel.R
 import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.Origin
 import fyi.morsel.data.PlaceKey
+import fyi.morsel.data.goals.GoalsSummarySnapshot
 import fyi.morsel.data.signals.AiAssistSummary
 import fyi.morsel.data.signals.CaptureFlowMix
 import fyi.morsel.data.signals.ConsistencyBand
@@ -78,6 +82,7 @@ data class SignalsCallbacks(
     val onActionCollectionChange: (Boolean) -> Unit = {},
     val onLateNightHourChange: (Int) -> Unit = {},
     val onClearRecordedActions: () -> Unit = {},
+    val onOpenGoals: (() -> Unit)? = null,
     val onNavigateBack: () -> Unit = {}
 )
 
@@ -144,7 +149,7 @@ fun SignalsScreen(uiState: SignalsUiState, callbacks: SignalsCallbacks, modifier
                 }
             }
 
-            !snapshot.hasAnyLoggedEntries && !snapshot.hasActionEventsInWindow -> {
+            !snapshot.hasAnyLoggedEntries && !snapshot.hasActionEventsInWindow && uiState.goalsSummary == null -> {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -187,6 +192,15 @@ fun SignalsScreen(uiState: SignalsUiState, callbacks: SignalsCallbacks, modifier
                                 .fillMaxWidth()
                                 .widthIn(max = MaxContentWidth)
                         )
+                    }
+                    uiState.goalsSummary?.let { goalsSummary ->
+                        item(key = "goals_summary") {
+                            SignalsGoalsSummaryCard(
+                                summary = goalsSummary,
+                                onOpenGoals = callbacks.onOpenGoals,
+                                modifier = Modifier.widthIn(max = MaxContentWidth)
+                            )
+                        }
                     }
                     item(key = "meal_timing") {
                         MealTimingConsistencyCard(
@@ -319,6 +333,73 @@ private fun WindowRangeSelector(
                 .semantics { role = Role.RadioButton }
         ) {
             Text(text = stringResource(R.string.signals_window_90d))
+        }
+    }
+}
+
+@Composable
+private fun SignalsGoalsSummaryCard(
+    summary: GoalsSummarySnapshot,
+    onOpenGoals: (() -> Unit)?,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.goals_signals_card_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                if (onOpenGoals != null) {
+                    TextButton(
+                        onClick = onOpenGoals,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                    ) {
+                        Text(text = stringResource(R.string.goals_signals_card_open_cta))
+                    }
+                }
+            }
+            val activeLabel = pluralStringResource(
+                R.plurals.settings_goals_active_count,
+                summary.activeGoalCount,
+                summary.activeGoalCount
+            )
+            Text(
+                text = stringResource(
+                    R.string.goals_signals_card_summary,
+                    summary.onTrackOrMetCount,
+                    activeLabel
+                ),
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            summary.hitRatePercent?.let { hitRate ->
+                Text(
+                    text = stringResource(R.string.goals_signals_card_hit_rate, hitRate),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            summary.goals.take(3).forEach { eval ->
+                Text(
+                    text = "${eval.goal.title} · ${eval.currentPeriod.actualCount}/${eval.currentPeriod.targetCount}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }

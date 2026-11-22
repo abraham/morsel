@@ -50,6 +50,12 @@ data object SignalsRoute
 data object ShoppingListRoute
 
 @Serializable
+data object GoalsRoute
+
+@Serializable
+data class GoalEditorRoute(val goalId: Long? = null)
+
+@Serializable
 data object MealNotificationsRoute
 
 @Serializable

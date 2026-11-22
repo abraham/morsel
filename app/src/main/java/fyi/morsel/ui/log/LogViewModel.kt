@@ -10,6 +10,11 @@ import fyi.morsel.data.ItemType
 import fyi.morsel.data.LogEntry
 import fyi.morsel.data.PlannedEntry
 import fyi.morsel.data.PlannedEntryRepository
+import fyi.morsel.data.goals.GoalEvaluation
+import fyi.morsel.data.goals.GoalRepository
+import fyi.morsel.data.goals.GoalsEvaluator
+import fyi.morsel.data.notifications.MealReminderSchedule
+import fyi.morsel.data.notifications.MealReminderStore
 import fyi.morsel.data.shopping.ShoppingListRepository
 import fyi.morsel.data.signals.NoOpSignalEventCollector
 import fyi.morsel.data.signals.SignalEntrySource
@@ -37,6 +42,13 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 private data class TimeContext(val zoneId: ZoneId, val locale: Locale, val revision: Long)
+
+private data class LogDataInputs(
+    val entries: List<LogEntry>,
+    val plannedEntries: List<PlannedEntry>,
+    val uncheckedShoppingCount: Int,
+    val pinnedGoalInputs: Triple<List<fyi.morsel.data.goals.Goal>, List<PlannedEntry>, MealReminderSchedule>
+)
 
 private data class CalendarViewState(
     val zoomLevel: CalendarZoomLevel = CalendarZoomLevel.DAY,
@@ -70,6 +82,7 @@ data class LogUiState(
     val showTypeFilter: Boolean = false,
     val hasAnyItems: Boolean = false,
     val activeShoppingListUncheckedCount: Int = 0,
+    val pinnedGoals: List<GoalEvaluation> = emptyList(),
     val pendingUndo: PendingUndoDelete? = null,
     val pendingPlanUndo: PendingPlanUndo? = null,
     val scrollCommand: CalendarScrollCommand? = null
@@ -79,6 +92,8 @@ class LogViewModel(
     private val entryRepository: EntryRepository,
     private val plannedEntryRepository: PlannedEntryRepository? = null,
     private val shoppingListRepository: ShoppingListRepository? = null,
+    private val goalRepository: GoalRepository? = null,
+    private val mealReminderStore: MealReminderStore? = null,
     private val clock: Clock = Clock.systemUTC(),
     zoneId: ZoneId = ZoneId.systemDefault(),
     locale: Locale = Locale.getDefault(),
@@ -103,22 +118,58 @@ class LogViewModel(
         plannedEntryRepository?.observeVisiblePlannedEntries(today) ?: flowOf(emptyList())
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val pinnedGoalInputs = (goalRepository?.observePinnedActiveGoals() ?: flowOf(emptyList()))
+        .flatMapLatest { pinnedGoals ->
+            if (pinnedGoals.isEmpty()) {
+                flowOf(Triple(emptyList(), emptyList<PlannedEntry>(), MealReminderSchedule.default()))
+            } else {
+                combine(
+                    plannedEntryRepository?.observeAllPlannedEntries() ?: flowOf(emptyList()),
+                    mealReminderStore?.schedule ?: flowOf(MealReminderSchedule.default())
+                ) { allPlans, reminderSchedule ->
+                    Triple(pinnedGoals, allPlans, reminderSchedule)
+                }
+            }
+        }
+
     val uiState: StateFlow<LogUiState> = combine(
         combine(
             entryRepository.observeEntries(),
             visiblePlannedEntries,
-            shoppingListRepository?.observeUncheckedCount() ?: flowOf(0)
-        ) { entries, planned, uncheckedShoppingCount ->
-            Triple(entries, planned, uncheckedShoppingCount)
+            shoppingListRepository?.observeUncheckedCount() ?: flowOf(0),
+            pinnedGoalInputs
+        ) { entries, planned, uncheckedShoppingCount, goalInputs ->
+            LogDataInputs(entries, planned, uncheckedShoppingCount, goalInputs)
         },
         selectedFilter,
         calendarState,
         combine(pendingUndo, pendingPlanUndo) { entryUndo, planUndo -> entryUndo to planUndo },
         timeContext
-    ) { (entries, plannedEntries, uncheckedShoppingCount), filter, calendar, undos, time ->
+    ) { inputs, filter, calendar, undos, time ->
+        val entries = inputs.entries
+        val plannedEntries = inputs.plannedEntries
+        val uncheckedShoppingCount = inputs.uncheckedShoppingCount
+        val (pinnedGoals, allPlannedEntries, reminderSchedule) = inputs.pinnedGoalInputs
         val (undo, planUndo) = undos
-        val today = clock.instant().atZone(time.zoneId).toLocalDate()
+        val now = clock.instant()
+        val today = now.atZone(time.zoneId).toLocalDate()
         val firstDayOfWeek = WeekFields.of(time.locale).firstDayOfWeek
+        val evaluatedPinnedGoals = if (pinnedGoals.isEmpty()) {
+            emptyList()
+        } else {
+            pinnedGoals.map { goal ->
+                GoalsEvaluator.evaluate(
+                    goal = goal,
+                    entries = entries,
+                    plannedEntries = allPlannedEntries,
+                    reminderSchedule = reminderSchedule,
+                    zoneId = time.zoneId,
+                    locale = time.locale,
+                    now = now
+                )
+            }
+        }
         val hasFood = entries.any { it.hasFood } || plannedEntries.any { it.hasFood }
         val hasDrink = entries.any { it.hasDrink } || plannedEntries.any { it.hasDrink }
         val filteredEntries = if (filter == null) {
@@ -169,6 +220,7 @@ class LogViewModel(
             showTypeFilter = (hasFood && hasDrink) || filter != null,
             hasAnyItems = entries.isNotEmpty() || plannedEntries.isNotEmpty(),
             activeShoppingListUncheckedCount = uncheckedShoppingCount,
+            pinnedGoals = evaluatedPinnedGoals,
             pendingUndo = undo,
             pendingPlanUndo = planUndo,
             scrollCommand = calendar.scrollCommand
@@ -423,6 +475,8 @@ class LogViewModel(
             entryRepository: EntryRepository,
             plannedEntryRepository: PlannedEntryRepository? = null,
             shoppingListRepository: ShoppingListRepository? = null,
+            goalRepository: GoalRepository? = null,
+            mealReminderStore: MealReminderStore? = null,
             clock: Clock = Clock.systemUTC(),
             zoneId: ZoneId = ZoneId.systemDefault(),
             locale: Locale = Locale.getDefault(),
@@ -434,6 +488,8 @@ class LogViewModel(
                     entryRepository = entryRepository,
                     plannedEntryRepository = plannedEntryRepository,
                     shoppingListRepository = shoppingListRepository,
+                    goalRepository = goalRepository,
+                    mealReminderStore = mealReminderStore,
                     clock = clock,
                     zoneId = zoneId,
                     locale = locale,

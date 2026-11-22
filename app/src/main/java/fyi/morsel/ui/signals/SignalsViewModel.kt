@@ -6,7 +6,11 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import fyi.morsel.data.EntryRepository
+import fyi.morsel.data.PlannedEntryRepository
 import fyi.morsel.data.SavedPlaceRepository
+import fyi.morsel.data.goals.GoalRepository
+import fyi.morsel.data.goals.GoalsEvaluator
+import fyi.morsel.data.goals.GoalsSummarySnapshot
 import fyi.morsel.data.notifications.MealReminderStore
 import fyi.morsel.data.signals.SignalEventRepository
 import fyi.morsel.data.signals.SignalsCalculator
@@ -15,6 +19,7 @@ import fyi.morsel.data.signals.SignalsPreferencesStore
 import fyi.morsel.data.signals.SignalsSnapshot
 import java.time.Clock
 import java.time.ZoneId
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -30,7 +35,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-private data class SignalsTimeContext(val zoneId: ZoneId, val revision: Long)
+private data class SignalsTimeContext(val zoneId: ZoneId, val locale: Locale, val revision: Long)
 
 /**
  * In-memory Signals UI state. Never persisted to disk or `SavedStateHandle`.
@@ -39,6 +44,7 @@ data class SignalsUiState(
     val isLoading: Boolean = true,
     val preferences: SignalsPreferences = SignalsPreferences(),
     val snapshot: SignalsSnapshot? = null,
+    val goalsSummary: GoalsSummarySnapshot? = null,
     val hasAnyEntriesEver: Boolean = false,
     val isClearingActions: Boolean = false
 )
@@ -49,12 +55,15 @@ class SignalsViewModel(
     private val savedPlaceRepository: SavedPlaceRepository? = null,
     private val mealReminderStore: MealReminderStore,
     private val signalsPreferencesStore: SignalsPreferencesStore,
+    private val goalRepository: GoalRepository? = null,
+    private val plannedEntryRepository: PlannedEntryRepository? = null,
     private val clock: Clock = Clock.systemUTC(),
     initialZoneId: ZoneId = ZoneId.systemDefault(),
+    initialLocale: Locale = Locale.getDefault(),
     private val computationDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) : ViewModel() {
     private val prefsLoaded = MutableStateFlow(false)
-    private val timeContext = MutableStateFlow(SignalsTimeContext(zoneId = initialZoneId, revision = 0L))
+    private val timeContext = MutableStateFlow(SignalsTimeContext(initialZoneId, initialLocale, revision = 0L))
     private val isClearingActions = MutableStateFlow(false)
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -84,14 +93,19 @@ class SignalsViewModel(
             endInclusive = bounds.eventEndInclusive
         ) ?: flowOf(emptyList())
         val savedPlacesFlow = savedPlaceRepository?.observeSavedPlaces() ?: flowOf(emptyList())
+        val activeGoalsFlow = goalRepository?.observeActiveGoals() ?: flowOf(emptyList())
+        val plannedEntriesFlow = plannedEntryRepository?.observeAllPlannedEntries() ?: flowOf(emptyList())
 
         combine(
             combine(entriesFlow, hasAnyEntriesEverFlow) { entries, hasAnyEver -> entries to hasAnyEver },
-            eventsFlow,
+            combine(eventsFlow, activeGoalsFlow, plannedEntriesFlow) { events, goals, plans ->
+                Triple(events, goals, plans)
+            },
             savedPlacesFlow,
             mealReminderStore.schedule,
             isClearingActions
-        ) { (entries, hasAnyEver), events, savedPlaces, reminderSchedule, clearing ->
+        ) { (entries, hasAnyEver), (events, activeGoals, plannedEntries), savedPlaces, reminderSchedule, clearing ->
+            val currentNow = clock.instant()
             val snapshot = SignalsCalculator.calculate(
                 entries = entries,
                 events = events,
@@ -99,12 +113,23 @@ class SignalsViewModel(
                 savedPlaces = savedPlaces,
                 preferences = prefs,
                 zoneId = time.zoneId,
-                now = clock.instant()
+                now = currentNow
+            )
+            val goalsSummary = GoalsEvaluator.summarizeForSignals(
+                activeGoals = activeGoals,
+                entries = entries,
+                plannedEntries = plannedEntries,
+                reminderSchedule = reminderSchedule,
+                zoneId = time.zoneId,
+                locale = time.locale,
+                now = currentNow,
+                windowStartDate = snapshot.windowStartDate
             )
             SignalsUiState(
                 isLoading = false,
                 preferences = prefs,
                 snapshot = snapshot,
+                goalsSummary = goalsSummary,
                 hasAnyEntriesEver = hasAnyEver,
                 isClearingActions = clearing
             )
@@ -162,8 +187,8 @@ class SignalsViewModel(
     }
 
     /** Re-evaluates date windows when wall-clock time or device time zone changes. */
-    fun onTimeChanged(zoneId: ZoneId) {
-        timeContext.update { SignalsTimeContext(zoneId = zoneId, revision = it.revision + 1L) }
+    fun onTimeChanged(zoneId: ZoneId, locale: Locale = timeContext.value.locale) {
+        timeContext.update { SignalsTimeContext(zoneId = zoneId, locale = locale, revision = it.revision + 1L) }
     }
 
     companion object {
@@ -175,8 +200,11 @@ class SignalsViewModel(
             savedPlaceRepository: SavedPlaceRepository?,
             mealReminderStore: MealReminderStore,
             signalsPreferencesStore: SignalsPreferencesStore,
+            goalRepository: GoalRepository? = null,
+            plannedEntryRepository: PlannedEntryRepository? = null,
             clock: Clock = Clock.systemUTC(),
-            zoneId: ZoneId = ZoneId.systemDefault()
+            zoneId: ZoneId = ZoneId.systemDefault(),
+            locale: Locale = Locale.getDefault()
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 SignalsViewModel(
@@ -185,8 +213,11 @@ class SignalsViewModel(
                     savedPlaceRepository = savedPlaceRepository,
                     mealReminderStore = mealReminderStore,
                     signalsPreferencesStore = signalsPreferencesStore,
+                    goalRepository = goalRepository,
+                    plannedEntryRepository = plannedEntryRepository,
                     clock = clock,
-                    initialZoneId = zoneId
+                    initialZoneId = zoneId,
+                    initialLocale = locale
                 )
             }
         }
