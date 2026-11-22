@@ -13,11 +13,18 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import fyi.morsel.MainActivity
 import fyi.morsel.R
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 object MealReminderNotifications {
     const val CHANNEL_ID = "meal_reminders"
     const val ACTION_LOG_FOOD_REMINDER = "fyi.morsel.action.LOG_FOOD_REMINDER"
     const val EXTRA_SLOT_ID = "fyi.morsel.extra.MEAL_REMINDER_SLOT"
+
+    suspend fun ensureChannelOffMain(context: Context, ioDispatcher: CoroutineDispatcher = Dispatchers.IO) {
+        withContext(ioDispatcher) { ensureChannel(context) }
+    }
 
     fun ensureChannel(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return

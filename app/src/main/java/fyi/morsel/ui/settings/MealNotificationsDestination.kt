@@ -9,16 +9,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import fyi.morsel.AppDependencies
 import fyi.morsel.data.notifications.MealReminderNotifications
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 @Composable
 internal fun MealNotificationsDestination(dependencies: AppDependencies, onNavigateBack: () -> Unit) {
     val context = LocalContext.current
     LaunchedEffect(context) {
-        withContext(Dispatchers.IO) {
-            MealReminderNotifications.ensureChannel(context)
-        }
+        MealReminderNotifications.ensureChannelOffMain(context)
     }
     val viewModel: MealNotificationsViewModel = viewModel(
         factory = MealNotificationsViewModel.factory(

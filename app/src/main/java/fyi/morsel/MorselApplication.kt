@@ -4,22 +4,27 @@ import android.app.Application
 import android.content.ComponentCallbacks2
 import android.content.pm.ApplicationInfo
 import android.os.StrictMode
-import android.util.Log
 import androidx.core.content.ContextCompat
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
-import fyi.morsel.data.StorageStatus
-import fyi.morsel.data.notifications.MealReminderNotifications
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.first
+import fyi.morsel.data.notifications.MealReminderEntryPoint
+import fyi.morsel.data.notifications.MealReminderHandler
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 class MorselApplication :
     Application(),
-    SingletonImageLoader.Factory {
+    SingletonImageLoader.Factory,
+    MealReminderEntryPoint {
     lateinit var container: AppContainer
         private set
+
+    override val reminderScope: CoroutineScope
+        get() = container.applicationScope
+
+    override val mealReminderHandler: MealReminderHandler
+        get() = container.mealReminderHandler
 
     // Any AsyncImage that omits an explicit imageLoader still gets the loader without a disk cache,
     // so decrypted photos can never be cached to disk by Coil's default singleton.
@@ -32,32 +37,7 @@ class MorselApplication :
         super.onCreate()
         container = AppContainer(this)
         container.applicationScope.launch {
-            try {
-                MealReminderNotifications.ensureChannel(this@MorselApplication)
-                if (container.mealReminderStore.getSchedule().enabledCount > 0) {
-                    container.mealReminderScheduler.rescheduleAll()
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(TAG, "Meal reminder initialization failed", e)
-            }
-            container.storage.check()
-            // Cleanup only runs once the encrypted storage has opened (possibly after a user-confirmed reset).
-            container.storage.status.first { it == StorageStatus.Ready }
-            try {
-                container.entryDraftRepository.sweepAbandonedDrafts()
-                val referenced = container.entryRepository.getAllReferencedPhotoFileNames()
-                container.photoStore.sweepOrphans(referenced)
-                if (container.mealReminderStore.getSchedule().enabledCount > 0) {
-                    container.mealReminderScheduler.rescheduleAll()
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // Best-effort cleanup; orphans are retried on the next launch.
-                Log.w(TAG, "Orphan cleanup failed", e)
-            }
+            container.startupCoordinator.run()
         }
     }
 
@@ -102,7 +82,6 @@ class MorselApplication :
     }
 
     private companion object {
-        const val TAG = "MorselApplication"
         const val APP_PACKAGE_PREFIX = "fyi.morsel."
     }
 }

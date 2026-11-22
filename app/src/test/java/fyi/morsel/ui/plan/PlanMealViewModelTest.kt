@@ -309,7 +309,6 @@ class PlanMealViewModelTest {
         mealReminderStore = reminderStore,
         mealPlanAiParser = mealPlanAiParser,
         clock = clock,
-        zoneId = ZoneOffset.UTC,
-        ioDispatcher = mainDispatcherRule.dispatcher
+        zoneId = ZoneOffset.UTC
     )
 }

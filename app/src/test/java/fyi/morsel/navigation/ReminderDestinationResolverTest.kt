@@ -13,7 +13,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
-import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -23,7 +22,6 @@ import org.junit.Test
 class ReminderDestinationResolverTest {
     @Test
     fun resolvesCaptureWithMatchedPlannedEntryWhenPhotoStoreAvailable() = runTest {
-        val dispatcher = StandardTestDispatcher(testScheduler)
         val clock = MutableClock(Instant.parse("2026-11-22T12:00:00Z"), ZoneOffset.UTC)
         val (plannedRepo) = createRepositories(clock)
         val batch = plannedRepo.createPlannedEntries(
@@ -34,8 +32,7 @@ class ReminderDestinationResolverTest {
         val resolver = ReminderDestinationResolver(
             plannedEntryRepository = plannedRepo,
             hasPhotoStore = true,
-            clock = clock,
-            ioDispatcher = dispatcher
+            clock = clock
         )
 
         val result = resolver.resolve(slot = EntrySlot.LUNCH, zoneId = ZoneOffset.UTC)
@@ -51,7 +48,6 @@ class ReminderDestinationResolverTest {
 
     @Test
     fun resolvesEditorWithoutPhotoStoreAndUsesZoneLocalDateForPlanLookup() = runTest {
-        val dispatcher = StandardTestDispatcher(testScheduler)
         // 2026-11-23T02:30Z is still 2026-11-22 at 20:30 in America/Chicago (UTC-6).
         val clock = MutableClock(Instant.parse("2026-11-23T02:30:00Z"), ZoneOffset.UTC)
         val (plannedRepo) = createRepositories(clock)
@@ -63,8 +59,7 @@ class ReminderDestinationResolverTest {
         val resolver = ReminderDestinationResolver(
             plannedEntryRepository = plannedRepo,
             hasPhotoStore = false,
-            clock = clock,
-            ioDispatcher = dispatcher
+            clock = clock
         )
 
         val result = resolver.resolve(slot = EntrySlot.DINNER, zoneId = ZoneId.of("America/Chicago"))
@@ -79,7 +74,6 @@ class ReminderDestinationResolverTest {
 
     @Test
     fun returnsNullPlannedEntryIdWhenSlotOrRepositoryIsMissing() = runTest {
-        val dispatcher = StandardTestDispatcher(testScheduler)
         val clock = MutableClock(Instant.parse("2026-11-22T08:00:00Z"), ZoneOffset.UTC)
         val (plannedRepo) = createRepositories(clock)
         plannedRepo.createPlannedEntries(
@@ -91,8 +85,7 @@ class ReminderDestinationResolverTest {
         val nullSlotResult = ReminderDestinationResolver(
             plannedEntryRepository = plannedRepo,
             hasPhotoStore = false,
-            clock = clock,
-            ioDispatcher = dispatcher
+            clock = clock
         ).resolve(slot = null, zoneId = ZoneOffset.UTC) as ReminderDestination.Editor
         assertNull(nullSlotResult.route.initialSlot)
         assertNull(nullSlotResult.route.plannedEntryId)
@@ -100,8 +93,7 @@ class ReminderDestinationResolverTest {
         val nullRepoResult = ReminderDestinationResolver(
             plannedEntryRepository = null,
             hasPhotoStore = true,
-            clock = clock,
-            ioDispatcher = dispatcher
+            clock = clock
         ).resolve(slot = EntrySlot.BREAKFAST, zoneId = ZoneOffset.UTC) as ReminderDestination.Capture
         assertEquals(EntrySlot.BREAKFAST, nullRepoResult.route.initialSlot)
         assertNull(nullRepoResult.route.plannedEntryId)

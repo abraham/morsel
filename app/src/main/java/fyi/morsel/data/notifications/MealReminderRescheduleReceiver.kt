@@ -5,7 +5,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
-import fyi.morsel.MorselApplication
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -13,14 +12,13 @@ import kotlinx.coroutines.withTimeoutOrNull
 class MealReminderRescheduleReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action !in ALLOWED_ACTIONS) return
-        val app = context.applicationContext as? MorselApplication ?: return
-        val container = app.container
+        val entryPoint = context.applicationContext as? MealReminderEntryPoint ?: return
         val pendingResult = goAsync()
 
-        container.applicationScope.launch {
+        entryPoint.reminderScope.launch {
             try {
                 withTimeoutOrNull(RECEIVER_TIMEOUT_MS) {
-                    container.mealReminderScheduler.rescheduleAll()
+                    entryPoint.mealReminderHandler.onRescheduleRequested()
                 }
             } catch (e: CancellationException) {
                 throw e

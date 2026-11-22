@@ -30,6 +30,8 @@ import fyi.morsel.data.db.MorselDatabase
 import fyi.morsel.data.location.AndroidDeviceLocationProvider
 import fyi.morsel.data.location.DeviceLocationProvider
 import fyi.morsel.data.notifications.AndroidMealAlarmClient
+import fyi.morsel.data.notifications.MealReminderHandler
+import fyi.morsel.data.notifications.MealReminderNotifications
 import fyi.morsel.data.notifications.MealReminderScheduler
 import fyi.morsel.data.notifications.MealReminderStore
 import fyi.morsel.data.notifications.SharedPreferencesMealReminderStore
@@ -49,7 +51,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 
 class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
     private val appContext = context.applicationContext
@@ -63,14 +64,85 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
         DatabaseKeyProvider.create(appContext)
     }
 
-    private val databaseLock = Any()
-    private var databaseInstance: MorselDatabase? = null
+    /**
+     * All database-bound repositories share one lifecycle with [MorselDatabase] so a storage reset
+     * discards and recreates them together, never leaving a stale closed Room connection cached.
+     */
+    private class DatabaseGraph(
+        val database: MorselDatabase,
+        val entryRepository: EntryRepository,
+        val entryDraftRepository: EntryDraftRepository,
+        val savedPlaceRepository: SavedPlaceRepository,
+        val plannedEntryRepository: PlannedEntryRepository
+    )
 
-    // Recreated after a storage reset: Room can't keep using a connection that was closed underneath it.
+    private val databaseLock = Any()
+    private var databaseGraphInstance: DatabaseGraph? = null
+
+    private fun getOrCreateDatabaseGraph(): DatabaseGraph = synchronized(databaseLock) {
+        databaseGraphInstance ?: createDatabaseGraph().also { databaseGraphInstance = it }
+    }
+
+    private fun createDatabaseGraph(): DatabaseGraph {
+        val db = MorselDatabase.create(appContext, databaseKeyProvider)
+        val transactionRunner = RoomTransactionRunner(db)
+        val entries = EntryRepository(
+            entryDao = db.entryDao(),
+            transactionRunner = transactionRunner,
+            clock = clock,
+            onFoodItemsChanged = {
+                applicationScope.launch {
+                    try {
+                        mealReminderScheduler.rescheduleAll()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Failed to update meal reminders after food log change", e)
+                    }
+                }
+            },
+            entryDraftDao = db.entryDraftDao()
+        )
+        val drafts = EntryDraftRepository(
+            entryDraftDao = db.entryDraftDao(),
+            transactionRunner = transactionRunner,
+            clock = clock,
+            externalScope = applicationScope
+        )
+        val places = SavedPlaceRepository(
+            savedPlaceDao = db.savedPlaceDao(),
+            transactionRunner = transactionRunner,
+            clock = clock
+        )
+        val planned = PlannedEntryRepository(
+            plannedEntryDao = db.plannedEntryDao(),
+            entryRepository = entries,
+            transactionRunner = transactionRunner,
+            clock = clock
+        )
+        return DatabaseGraph(
+            database = db,
+            entryRepository = entries,
+            entryDraftRepository = drafts,
+            savedPlaceRepository = places,
+            plannedEntryRepository = planned
+        )
+    }
+
     val database: MorselDatabase
-        get() = synchronized(databaseLock) {
-            databaseInstance ?: MorselDatabase.create(appContext, databaseKeyProvider).also { databaseInstance = it }
-        }
+        get() = getOrCreateDatabaseGraph().database
+
+    val entryRepository: EntryRepository
+        get() = getOrCreateDatabaseGraph().entryRepository
+
+    val entryDraftRepository: EntryDraftRepository
+        get() = getOrCreateDatabaseGraph().entryDraftRepository
+
+    val savedPlaceRepository: SavedPlaceRepository
+        get() = getOrCreateDatabaseGraph().savedPlaceRepository
+
+    val plannedEntryRepository: PlannedEntryRepository
+        get() = getOrCreateDatabaseGraph().plannedEntryRepository
 
     val mealReminderStore: MealReminderStore by lazy {
         SharedPreferencesMealReminderStore(appContext)
@@ -91,48 +163,23 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
         )
     }
 
-    val entryRepository: EntryRepository by lazy {
-        EntryRepository(
-            entryDao = database.entryDao(),
-            transactionRunner = RoomTransactionRunner(database),
-            clock = clock,
-            onFoodItemsChanged = {
-                applicationScope.launch {
-                    try {
-                        mealReminderScheduler.rescheduleAll()
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Log.w(TAG, "Failed to update meal reminders after food log change", e)
-                    }
+    val mealReminderHandler: MealReminderHandler by lazy {
+        MealReminderHandler(
+            store = mealReminderStore,
+            scheduler = mealReminderScheduler,
+            hasRecentFoodInWindow = { windowStart, windowEnd ->
+                if (storage.status.value != StorageStatus.Ready) {
+                    storage.check()
+                }
+                if (storage.status.value != StorageStatus.Ready) {
+                    false
+                } else {
+                    entryRepository.hasFoodConsumedBetween(windowStart, windowEnd)
                 }
             },
-            entryDraftDao = database.entryDraftDao()
-        )
-    }
-
-    val entryDraftRepository: EntryDraftRepository by lazy {
-        EntryDraftRepository(
-            entryDraftDao = database.entryDraftDao(),
-            transactionRunner = RoomTransactionRunner(database),
-            clock = clock,
-            externalScope = applicationScope
-        )
-    }
-
-    val savedPlaceRepository: SavedPlaceRepository by lazy {
-        SavedPlaceRepository(
-            savedPlaceDao = database.savedPlaceDao(),
-            transactionRunner = RoomTransactionRunner(database),
-            clock = clock
-        )
-    }
-
-    val plannedEntryRepository: PlannedEntryRepository by lazy {
-        PlannedEntryRepository(
-            plannedEntryDao = database.plannedEntryDao(),
-            entryRepository = entryRepository,
-            transactionRunner = RoomTransactionRunner(database),
+            postReminder = { slot ->
+                MealReminderNotifications.postReminder(appContext, slot)
+            },
             clock = clock
         )
     }
@@ -218,11 +265,10 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
     val storage = EncryptedStorage(
         openDatabase = { database.openHelper.writableDatabase },
         loadPhotoKeys = { photoCipher.warmUp() },
-        // Nothing else has used the database or photos yet: screens and cleanup only start once storage is Ready.
         wipe = {
             synchronized(databaseLock) {
-                databaseInstance?.close()
-                databaseInstance = null
+                databaseGraphInstance?.database?.close()
+                databaseGraphInstance = null
             }
             appContext.deleteDatabase(MorselDatabase.DATABASE_NAME)
             databaseKeyProvider.destroy()
@@ -230,33 +276,47 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             photoCipher.reset()
             photosDirectory.value.deleteRecursively()
             npuLibsRootDirectory.value.deleteRecursively()
-            runBlocking {
-                mealReminderScheduler.cancelAllAndClear()
-                photoAnalyzer.unloadAndAwait()
-                gemmaModelDownloader.clearAll()
-            }
+            mealReminderScheduler.cancelAllAndClear()
+            photoAnalyzer.unloadAndAwait()
+            gemmaModelDownloader.clearAll()
         }
     )
 
-    fun toDependencies(): AppDependencies = AppDependencies(
-        entryRepository = entryRepository,
-        entryDraftRepository = entryDraftRepository,
-        savedPlaceRepository = savedPlaceRepository,
-        plannedEntryRepository = plannedEntryRepository,
-        photoStore = photoStore,
-        imageLoader = imageLoader,
-        geocodingClient = osmGeocodingClient,
-        deviceLocationProvider = deviceLocationProvider,
-        mealReminderStore = mealReminderStore,
-        mealReminderScheduler = mealReminderScheduler,
-        npuCapabilityDetector = npuCapabilityDetector,
-        aiPreferencesStore = aiPreferencesStore,
-        gemmaModelDownloader = gemmaModelDownloader,
-        photoAnalyzer = photoAnalyzer,
-        mealPlanAiParser = mealPlanAiParser,
-        aiDownloadScope = applicationScope,
-        clock = clock
-    )
+    internal val startupCoordinator: AppStartupCoordinator by lazy {
+        AppStartupCoordinator(
+            ensureNotificationChannel = { MealReminderNotifications.ensureChannel(appContext) },
+            hasEnabledReminders = { mealReminderStore.getSchedule().enabledCount > 0 },
+            rescheduleReminders = { mealReminderScheduler.rescheduleAll() },
+            checkStorage = { storage.check() },
+            storageStatus = storage.status,
+            sweepAbandonedDrafts = { entryDraftRepository.sweepAbandonedDrafts() },
+            getReferencedPhotoFileNames = { entryRepository.getAllReferencedPhotoFileNames() },
+            sweepOrphanPhotos = { referenced -> photoStore.sweepOrphans(referenced) }
+        )
+    }
+
+    fun toDependencies(): AppDependencies {
+        val dbGraph = getOrCreateDatabaseGraph()
+        return AppDependencies(
+            entryRepository = dbGraph.entryRepository,
+            entryDraftRepository = dbGraph.entryDraftRepository,
+            savedPlaceRepository = dbGraph.savedPlaceRepository,
+            plannedEntryRepository = dbGraph.plannedEntryRepository,
+            photoStore = photoStore,
+            imageLoader = imageLoader,
+            geocodingClient = osmGeocodingClient,
+            deviceLocationProvider = deviceLocationProvider,
+            mealReminderStore = mealReminderStore,
+            mealReminderScheduler = mealReminderScheduler,
+            npuCapabilityDetector = npuCapabilityDetector,
+            aiPreferencesStore = aiPreferencesStore,
+            gemmaModelDownloader = gemmaModelDownloader,
+            photoAnalyzer = photoAnalyzer,
+            mealPlanAiParser = mealPlanAiParser,
+            aiDownloadScope = applicationScope,
+            clock = clock
+        )
+    }
 
     private companion object {
         const val TAG = "AppContainer"

@@ -9,9 +9,6 @@ import fyi.morsel.data.PlannedEntryRepository
 import java.time.Clock
 import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 internal sealed interface ReminderDestination {
     data class Capture(val route: CaptureRoute) : ReminderDestination
@@ -26,16 +23,13 @@ internal sealed interface ReminderDestination {
 internal class ReminderDestinationResolver(
     private val plannedEntryRepository: PlannedEntryRepository?,
     private val hasPhotoStore: Boolean,
-    private val clock: Clock = Clock.systemUTC(),
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val clock: Clock = Clock.systemUTC()
 ) {
     suspend fun resolve(slot: EntrySlot?, zoneId: ZoneId): ReminderDestination {
         val today = clock.instant().atZone(zoneId).toLocalDate()
         val matchedPlanId = if (slot != null && plannedEntryRepository != null) {
             try {
-                withContext(ioDispatcher) {
-                    plannedEntryRepository.getNextPlannedForDateAndSlot(today, slot)?.id
-                }
+                plannedEntryRepository.getNextPlannedForDateAndSlot(today, slot)?.id
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

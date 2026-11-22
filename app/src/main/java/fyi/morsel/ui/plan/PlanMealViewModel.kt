@@ -3,6 +3,8 @@ package fyi.morsel.ui.plan
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.MealPlanTextParser
@@ -26,8 +28,6 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -37,7 +37,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 enum class PlanScheduleMode {
     SPAN,
@@ -142,8 +141,7 @@ class PlanMealViewModel(
     private val mealReminderStore: MealReminderStore = InMemoryMealReminderStore(),
     private val mealPlanAiParser: MealPlanAiParser? = null,
     private val clock: Clock = Clock.systemUTC(),
-    private val zoneId: ZoneId = ZoneId.systemDefault(),
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val zoneId: ZoneId = ZoneId.systemDefault()
 ) : ViewModel() {
     private var nextItemLocalId = 2L
     private var slotManuallyChanged = initialSlot != null
@@ -181,16 +179,14 @@ class PlanMealViewModel(
 
     private fun loadInitialData() {
         viewModelScope.launch {
-            val schedule = withContext(ioDispatcher) { mealReminderStore.getSchedule() }
+            val schedule = mealReminderStore.getSchedule()
             slotReminderTimes = schedule.reminders.associate { it.slot.toEntrySlot() to it.time }
 
-            val recent = withContext(ioDispatcher) {
-                plannedEntryRepository.getRecentMealSuggestions(zoneId = zoneId)
-            }
+            val recent = plannedEntryRepository.getRecentMealSuggestions(zoneId = zoneId)
 
             val aiAvailable = if (plannedEntryId == null && mealPlanAiParser != null) {
                 try {
-                    withContext(ioDispatcher) { mealPlanAiParser.isAvailable() }
+                    mealPlanAiParser.isAvailable()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -201,9 +197,7 @@ class PlanMealViewModel(
             }
 
             if (plannedEntryId != null) {
-                val existing = withContext(ioDispatcher) {
-                    plannedEntryRepository.getPlannedEntry(plannedEntryId)
-                }
+                val existing = plannedEntryRepository.getPlannedEntry(plannedEntryId)
                 if (existing == null) {
                     _events.send(PlanMealEvent.NotFound)
                     return@launch
@@ -309,7 +303,7 @@ class PlanMealViewModel(
         _uiState.update { it.copy(isParsingWithGemma = true, gemmaParseError = false, actionError = null) }
         gemmaParseJob = viewModelScope.launch {
             try {
-                when (val result = withContext(ioDispatcher) { parser.parse(query, now) }) {
+                when (val result = parser.parse(query, now)) {
                     is MealPlanAiParseResult.Success -> applyParsedDraft(result.draft)
 
                     MealPlanAiParseResult.Unavailable -> _uiState.update {
@@ -614,25 +608,21 @@ class PlanMealViewModel(
         viewModelScope.launch {
             try {
                 if (plannedEntryId != null) {
-                    withContext(ioDispatcher) {
-                        plannedEntryRepository.updatePlannedEntry(
-                            plannedEntryId = plannedEntryId,
-                            plannedDate = current.startDate,
-                            slot = current.slot,
-                            plannedTime = current.customTime,
-                            items = itemInputs
-                        )
-                    }
+                    plannedEntryRepository.updatePlannedEntry(
+                        plannedEntryId = plannedEntryId,
+                        plannedDate = current.startDate,
+                        slot = current.slot,
+                        plannedTime = current.customTime,
+                        items = itemInputs
+                    )
                     _events.send(PlanMealEvent.Updated)
                 } else {
-                    val result = withContext(ioDispatcher) {
-                        plannedEntryRepository.createPlannedEntries(
-                            dates = current.resolvedDates,
-                            slot = current.slot,
-                            plannedTime = current.customTime,
-                            items = itemInputs
-                        )
-                    }
+                    val result = plannedEntryRepository.createPlannedEntries(
+                        dates = current.resolvedDates,
+                        slot = current.slot,
+                        plannedTime = current.customTime,
+                        items = itemInputs
+                    )
                     _events.send(
                         PlanMealEvent.BatchCreated(
                             batchId = result.batchId,
@@ -655,9 +645,7 @@ class PlanMealViewModel(
 
         viewModelScope.launch {
             try {
-                val deleted = withContext(ioDispatcher) {
-                    plannedEntryRepository.deletePlannedEntry(targetId)
-                }
+                val deleted = plannedEntryRepository.deletePlannedEntry(targetId)
                 if (deleted != null) {
                     _events.send(PlanMealEvent.Deleted(deleted))
                 } else {
@@ -769,18 +757,19 @@ class PlanMealViewModel(
             mealPlanAiParser: MealPlanAiParser? = null,
             clock: Clock = Clock.systemUTC(),
             zoneId: ZoneId = ZoneId.systemDefault()
-        ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T = PlanMealViewModel(
-                plannedEntryId = plannedEntryId,
-                initialDate = initialDate,
-                initialSlot = initialSlot,
-                plannedEntryRepository = plannedEntryRepository,
-                mealReminderStore = mealReminderStore,
-                mealPlanAiParser = mealPlanAiParser,
-                clock = clock,
-                zoneId = zoneId
-            ) as T
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                PlanMealViewModel(
+                    plannedEntryId = plannedEntryId,
+                    initialDate = initialDate,
+                    initialSlot = initialSlot,
+                    plannedEntryRepository = plannedEntryRepository,
+                    mealReminderStore = mealReminderStore,
+                    mealPlanAiParser = mealPlanAiParser,
+                    clock = clock,
+                    zoneId = zoneId
+                )
+            }
         }
     }
 }

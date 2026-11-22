@@ -3,6 +3,8 @@ package fyi.morsel.ui.log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import fyi.morsel.data.EntryRepository
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.LogEntry
@@ -383,16 +385,17 @@ class LogViewModel(
             zoneId: ZoneId = ZoneId.systemDefault(),
             locale: Locale = Locale.getDefault(),
             onFinalizeDelete: suspend (LogEntry) -> Unit = {}
-        ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T = LogViewModel(
-                entryRepository = entryRepository,
-                plannedEntryRepository = plannedEntryRepository,
-                clock = clock,
-                zoneId = zoneId,
-                locale = locale,
-                onFinalizeDelete = onFinalizeDelete
-            ) as T
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                LogViewModel(
+                    entryRepository = entryRepository,
+                    plannedEntryRepository = plannedEntryRepository,
+                    clock = clock,
+                    zoneId = zoneId,
+                    locale = locale,
+                    onFinalizeDelete = onFinalizeDelete
+                )
+            }
         }
     }
 }

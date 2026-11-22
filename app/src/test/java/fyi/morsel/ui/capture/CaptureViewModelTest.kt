@@ -164,8 +164,7 @@ class CaptureViewModelTest {
             plannedEntryId = planId,
             returnToEditor = false,
             plannedEntryRepository = plannedRepo,
-            zoneId = ZoneOffset.UTC,
-            ioDispatcher = mainDispatcherRule.dispatcher
+            zoneId = ZoneOffset.UTC
         )
         advanceUntilIdle()
         val banner = activeVm.uiState.value.plannedBanner
@@ -180,8 +179,7 @@ class CaptureViewModelTest {
             plannedEntryId = planId,
             returnToEditor = true,
             plannedEntryRepository = plannedRepo,
-            zoneId = ZoneOffset.UTC,
-            ioDispatcher = mainDispatcherRule.dispatcher
+            zoneId = ZoneOffset.UTC
         )
         advanceUntilIdle()
         assertNull(returnToEditorVm.uiState.value.plannedBanner)
@@ -193,8 +191,7 @@ class CaptureViewModelTest {
             plannedEntryId = planId,
             returnToEditor = false,
             plannedEntryRepository = plannedRepo,
-            zoneId = ZoneOffset.UTC,
-            ioDispatcher = mainDispatcherRule.dispatcher
+            zoneId = ZoneOffset.UTC
         )
         advanceUntilIdle()
         assertNull(skippedVm.uiState.value.plannedBanner)
@@ -216,8 +213,7 @@ class CaptureViewModelTest {
             plannedEntryId = planId,
             returnToEditor = false,
             plannedEntryRepository = plannedRepo,
-            zoneId = ZoneOffset.UTC,
-            ioDispatcher = mainDispatcherRule.dispatcher
+            zoneId = ZoneOffset.UTC
         )
         advanceUntilIdle()
         viewModel.importCapturedJpeg(byteArrayOf(1, 2, 3), rotationDegrees = 0)

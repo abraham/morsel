@@ -22,7 +22,6 @@ import java.io.File
 import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -198,10 +197,8 @@ class EncryptedStorageAndroidTest {
                 loadPhotoKeys = {},
                 wipe = {
                     npuLibsDir.deleteRecursively()
-                    runBlocking {
-                        analyzer.unloadAndAwait()
-                        downloader.clearAll()
-                    }
+                    analyzer.unloadAndAwait()
+                    downloader.clearAll()
                 }
             )
 
