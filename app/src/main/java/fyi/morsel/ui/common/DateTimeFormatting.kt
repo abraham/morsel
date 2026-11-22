@@ -4,6 +4,7 @@ import android.text.format.DateFormat
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -94,6 +95,12 @@ object DateTimeFormatting {
             DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale)
         }
         return instant.atZone(zoneId).format(formatter)
+    }
+
+    /** Formats a wall-clock [LocalTime] honoring the device's 12-hour vs. 24-hour preference and [locale]. */
+    fun formatLocalTime(time: LocalTime, is24Hour: Boolean, locale: Locale = Locale.getDefault()): String {
+        val skeleton = if (is24Hour) "Hm" else "hm"
+        return time.format(skeletonFormatter(skeleton, locale))
     }
 
     fun formatMetadataDateTime(instant: Instant, zoneId: ZoneId, locale: Locale = Locale.getDefault()): String {

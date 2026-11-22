@@ -1,6 +1,7 @@
 package fyi.morsel
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -9,10 +10,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -22,6 +28,10 @@ import fyi.morsel.data.ItemRepository
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.LogItem
 import fyi.morsel.data.location.DeviceLocationProvider
+import fyi.morsel.data.notifications.InMemoryMealReminderStore
+import fyi.morsel.data.notifications.MealReminderNotifications
+import fyi.morsel.data.notifications.MealReminderScheduler
+import fyi.morsel.data.notifications.MealReminderStore
 import fyi.morsel.data.osm.OsmGeocodingClient
 import fyi.morsel.data.photo.PhotoStore
 import fyi.morsel.ui.capture.CaptureScreen
@@ -34,12 +44,18 @@ import fyi.morsel.ui.location.LocationPickerSheet
 import fyi.morsel.ui.location.LocationPickerViewModel
 import fyi.morsel.ui.log.LogScreen
 import fyi.morsel.ui.log.LogViewModel
+import fyi.morsel.ui.settings.MealNotificationsScreen
+import fyi.morsel.ui.settings.MealNotificationsViewModel
 import fyi.morsel.ui.settings.SettingsScreen
+import fyi.morsel.ui.settings.openAppNotificationSettings
+import fyi.morsel.ui.settings.openExactAlarmSettings
 import java.time.Clock
 import java.time.ZoneId
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -61,6 +77,9 @@ data class EditorRoute(
 
 @Serializable
 data object SettingsRoute
+
+@Serializable
+data object MealNotificationsRoute
 
 private const val CAPTURED_PHOTOS_RESULT_KEY = "captured_photos_result"
 
@@ -88,6 +107,10 @@ fun MorselApp(
     // Null hides place search (e.g. in tests); offline-only mode is enforced by the client itself.
     geocodingClient: OsmGeocodingClient? = null,
     deviceLocationProvider: DeviceLocationProvider? = null,
+    mealReminderStore: MealReminderStore = remember { InMemoryMealReminderStore() },
+    mealReminderScheduler: MealReminderScheduler? = null,
+    logFoodTrigger: Int = 0,
+    onLogFoodTriggerConsumed: () -> Unit = {},
     clock: Clock = Clock.systemUTC(),
     // Null follows the device time zone, including changes while the app is running.
     fixedZoneId: ZoneId? = null
@@ -95,6 +118,33 @@ fun MorselApp(
     val navController = rememberNavController()
     val pendingDeleteViewModel: PendingDeleteViewModel = viewModel()
     val pendingDeletedItem by pendingDeleteViewModel.pendingDeletedItem.collectAsStateWithLifecycle()
+
+    LaunchedEffect(logFoodTrigger) {
+        if (logFoodTrigger <= 0) return@LaunchedEffect
+        onLogFoodTriggerConsumed()
+        val currentDestination = navController.currentBackStackEntry?.destination
+        val canOpenLogFood = currentDestination == null ||
+            currentDestination.hasRoute<LogRoute>() ||
+            currentDestination.hasRoute<SettingsRoute>() ||
+            currentDestination.hasRoute<MealNotificationsRoute>()
+        if (!canOpenLogFood) return@LaunchedEffect
+
+        if (photoStore != null) {
+            navController.navigate(
+                CaptureRoute(
+                    itemType = ItemType.FOOD,
+                    maxPhotos = ItemRepository.MAX_PHOTOS_PER_ITEM,
+                    returnToEditor = false
+                )
+            ) {
+                popUpTo<LogRoute> { inclusive = false }
+            }
+        } else {
+            navController.navigate(EditorRoute(itemId = null, initialItemType = ItemType.FOOD)) {
+                popUpTo<LogRoute> { inclusive = false }
+            }
+        }
+    }
 
     var systemZoneId by remember { mutableStateOf(ZoneId.systemDefault()) }
     var timeRevision by remember { mutableIntStateOf(0) }
@@ -333,7 +383,68 @@ fun MorselApp(
         }
 
         composable<SettingsRoute> {
+            val context = LocalContext.current
+            val lifecycleOwner = LocalLifecycleOwner.current
+            val schedule by mealReminderStore.schedule.collectAsStateWithLifecycle()
+            var notificationsAllowed by remember(context) {
+                mutableStateOf(MealReminderNotifications.areNotificationsEnabled(context))
+            }
+
+            LaunchedEffect(mealReminderStore) {
+                mealReminderStore.getSchedule()
+            }
+
+            DisposableEffect(lifecycleOwner, context) {
+                val observer = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_RESUME) {
+                        notificationsAllowed = MealReminderNotifications.areNotificationsEnabled(context)
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+            }
+
             SettingsScreen(
+                enabledReminderCount = schedule.enabledCount,
+                notificationsBlocked = !notificationsAllowed,
+                onOpenMealNotifications = {
+                    navController.navigate(MealNotificationsRoute) {
+                        launchSingleTop = true
+                    }
+                },
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable<MealNotificationsRoute> {
+            val context = LocalContext.current
+            LaunchedEffect(context) {
+                withContext(Dispatchers.IO) {
+                    MealReminderNotifications.ensureChannel(context)
+                }
+            }
+            val viewModel: MealNotificationsViewModel = viewModel(
+                factory = MealNotificationsViewModel.factory(
+                    store = mealReminderStore,
+                    scheduler = mealReminderScheduler,
+                    initialNotificationsAllowed = MealReminderNotifications.areNotificationsEnabled(context),
+                    initialExactAlarmsAllowed = mealReminderScheduler?.canScheduleExactAlarms()
+                        ?: (
+                            context.getSystemService(android.app.AlarmManager::class.java)
+                                ?.canScheduleExactAlarms() == true
+                            )
+                )
+            )
+            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+            MealNotificationsScreen(
+                uiState = uiState,
+                onToggleSlot = viewModel::onToggleSlot,
+                onPermissionResult = viewModel::onNotificationPermissionResult,
+                onChangeTime = viewModel::onChangeTime,
+                onRefreshSystemState = viewModel::onSystemStateRefreshed,
+                onOpenNotificationSettings = { openAppNotificationSettings(context) },
+                onOpenExactAlarmSettings = { openExactAlarmSettings(context) },
                 onNavigateBack = { navController.popBackStack() }
             )
         }

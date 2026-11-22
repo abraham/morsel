@@ -31,6 +31,11 @@ interface ItemDao {
     )
     suspend fun getItemsWithLocations(): List<ItemEntity>
 
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM items WHERE type = 'FOOD' AND consumed_at >= :startMillis AND consumed_at <= :endMillis)"
+    )
+    suspend fun hasFoodConsumedBetween(startMillis: Long, endMillis: Long): Boolean
+
     @Insert
     suspend fun insertItem(item: ItemEntity): Long
 

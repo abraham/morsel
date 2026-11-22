@@ -34,7 +34,8 @@ class ItemRepository(
     private val itemDao: ItemDao,
     private val transactionRunner: TransactionRunner,
     private val clock: Clock = Clock.systemUTC(),
-    private val externalScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val externalScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val onFoodItemsChanged: () -> Unit = {}
 ) {
     fun observeItems(): Flow<List<LogItem>> = itemDao.observeItemsWithPhotos().map { items ->
         items.map { it.toDomain() }
@@ -46,6 +47,9 @@ class ItemRepository(
     fun observeItem(itemId: Long): Flow<LogItem?> = itemDao.observeItemWithPhotos(itemId).map { it?.toDomain() }
 
     suspend fun getItem(itemId: Long): LogItem? = itemDao.getItemWithPhotos(itemId)?.toDomain()
+
+    suspend fun hasFoodConsumedBetween(startInclusive: Instant, endInclusive: Instant): Boolean =
+        itemDao.hasFoodConsumedBetween(startInclusive.toEpochMilli(), endInclusive.toEpochMilli())
 
     /** Creates an item; [discardDraftId] is deleted in the same transaction so a saved draft can't linger. */
     suspend fun createItem(
@@ -97,6 +101,8 @@ class ItemRepository(
             }
             discardDraftId?.let { itemDao.deleteDraft(it) }
             itemId
+        }.also {
+            if (type == ItemType.FOOD) onFoodItemsChanged()
         }
     }
 
@@ -113,10 +119,14 @@ class ItemRepository(
         val validatedLocation = location?.let(::validateLocation)
         val validatedPhotos = validatePhotoFileNames(photoFileNames)
         val nowMillis = clock.instant().toEpochMilli()
+        var foodAffected = type == ItemType.FOOD
 
         return transactionRunner.runInTransaction {
             val existing = itemDao.getItemWithPhotos(itemId)
                 ?: throw NoSuchElementException("Item $itemId not found")
+            if (existing.item.type == ItemType.FOOD.name) {
+                foodAffected = true
+            }
 
             val existingCreatedAtByFileName = existing.photos.associate { it.fileName to it.createdAt }
             val nextFileNameSet = validatedPhotos.toSet()
@@ -161,6 +171,8 @@ class ItemRepository(
 
             discardDraftId?.let { itemDao.deleteDraft(it) }
             UpdateItemResult(removedPhotoFileNames = removedFileNames)
+        }.also {
+            if (foodAffected) onFoodItemsChanged()
         }
     }
 
@@ -200,6 +212,8 @@ class ItemRepository(
             val existing = itemDao.getItemWithPhotos(itemId) ?: return@runInTransaction null
             itemDao.deleteItemById(itemId)
             existing.toDomain()
+        }.also { deleted ->
+            if (deleted?.type == ItemType.FOOD) onFoodItemsChanged()
         }
 
     suspend fun restoreItem(item: LogItem): Long {
@@ -241,6 +255,8 @@ class ItemRepository(
                 )
             }
             itemId
+        }.also {
+            if (item.type == ItemType.FOOD) onFoodItemsChanged()
         }
     }
 

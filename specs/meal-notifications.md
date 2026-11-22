@@ -214,7 +214,7 @@ Implementing this feature adds three permissions to `AndroidManifest.xml`:
 - **Channel Name:** `"Meal reminders"` (`R.string.notification_channel_meal_reminders_name`)
 - **Channel Description:** `"Daily reminders to log meals and snacks"` (`R.string.notification_channel_meal_reminders_description`)
 - **Importance:** `NotificationManager.IMPORTANCE_DEFAULT` (audible/visible per device sound profile, respects Do Not Disturb, non-intrusive)
-- **Lock-screen sensitivity (`lockscreenVisibility`):** `Notification.VISIBILITY_PRIVATE` so the channel follows Android's system-wide **Sensitive notifications** lock-screen setting as well as any per-channel lock-screen override chosen by the user in Android Settings.
+- **Lock-screen sensitivity (`lockscreenVisibility`):** Leave at Android's default (no channel-level override) so the channel defers to each notification's `NotificationCompat.VISIBILITY_PRIVATE`, Android's system-wide **Sensitive notifications** lock-screen setting, and any per-channel lock-screen override the user selects in Android Settings.
 - The channel MUST be created idempotently before posting any notification (and on app startup or when opening `MealNotificationsScreen` so it appears in Android's app notification settings immediately).
 
 ---
@@ -363,7 +363,7 @@ Tapping a meal reminder notification launches `MainActivity` with an explicit in
    - Changing a slot's time via `TimePickerDialog` persists and updates the displayed time.
    - Permission banner visibility when notifications are blocked.
    - Tapping a reminder deep-link intent opens the food capture flow (`CaptureRoute` / `EditorRoute`) with `LogRoute` on the back stack and consumes the intent once.
-   - The `meal_reminders` channel configures `Notification.VISIBILITY_PRIVATE`, and posted reminder notifications set `NotificationCompat.VISIBILITY_PRIVATE` with no `publicVersion` override.
+   - The `meal_reminders` channel does not force `Notification.VISIBILITY_PUBLIC`, and posted reminder notifications set `NotificationCompat.VISIBILITY_PRIVATE` with no `publicVersion` override.
    - Full `EncryptedStorage.resetAll()` clears reminder preferences and cancels alarms.
 3. **Static & privacy verification:**
    - `verifyReleaseManifestPrivacy` passes with the exact updated permission allowlist (`POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED`, `SCHEDULE_EXACT_ALARM`; `USE_EXACT_ALARM` explicitly absent).

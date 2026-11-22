@@ -62,6 +62,10 @@ class FakeItemDao : ItemDao {
                 .thenByDescending { it.id }
         )
 
+    override suspend fun hasFoodConsumedBetween(startMillis: Long, endMillis: Long): Boolean = items.values.any {
+        it.type == ItemType.FOOD.name && it.consumedAt in startMillis..endMillis
+    }
+
     override suspend fun insertItem(item: ItemEntity): Long {
         val assignedId = if (item.id > 0) item.id else nextItemId++
         if (assignedId >= nextItemId) nextItemId = assignedId + 1
