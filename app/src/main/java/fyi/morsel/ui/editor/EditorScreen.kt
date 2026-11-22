@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -24,6 +26,7 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -32,21 +35,27 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
@@ -71,8 +80,10 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
@@ -81,7 +92,9 @@ import androidx.compose.ui.window.DialogProperties
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import fyi.morsel.R
-import fyi.morsel.data.MealRepository
+import fyi.morsel.data.ItemLocation
+import fyi.morsel.data.ItemRepository
+import fyi.morsel.data.ItemType
 import fyi.morsel.data.photo.EncryptedPhotoRequest
 import fyi.morsel.ui.common.DarkSystemBarsEffect
 import fyi.morsel.ui.common.DateTimeFormatting
@@ -102,11 +115,14 @@ fun EditorScreen(
     zoneId: ZoneId,
     imageLoader: ImageLoader?,
     canAddFromCamera: Boolean,
+    onItemTypeChange: (ItemType) -> Unit,
     onDescriptionChange: (String) -> Unit,
-    onEatenAtChange: (Instant) -> Unit,
+    onConsumedAtChange: (Instant) -> Unit,
     onAddFromCamera: (Int) -> Unit,
     onAddFromGallery: (List<Uri>) -> Unit,
     onRemovePhoto: (String) -> Unit,
+    onEditLocation: () -> Unit,
+    onRemoveLocation: () -> Unit,
     onSave: () -> Unit,
     onDelete: () -> Unit,
     onDiscardAndNavigateBack: () -> Unit,
@@ -164,6 +180,8 @@ fun EditorScreen(
         }
     }
 
+    val isDrink = uiState.itemType == ItemType.DRINK
+
     Scaffold(
         modifier = modifier
             .fillMaxSize()
@@ -173,7 +191,12 @@ fun EditorScreen(
                 title = {
                     Text(
                         text = stringResource(
-                            if (uiState.isEditMode) R.string.editor_title_edit else R.string.editor_title_new
+                            when {
+                                uiState.isEditMode && isDrink -> R.string.editor_title_edit_drink
+                                uiState.isEditMode -> R.string.editor_title_edit
+                                isDrink -> R.string.editor_title_new_drink
+                                else -> R.string.editor_title_new
+                            }
                         ),
                         style = MaterialTheme.typography.titleLarge
                     )
@@ -194,7 +217,9 @@ fun EditorScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Delete,
-                                contentDescription = stringResource(R.string.action_delete)
+                                contentDescription = stringResource(
+                                    if (isDrink) R.string.action_delete_drink else R.string.action_delete
+                                )
                             )
                         }
                     }
@@ -216,8 +241,11 @@ fun EditorScreen(
             )
         } else {
             val today = clock.instant().atZone(zoneId).toLocalDate()
-            val eatenAtLabel = formatEatenAtChipLabel(uiState.eatenAt, today, zoneId)
-            val eatenAtCd = stringResource(R.string.editor_eaten_at_cd, eatenAtLabel)
+            val consumedAtLabel = formatConsumedAtChipLabel(uiState.consumedAt, today, zoneId)
+            val consumedAtCd = stringResource(
+                if (isDrink) R.string.editor_drunk_at_cd else R.string.editor_eaten_at_cd,
+                consumedAtLabel
+            )
 
             Column(
                 modifier = Modifier
@@ -235,8 +263,11 @@ fun EditorScreen(
                     Text(
                         text = stringResource(
                             when (error) {
-                                EditorActionError.SaveFailed -> R.string.editor_save_error
-                                EditorActionError.DeleteFailed -> R.string.editor_delete_error
+                                EditorActionError.SaveFailed ->
+                                    if (isDrink) R.string.editor_save_error_drink else R.string.editor_save_error
+
+                                EditorActionError.DeleteFailed ->
+                                    if (isDrink) R.string.editor_delete_error_drink else R.string.editor_delete_error
                             }
                         ),
                         style = MaterialTheme.typography.bodyLarge,
@@ -245,7 +276,14 @@ fun EditorScreen(
                     )
                 }
 
+                ItemTypeSelector(
+                    selectedType = uiState.itemType,
+                    enabled = !uiState.isSaving,
+                    onSelectType = onItemTypeChange
+                )
+
                 EditorPhotoSection(
+                    itemType = uiState.itemType,
                     photoFileNames = uiState.photoFileNames,
                     imageLoader = imageLoader,
                     canAddPhoto = uiState.canAddPhoto,
@@ -261,8 +299,28 @@ fun EditorScreen(
                     OutlinedTextField(
                         value = uiState.description,
                         onValueChange = onDescriptionChange,
-                        label = { Text(text = stringResource(R.string.editor_description_label)) },
-                        placeholder = { Text(text = stringResource(R.string.editor_description_placeholder)) },
+                        label = {
+                            Text(
+                                text = stringResource(
+                                    if (isDrink) {
+                                        R.string.editor_description_label_drink
+                                    } else {
+                                        R.string.editor_description_label
+                                    }
+                                )
+                            )
+                        },
+                        placeholder = {
+                            Text(
+                                text = stringResource(
+                                    if (isDrink) {
+                                        R.string.editor_description_placeholder_drink
+                                    } else {
+                                        R.string.editor_description_placeholder
+                                    }
+                                )
+                            )
+                        },
                         minLines = 4,
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                         textStyle = MaterialTheme.typography.bodyLarge,
@@ -274,13 +332,15 @@ fun EditorScreen(
 
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = stringResource(R.string.editor_eaten_at_label),
+                        text = stringResource(
+                            if (isDrink) R.string.editor_drunk_at_label else R.string.editor_eaten_at_label
+                        ),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     AssistChip(
                         onClick = { showDatePicker = true },
-                        label = { Text(text = eatenAtLabel) },
+                        label = { Text(text = consumedAtLabel) },
                         leadingIcon = {
                             Icon(
                                 painter = painterResource(R.drawable.ic_schedule),
@@ -289,10 +349,17 @@ fun EditorScreen(
                             )
                         },
                         modifier = Modifier.semantics {
-                            contentDescription = eatenAtCd
+                            contentDescription = consumedAtCd
                         }
                     )
                 }
+
+                EditorLocationSection(
+                    location = uiState.location,
+                    enabled = !uiState.isSaving,
+                    onEditLocation = onEditLocation,
+                    onRemoveLocation = onRemoveLocation
+                )
 
                 if (uiState.isEditMode && uiState.createdAt != null && uiState.updatedAt != null) {
                     Text(
@@ -334,7 +401,7 @@ fun EditorScreen(
 
     if (showDatePicker) {
         val datePickerState = rememberDatePickerState(
-            initialSelectedDateMillis = DateTimeFormatting.toDatePickerUtcMillis(uiState.eatenAt, zoneId)
+            initialSelectedDateMillis = DateTimeFormatting.toDatePickerUtcMillis(uiState.consumedAt, zoneId)
         )
         DatePickerDialog(
             onDismissRequest = { showDatePicker = false },
@@ -361,7 +428,7 @@ fun EditorScreen(
 
     val utcDateMillis = pickedUtcDateMillis
     if (utcDateMillis != null) {
-        val currentZoned = uiState.eatenAt.atZone(zoneId)
+        val currentZoned = uiState.consumedAt.atZone(zoneId)
         val context = LocalContext.current
         val timePickerState = rememberTimePickerState(
             initialHour = currentZoned.hour,
@@ -381,7 +448,7 @@ fun EditorScreen(
                             minute = timePickerState.minute,
                             zoneId = zoneId
                         )
-                        onEatenAtChange(updated)
+                        onConsumedAtChange(updated)
                         pickedUtcDateMillis = null
                     }
                 ) {
@@ -411,7 +478,9 @@ fun EditorScreen(
                 AsyncImage(
                     model = EncryptedPhotoRequest(fileName = previewFileName, thumbnail = false),
                     imageLoader = imageLoader,
-                    contentDescription = stringResource(R.string.meal_photo_cd),
+                    contentDescription = stringResource(
+                        if (isDrink) R.string.drink_photo_cd else R.string.meal_photo_cd
+                    ),
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -436,9 +505,61 @@ fun EditorScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ItemTypeSelector(
+    selectedType: ItemType,
+    enabled: Boolean,
+    onSelectType: (ItemType) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
+    ) {
+        ToggleButton(
+            checked = selectedType == ItemType.FOOD,
+            onCheckedChange = { if (it) onSelectType(ItemType.FOOD) },
+            enabled = enabled,
+            shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
+            modifier = Modifier
+                .weight(1f)
+                .semantics { role = Role.RadioButton }
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_food),
+                contentDescription = null,
+                modifier = Modifier.size(ToggleButtonDefaults.IconSize)
+            )
+            Spacer(modifier = Modifier.size(ToggleButtonDefaults.IconSpacing))
+            Text(text = stringResource(R.string.item_type_food))
+        }
+        ToggleButton(
+            checked = selectedType == ItemType.DRINK,
+            onCheckedChange = { if (it) onSelectType(ItemType.DRINK) },
+            enabled = enabled,
+            shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
+            modifier = Modifier
+                .weight(1f)
+                .semantics { role = Role.RadioButton }
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_drink),
+                contentDescription = null,
+                modifier = Modifier.size(ToggleButtonDefaults.IconSize)
+            )
+            Spacer(modifier = Modifier.size(ToggleButtonDefaults.IconSpacing))
+            Text(text = stringResource(R.string.item_type_drink))
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EditorPhotoSection(
+    itemType: ItemType,
     photoFileNames: List<String>,
     imageLoader: ImageLoader?,
     canAddPhoto: Boolean,
@@ -454,7 +575,7 @@ private fun EditorPhotoSection(
             text = stringResource(
                 R.string.editor_photos_label,
                 photoFileNames.size,
-                MealRepository.MAX_PHOTOS_PER_MEAL
+                ItemRepository.MAX_PHOTOS_PER_ITEM
             ),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -463,7 +584,12 @@ private fun EditorPhotoSection(
         if (photoFileNames.isNotEmpty()) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(photoFileNames, key = { it }) { fileName ->
-                    val viewPhotoLabel = stringResource(R.string.editor_view_photo_cd)
+                    val viewPhotoLabel = stringResource(
+                        when (itemType) {
+                            ItemType.FOOD -> R.string.editor_view_photo_cd
+                            ItemType.DRINK -> R.string.editor_view_drink_photo_cd
+                        }
+                    )
                     Box(modifier = Modifier.size(96.dp)) {
                         if (imageLoader != null) {
                             AsyncImage(
@@ -563,7 +689,81 @@ private fun EditorPhotoSection(
 }
 
 @Composable
-private fun formatEatenAtChipLabel(instant: Instant, today: java.time.LocalDate, zoneId: ZoneId): String {
+private fun EditorLocationSection(
+    location: ItemLocation?,
+    enabled: Boolean,
+    onEditLocation: () -> Unit,
+    onRemoveLocation: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = stringResource(R.string.editor_location_label),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (location == null) {
+            AssistChip(
+                onClick = onEditLocation,
+                enabled = enabled,
+                label = { Text(text = stringResource(R.string.editor_add_location)) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Filled.Place,
+                        contentDescription = null,
+                        modifier = Modifier.size(AssistChipDefaults.IconSize)
+                    )
+                }
+            )
+        } else {
+            val changeLabel = stringResource(R.string.editor_change_location)
+            OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = enabled, onClickLabel = changeLabel, onClick = onEditLocation)
+                        .padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Place,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 12.dp)
+                    ) {
+                        Text(
+                            text = location.label,
+                            style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        location.address?.let { address ->
+                            Text(
+                                text = address,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    IconButton(onClick = onRemoveLocation, enabled = enabled) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = stringResource(R.string.editor_remove_location_cd)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun formatConsumedAtChipLabel(instant: Instant, today: java.time.LocalDate, zoneId: ZoneId): String {
     val localDate = instant.atZone(zoneId).toLocalDate()
     val dayText = when (val header = DateTimeFormatting.dayHeader(date = localDate, today = today)) {
         DayHeaderLabel.Today -> stringResource(R.string.day_today)
@@ -578,25 +778,61 @@ private val PreviewNow: Instant = Instant.parse("2026-11-21T18:30:00Z")
 
 @PreviewLightDark
 @Composable
-private fun EditorScreenNewMealPreview() {
+private fun EditorScreenNewItemPreview() {
     MorselTheme(dynamicColor = false) {
         EditorScreen(
             uiState = EditorUiState(
                 isEditMode = false,
                 isLoading = false,
+                itemType = ItemType.FOOD,
                 description = "Pad thai with tofu",
-                eatenAt = PreviewNow,
+                consumedAt = PreviewNow,
                 hasUnsavedChanges = true
             ),
             clock = Clock.fixed(PreviewNow, ZoneOffset.UTC),
             zoneId = ZoneOffset.UTC,
             imageLoader = null,
             canAddFromCamera = true,
+            onItemTypeChange = {},
             onDescriptionChange = {},
-            onEatenAtChange = {},
+            onConsumedAtChange = {},
             onAddFromCamera = {},
             onAddFromGallery = {},
             onRemovePhoto = {},
+            onEditLocation = {},
+            onRemoveLocation = {},
+            onSave = {},
+            onDelete = {},
+            onDiscardAndNavigateBack = {}
+        )
+    }
+}
+
+@Preview
+@Composable
+private fun EditorScreenNewDrinkPreview() {
+    MorselTheme(dynamicColor = false) {
+        EditorScreen(
+            uiState = EditorUiState(
+                isEditMode = false,
+                isLoading = false,
+                itemType = ItemType.DRINK,
+                description = "Oat milk cortado",
+                consumedAt = PreviewNow,
+                hasUnsavedChanges = true
+            ),
+            clock = Clock.fixed(PreviewNow, ZoneOffset.UTC),
+            zoneId = ZoneOffset.UTC,
+            imageLoader = null,
+            canAddFromCamera = true,
+            onItemTypeChange = {},
+            onDescriptionChange = {},
+            onConsumedAtChange = {},
+            onAddFromCamera = {},
+            onAddFromGallery = {},
+            onRemovePhoto = {},
+            onEditLocation = {},
+            onRemoveLocation = {},
             onSave = {},
             onDelete = {},
             onDiscardAndNavigateBack = {}
@@ -613,7 +849,7 @@ private fun EditorScreenEditWithErrorPreview() {
                 isEditMode = true,
                 isLoading = false,
                 description = "Tonkotsu ramen",
-                eatenAt = PreviewNow,
+                consumedAt = PreviewNow,
                 createdAt = PreviewNow,
                 updatedAt = PreviewNow.plusSeconds(600),
                 photoFileNames = listOf("preview-1.enc", "preview-2.enc"),
@@ -624,11 +860,14 @@ private fun EditorScreenEditWithErrorPreview() {
             zoneId = ZoneOffset.UTC,
             imageLoader = null,
             canAddFromCamera = true,
+            onItemTypeChange = {},
             onDescriptionChange = {},
-            onEatenAtChange = {},
+            onConsumedAtChange = {},
             onAddFromCamera = {},
             onAddFromGallery = {},
             onRemovePhoto = {},
+            onEditLocation = {},
+            onRemoveLocation = {},
             onSave = {},
             onDelete = {},
             onDiscardAndNavigateBack = {}

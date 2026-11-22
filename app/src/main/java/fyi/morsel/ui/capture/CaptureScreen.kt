@@ -2,10 +2,8 @@ package fyi.morsel.ui.capture
 
 import android.Manifest
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.provider.Settings
 import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
@@ -83,8 +81,10 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import fyi.morsel.R
+import fyi.morsel.data.ItemType
 import fyi.morsel.data.photo.EncryptedPhotoRequest
 import fyi.morsel.ui.common.DarkSystemBarsEffect
+import fyi.morsel.ui.common.openAppSettings
 import java.util.concurrent.Executor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
@@ -102,7 +102,8 @@ fun CaptureScreen(
     onSkip: () -> Unit,
     onNext: (List<String>) -> Unit,
     onCancel: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    itemType: ItemType = ItemType.FOOD
 ) {
     val context = LocalContext.current
     val activity = LocalActivity.current
@@ -177,6 +178,7 @@ fun CaptureScreen(
             )
         } else {
             CameraPermissionFallback(
+                itemType = itemType,
                 permissionDenied = !hasCameraPermission,
                 permissionPermanentlyDenied = permissionPermanentlyDenied,
                 onRequestPermission = {
@@ -440,6 +442,7 @@ private fun CameraPreviewView(
 
 @Composable
 private fun CameraPermissionFallback(
+    itemType: ItemType,
     permissionDenied: Boolean,
     permissionPermanentlyDenied: Boolean,
     onRequestPermission: () -> Unit,
@@ -467,7 +470,12 @@ private fun CameraPermissionFallback(
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = stringResource(R.string.capture_permission_body),
+            text = stringResource(
+                when (itemType) {
+                    ItemType.FOOD -> R.string.capture_permission_body
+                    ItemType.DRINK -> R.string.capture_permission_body_drink
+                }
+            ),
             style = MaterialTheme.typography.bodyLarge,
             color = Color.White.copy(alpha = 0.78f),
             textAlign = TextAlign.Center
@@ -558,12 +566,6 @@ private const val TAG = "CaptureScreen"
 
 private fun Context.hasCameraPermission(): Boolean =
     ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-
-private fun Context.openAppSettings() {
-    startActivity(
-        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
-    )
-}
 
 /**
  * Captures a JPEG into memory. The multi-megabyte buffer copy runs on a background thread, and

@@ -3,10 +3,17 @@ package fyi.morsel
 import android.content.Context
 import coil3.ImageLoader
 import fyi.morsel.data.EncryptedStorage
-import fyi.morsel.data.MealRepository
+import fyi.morsel.data.ItemRepository
 import fyi.morsel.data.RoomTransactionRunner
 import fyi.morsel.data.db.DatabaseKeyProvider
 import fyi.morsel.data.db.MorselDatabase
+import fyi.morsel.data.location.AndroidDeviceLocationProvider
+import fyi.morsel.data.location.DeviceLocationProvider
+import fyi.morsel.data.osm.NominatimGeocodingClient
+import fyi.morsel.data.osm.OsmGeocodingClient
+import fyi.morsel.data.osm.OsmPolicy
+import fyi.morsel.data.osm.OsmSettings
+import fyi.morsel.data.osm.UrlConnectionOsmTransport
 import fyi.morsel.data.photo.MorselImageLoader
 import fyi.morsel.data.photo.PhotoStore
 import fyi.morsel.data.photo.TinkStreamingPhotoCipher
@@ -15,6 +22,7 @@ import java.time.Clock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 
 class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
     private val appContext = context.applicationContext
@@ -37,9 +45,9 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             databaseInstance ?: MorselDatabase.create(appContext, databaseKeyProvider).also { databaseInstance = it }
         }
 
-    val mealRepository: MealRepository by lazy {
-        MealRepository(
-            mealDao = database.mealDao(),
+    val itemRepository: ItemRepository by lazy {
+        ItemRepository(
+            itemDao = database.itemDao(),
             transactionRunner = RoomTransactionRunner(database),
             clock = clock,
             externalScope = applicationScope
@@ -60,6 +68,24 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
 
     val imageLoader: ImageLoader by lazy {
         MorselImageLoader.create(appContext, photoStore)
+    }
+
+    // In memory until there's a settings screen; defaults allow lookups against public Nominatim.
+    val osmSettings = MutableStateFlow(OsmSettings())
+
+    val osmGeocodingClient: OsmGeocodingClient by lazy {
+        NominatimGeocodingClient(
+            transport = UrlConnectionOsmTransport(),
+            settings = { osmSettings.value },
+            userAgent = OsmPolicy.userAgent(
+                appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName ?: "unknown"
+            ),
+            clock = clock
+        )
+    }
+
+    val deviceLocationProvider: DeviceLocationProvider by lazy {
+        AndroidDeviceLocationProvider(appContext)
     }
 
     val storage = EncryptedStorage(

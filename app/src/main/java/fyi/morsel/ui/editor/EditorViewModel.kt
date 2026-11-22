@@ -8,9 +8,11 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import fyi.morsel.data.Meal
-import fyi.morsel.data.MealDraft
-import fyi.morsel.data.MealRepository
+import fyi.morsel.data.ItemDraft
+import fyi.morsel.data.ItemLocation
+import fyi.morsel.data.ItemRepository
+import fyi.morsel.data.ItemType
+import fyi.morsel.data.LogItem
 import fyi.morsel.data.photo.PhotoStore
 import fyi.morsel.data.photo.fitPhotos
 import java.time.Clock
@@ -37,8 +39,10 @@ data class EditorUiState(
     val isSaving: Boolean = false,
     val isImportingPhoto: Boolean = false,
     val photoImportError: Boolean = false,
+    val itemType: ItemType = ItemType.FOOD,
     val description: String = "",
-    val eatenAt: Instant,
+    val consumedAt: Instant,
+    val location: ItemLocation? = null,
     val createdAt: Instant? = null,
     val updatedAt: Instant? = null,
     val photoFileNames: List<String> = emptyList(),
@@ -46,7 +50,7 @@ data class EditorUiState(
     val actionError: EditorActionError? = null
 ) {
     val remainingPhotoSlots: Int
-        get() = (MealRepository.MAX_PHOTOS_PER_MEAL - photoFileNames.size).coerceAtLeast(0)
+        get() = (ItemRepository.MAX_PHOTOS_PER_ITEM - photoFileNames.size).coerceAtLeast(0)
 
     val canAddPhoto: Boolean
         get() = !isLoading && !isSaving && !isImportingPhoto && remainingPhotoSlots > 0
@@ -62,13 +66,14 @@ enum class EditorActionError {
 
 sealed interface EditorEvent {
     data object Saved : EditorEvent
-    data class Deleted(val meal: Meal) : EditorEvent
+    data class Deleted(val item: LogItem) : EditorEvent
     data object NotFound : EditorEvent
 }
 
 class EditorViewModel(
-    private val mealId: Long?,
-    private val mealRepository: MealRepository,
+    private val itemId: Long?,
+    private val initialItemType: ItemType = ItemType.FOOD,
+    private val itemRepository: ItemRepository,
     private val photoStore: PhotoStore? = null,
     initialPhotoFileNames: List<String> = emptyList(),
     private val clock: Clock = Clock.systemUTC(),
@@ -76,22 +81,24 @@ class EditorViewModel(
 ) : ViewModel() {
     // Unsaved edits must survive process death, which is common while the external Photo Picker is in the
     // foreground. SavedStateHandle bundles pass through system_server unencrypted, so they only hold an
-    // opaque draft id and photo file names; the description and times live in the encrypted database.
+    // opaque draft id and photo file names; the type, description, times, and location live in the encrypted database.
     private val isRestoredSession = savedStateHandle.contains(KEY_DRAFT_PHOTOS)
     private val draftId: String = savedStateHandle.get<String>(KEY_DRAFT_ID)
         ?: UUID.randomUUID().toString().also { savedStateHandle[KEY_DRAFT_ID] = it }
     private val restoredPhotoFileNames: List<String>? =
         if (isRestoredSession) savedStateHandle.get<ArrayList<String>>(KEY_DRAFT_PHOTOS).orEmpty() else null
+    private var baselineItemType: ItemType = initialItemType
     private var initialDescription: String = ""
-    private var initialEatenAt: Instant = clock.instant().truncatedTo(ChronoUnit.MILLIS)
+    private var initialConsumedAt: Instant = clock.instant().truncatedTo(ChronoUnit.MILLIS)
+    private var initialLocation: ItemLocation? = null
     private var initialSavedPhotos: List<String> = emptyList()
-    private val initialUncommitted = initialPhotoFileNames.take(MealRepository.MAX_PHOTOS_PER_MEAL)
+    private val initialUncommitted = initialPhotoFileNames.take(ItemRepository.MAX_PHOTOS_PER_ITEM)
     private val uncommittedPhotoFileNames = LinkedHashSet<String>().apply {
         val restored = savedStateHandle.get<ArrayList<String>>(KEY_DRAFT_UNCOMMITTED_PHOTOS)
         addAll(
             if (isRestoredSession) {
                 restored.orEmpty()
-            } else if (mealId == null) {
+            } else if (itemId == null) {
                 initialUncommitted
             } else {
                 emptyList()
@@ -100,16 +107,28 @@ class EditorViewModel(
     }
 
     private val _uiState = MutableStateFlow(
-        if (mealId == null && !isRestoredSession) {
+        if (itemId == null && !isRestoredSession) {
             EditorUiState(
                 isEditMode = false,
                 isLoading = false,
-                eatenAt = initialEatenAt,
+                itemType = initialItemType,
+                consumedAt = initialConsumedAt,
                 photoFileNames = initialUncommitted,
-                hasUnsavedChanges = hasChanges("", initialEatenAt, initialUncommitted)
+                hasUnsavedChanges = hasChanges(
+                    itemType = initialItemType,
+                    description = "",
+                    consumedAt = initialConsumedAt,
+                    location = null,
+                    photoFileNames = initialUncommitted
+                )
             )
         } else {
-            EditorUiState(isEditMode = mealId != null, isLoading = true, eatenAt = initialEatenAt)
+            EditorUiState(
+                isEditMode = itemId != null,
+                isLoading = true,
+                itemType = initialItemType,
+                consumedAt = initialConsumedAt
+            )
         }
     )
     val uiState: StateFlow<EditorUiState> = _uiState.asStateFlow()
@@ -119,7 +138,7 @@ class EditorViewModel(
 
     // Draft writes go through a single collector so they apply in order, and the mutex lets save and
     // delete close the draft so a queued write can't recreate it after it was removed.
-    private val draftWrites = MutableStateFlow<MealDraft?>(null)
+    private val draftWrites = MutableStateFlow<ItemDraft?>(null)
     private val draftMutex = Mutex()
     private var draftClosed = false
     private val draftWriter: Job = viewModelScope.launch {
@@ -127,7 +146,7 @@ class EditorViewModel(
             draftMutex.withLock {
                 if (!draftClosed) {
                     try {
-                        mealRepository.saveDraft(draft)
+                        itemRepository.saveDraft(draft)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
@@ -139,28 +158,72 @@ class EditorViewModel(
     }
 
     init {
-        if (mealId != null) {
-            loadMeal(mealId)
+        if (itemId != null) {
+            loadItem(itemId)
         } else if (isRestoredSession) {
-            restoreNewMealDraft()
+            restoreNewItemDraft()
         }
+    }
+
+    fun onItemTypeChange(itemType: ItemType) {
+        _uiState.update { state ->
+            state.copy(
+                itemType = itemType,
+                hasUnsavedChanges = hasChanges(
+                    itemType = itemType,
+                    description = state.description,
+                    consumedAt = state.consumedAt,
+                    location = state.location,
+                    photoFileNames = state.photoFileNames
+                )
+            )
+        }
+        persistDraft()
     }
 
     fun onDescriptionChange(description: String) {
         _uiState.update { state ->
             state.copy(
                 description = description,
-                hasUnsavedChanges = hasChanges(description, state.eatenAt, state.photoFileNames)
+                hasUnsavedChanges = hasChanges(
+                    itemType = state.itemType,
+                    description = description,
+                    consumedAt = state.consumedAt,
+                    location = state.location,
+                    photoFileNames = state.photoFileNames
+                )
             )
         }
         persistDraft()
     }
 
-    fun onEatenAtChange(eatenAt: Instant) {
+    fun onConsumedAtChange(consumedAt: Instant) {
         _uiState.update { state ->
             state.copy(
-                eatenAt = eatenAt,
-                hasUnsavedChanges = hasChanges(state.description, eatenAt, state.photoFileNames)
+                consumedAt = consumedAt,
+                hasUnsavedChanges = hasChanges(
+                    itemType = state.itemType,
+                    description = state.description,
+                    consumedAt = consumedAt,
+                    location = state.location,
+                    photoFileNames = state.photoFileNames
+                )
+            )
+        }
+        persistDraft()
+    }
+
+    fun onLocationChange(location: ItemLocation?) {
+        _uiState.update { state ->
+            state.copy(
+                location = location,
+                hasUnsavedChanges = hasChanges(
+                    itemType = state.itemType,
+                    description = state.description,
+                    consumedAt = state.consumedAt,
+                    location = location,
+                    photoFileNames = state.photoFileNames
+                )
             )
         }
         persistDraft()
@@ -189,7 +252,7 @@ class EditorViewModel(
         var overflow = emptyList<String>()
         _uiState.update { state ->
             val uniqueNew = fileNames.filter { it.isNotBlank() && it !in state.photoFileNames }.distinct()
-            val fit = fitPhotos(state.photoFileNames, uniqueNew, MealRepository.MAX_PHOTOS_PER_MEAL)
+            val fit = fitPhotos(state.photoFileNames, uniqueNew, ItemRepository.MAX_PHOTOS_PER_ITEM)
             accepted = fit.accepted
             overflow = fit.overflow
             val updatedPhotos = state.photoFileNames + fit.accepted
@@ -197,7 +260,13 @@ class EditorViewModel(
                 photoFileNames = updatedPhotos,
                 isImportingPhoto = if (finishesPickerImport) false else state.isImportingPhoto,
                 photoImportError = importFailed,
-                hasUnsavedChanges = hasChanges(state.description, state.eatenAt, updatedPhotos)
+                hasUnsavedChanges = hasChanges(
+                    itemType = state.itemType,
+                    description = state.description,
+                    consumedAt = state.consumedAt,
+                    location = state.location,
+                    photoFileNames = updatedPhotos
+                )
             )
         }
         uncommittedPhotoFileNames.addAll(accepted)
@@ -214,7 +283,13 @@ class EditorViewModel(
             removed = updatedPhotos.size != state.photoFileNames.size
             state.copy(
                 photoFileNames = updatedPhotos,
-                hasUnsavedChanges = hasChanges(state.description, state.eatenAt, updatedPhotos)
+                hasUnsavedChanges = hasChanges(
+                    itemType = state.itemType,
+                    description = state.description,
+                    consumedAt = state.consumedAt,
+                    location = state.location,
+                    photoFileNames = updatedPhotos
+                )
             )
         }
         // Delete immediately only if this photo was added during this unsaved session.
@@ -224,12 +299,12 @@ class EditorViewModel(
         persistDraft()
     }
 
-    /** Throws away this editing session: its draft and any photos that were never saved to a meal. */
+    /** Throws away this editing session: its draft and any photos that were never saved to an item. */
     fun discardDraft() {
         val toDelete = uncommittedPhotoFileNames.toList()
         uncommittedPhotoFileNames.clear()
         savedStateHandle[KEY_DRAFT_UNCOMMITTED_PHOTOS] = ArrayList<String>()
-        mealRepository.discardDraft(draftId, pendingWrites = draftWriter)
+        itemRepository.discardDraft(draftId, pendingWrites = draftWriter)
         if (toDelete.isNotEmpty()) {
             photoStore?.deletePhotos(toDelete)
         }
@@ -243,19 +318,23 @@ class EditorViewModel(
         viewModelScope.launch {
             try {
                 val removedPhotoFileNames = draftMutex.withLock {
-                    val removed = if (mealId == null) {
-                        mealRepository.createMeal(
+                    val removed = if (itemId == null) {
+                        itemRepository.createItem(
+                            type = state.itemType,
                             description = state.description,
-                            eatenAt = state.eatenAt,
+                            consumedAt = state.consumedAt,
+                            location = state.location,
                             photoFileNames = state.photoFileNames,
                             discardDraftId = draftId
                         )
                         emptyList()
                     } else {
-                        mealRepository.updateMeal(
-                            mealId = mealId,
+                        itemRepository.updateItem(
+                            itemId = itemId,
+                            type = state.itemType,
                             description = state.description,
-                            eatenAt = state.eatenAt,
+                            consumedAt = state.consumedAt,
+                            location = state.location,
                             photoFileNames = state.photoFileNames,
                             discardDraftId = draftId
                         ).removedPhotoFileNames
@@ -280,16 +359,16 @@ class EditorViewModel(
     }
 
     fun delete() {
-        val targetId = mealId ?: return
+        val targetId = itemId ?: return
         if (_uiState.value.isSaving) return
 
         _uiState.update { it.copy(isSaving = true, actionError = null) }
         viewModelScope.launch {
             try {
                 val deleted = draftMutex.withLock {
-                    mealRepository.deleteMeal(targetId, discardDraftId = draftId).also { draftClosed = true }
+                    itemRepository.deleteItem(targetId, discardDraftId = draftId).also { draftClosed = true }
                 }
-                // Clean up any newly added uncommitted photos that weren't part of the saved meal.
+                // Clean up any newly added uncommitted photos that weren't part of the saved item.
                 val uncommittedToDelete = uncommittedPhotoFileNames.toList()
                 uncommittedPhotoFileNames.clear()
                 savedStateHandle[KEY_DRAFT_UNCOMMITTED_PHOTOS] = ArrayList<String>()
@@ -311,59 +390,81 @@ class EditorViewModel(
         }
     }
 
-    private fun restoreNewMealDraft() {
+    private fun restoreNewItemDraft() {
         viewModelScope.launch {
-            val draft = loadRestoredDraft()?.takeIf { it.mealId == null }
-            draft?.let { initialEatenAt = it.initialEatenAt }
+            val draft = loadRestoredDraft()?.takeIf { it.itemId == null }
+            draft?.let { initialConsumedAt = it.initialConsumedAt }
+            val itemType = draft?.type ?: initialItemType
             val description = draft?.description ?: ""
-            val eatenAt = draft?.eatenAt ?: initialEatenAt
+            val consumedAt = draft?.consumedAt ?: initialConsumedAt
+            val location = draft?.location
             val photos = mergeAddedWhileLoading(restoredPhotoFileNames.orEmpty())
             _uiState.value = EditorUiState(
                 isEditMode = false,
                 isLoading = false,
+                itemType = itemType,
                 description = description,
-                eatenAt = eatenAt,
+                consumedAt = consumedAt,
+                location = location,
                 photoFileNames = photos,
-                hasUnsavedChanges = hasChanges(description, eatenAt, photos)
+                hasUnsavedChanges = hasChanges(
+                    itemType = itemType,
+                    description = description,
+                    consumedAt = consumedAt,
+                    location = location,
+                    photoFileNames = photos
+                )
             )
             persistDraft()
         }
     }
 
-    private fun loadMeal(id: Long) {
+    private fun loadItem(id: Long) {
         viewModelScope.launch {
-            val meal = mealRepository.getMeal(id)
-            if (meal == null) {
+            val item = itemRepository.getItem(id)
+            if (item == null) {
                 _uiState.update { it.copy(isLoading = false) }
                 _events.send(EditorEvent.NotFound)
                 return@launch
             }
-            initialDescription = meal.description
-            initialEatenAt = meal.eatenAt
-            initialSavedPhotos = meal.photos.map { it.fileName }
-            val draft = loadRestoredDraft()?.takeIf { it.mealId == id }
+            baselineItemType = item.type
+            initialDescription = item.description
+            initialConsumedAt = item.consumedAt
+            initialLocation = item.location
+            initialSavedPhotos = item.photos.map { it.fileName }
+            val draft = loadRestoredDraft()?.takeIf { it.itemId == id }
             val addedWhileLoading = _uiState.value.photoFileNames
-            val description = draft?.description ?: meal.description
-            val eatenAt = draft?.eatenAt ?: meal.eatenAt
+            val itemType = draft?.type ?: item.type
+            val description = draft?.description ?: item.description
+            val consumedAt = draft?.consumedAt ?: item.consumedAt
+            val location = if (draft != null) draft.location else item.location
             val photos = mergeAddedWhileLoading(restoredPhotoFileNames ?: initialSavedPhotos)
             _uiState.value = EditorUiState(
                 isEditMode = true,
                 isLoading = false,
+                itemType = itemType,
                 description = description,
-                eatenAt = eatenAt,
-                createdAt = meal.createdAt,
-                updatedAt = meal.updatedAt,
+                consumedAt = consumedAt,
+                location = location,
+                createdAt = item.createdAt,
+                updatedAt = item.updatedAt,
                 photoFileNames = photos,
-                hasUnsavedChanges = hasChanges(description, eatenAt, photos)
+                hasUnsavedChanges = hasChanges(
+                    itemType = itemType,
+                    description = description,
+                    consumedAt = consumedAt,
+                    location = location,
+                    photoFileNames = photos
+                )
             )
             if (addedWhileLoading.isNotEmpty()) persistDraft()
         }
     }
 
-    private suspend fun loadRestoredDraft(): MealDraft? {
+    private suspend fun loadRestoredDraft(): ItemDraft? {
         if (!isRestoredSession) return null
         return try {
-            mealRepository.getDraft(draftId)
+            itemRepository.getDraft(draftId)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -374,30 +475,43 @@ class EditorViewModel(
     // Photos returned from the camera can arrive before loading finishes (e.g. after process death while
     // capturing), so keep them on top of the saved or restored photo list.
     private fun mergeAddedWhileLoading(basePhotos: List<String>): List<String> =
-        (basePhotos + _uiState.value.photoFileNames).distinct().take(MealRepository.MAX_PHOTOS_PER_MEAL)
+        (basePhotos + _uiState.value.photoFileNames).distinct().take(ItemRepository.MAX_PHOTOS_PER_ITEM)
 
     private fun persistDraft() {
         val state = _uiState.value
         if (state.isLoading) return
         savedStateHandle[KEY_DRAFT_PHOTOS] = ArrayList(state.photoFileNames)
         savedStateHandle[KEY_DRAFT_UNCOMMITTED_PHOTOS] = ArrayList(uncommittedPhotoFileNames)
-        draftWrites.value = MealDraft(
+        draftWrites.value = ItemDraft(
             id = draftId,
-            mealId = mealId,
+            itemId = itemId,
+            type = state.itemType,
             description = state.description,
-            eatenAt = state.eatenAt,
-            initialEatenAt = initialEatenAt
+            consumedAt = state.consumedAt,
+            initialConsumedAt = initialConsumedAt,
+            location = state.location
         )
     }
 
-    private fun hasChanges(description: String, eatenAt: Instant, photoFileNames: List<String>): Boolean =
-        if (mealId == null) {
-            description.isNotBlank() || eatenAt != initialEatenAt || photoFileNames.isNotEmpty()
-        } else {
+    private fun hasChanges(
+        itemType: ItemType,
+        description: String,
+        consumedAt: Instant,
+        location: ItemLocation?,
+        photoFileNames: List<String>
+    ): Boolean = if (itemId == null) {
+        itemType != baselineItemType ||
+            description.isNotBlank() ||
+            consumedAt != initialConsumedAt ||
+            location != null ||
+            photoFileNames.isNotEmpty()
+    } else {
+        itemType != baselineItemType ||
             description.trim() != initialDescription ||
-                eatenAt != initialEatenAt ||
-                photoFileNames != initialSavedPhotos
-        }
+            consumedAt != initialConsumedAt ||
+            location != initialLocation ||
+            photoFileNames != initialSavedPhotos
+    }
 
     companion object {
         private const val KEY_DRAFT_ID = "editor_draft_id"
@@ -405,16 +519,18 @@ class EditorViewModel(
         private const val KEY_DRAFT_UNCOMMITTED_PHOTOS = "editor_draft_uncommitted_photos"
 
         fun factory(
-            mealId: Long?,
-            mealRepository: MealRepository,
+            itemId: Long?,
+            initialItemType: ItemType = ItemType.FOOD,
+            itemRepository: ItemRepository,
             photoStore: PhotoStore? = null,
             initialPhotoFileNames: List<String> = emptyList(),
             clock: Clock = Clock.systemUTC()
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 EditorViewModel(
-                    mealId = mealId,
-                    mealRepository = mealRepository,
+                    itemId = itemId,
+                    initialItemType = initialItemType,
+                    itemRepository = itemRepository,
                     photoStore = photoStore,
                     initialPhotoFileNames = initialPhotoFileNames,
                     clock = clock,
