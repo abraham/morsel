@@ -23,10 +23,12 @@ The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHOULD**, **SHO
 
 ## 2. Navigation & User Interface
 
-### 2.1 Entry Points (`LogScreen`)
+### 2.1 Entry Points (`LogScreen` & Floating Toolbar)
 
-1. **Home FAB Menu:** [`LogScreen`](../app/src/main/java/fyi/morsel/ui/log/LogScreen.kt)'s `FloatingActionButtonMenu` adds a **Shopping list** menu item (available whenever `plannedEntryRepository != null`) navigating to `ShoppingListRoute` (`launchSingleTop = true`).
-2. **Active shopping-list resume banner (1-tap return mid-trip):** When an active shopping list exists in `morsel.db` with at least `1` unchecked item, `LogScreen` displays a compact, calm surface pill below the type-filter bar (e.g., `"Shopping list · 8 items left"`) that opens `ShoppingListRoute` in one tap—making it effortless to reopen the app mid-shop and jump straight back to the checklist.
+1. **Floating Toolbar (`MorselFloatingToolbar`):** Both [`LogScreen`](../app/src/main/java/fyi/morsel/ui/log/LogScreen.kt) and `ShoppingListScreen` display a Material 3 Expressive `HorizontalFloatingToolbar` with two primary items:
+   - **Log** — active on `LogScreen`; tapping from `ShoppingListScreen` returns to `LogRoute`.
+   - **Shopping** — navigates to `ShoppingListRoute` (`launchSingleTop = true`) and displays a compact unchecked-item count badge whenever an active shopping list has unchecked items (e.g., `"Shopping, 8 items left"` for TalkBack), giving 1-tap return mid-shop after closing and reopening the app.
+2. **FAB Menu stays focused on logging & planning:** `LogScreen`'s `FloatingActionButtonMenu` stays dedicated to **Plan meal**, **Log drink**, and **Log food** (positioned next to the floating toolbar, which hides while the FAB menu is expanded).
 
 ### 2.2 Shopping List Screen (`ShoppingListScreen`)
 
@@ -296,7 +298,7 @@ Because shopping list data is not intended to be kept long term:
    - `MorselDatabaseTest`: verifies lossless `MIGRATION_5_6` preserving all existing tables (`entries`, `items`, `item_photos`, `entry_drafts`, `entry_draft_items`, `saved_places`, `planned_entries`, `planned_entry_items`, `signal_events`) while creating `shopping_list_state`, `shopping_list_items`, and indices; verifies shopping list persistence across DB close/reopen (simulating app close).
    - `EncryptedStorageAndroidTest`: verifies `EncryptedStorage.reset()` wipes `shopping_list_state` and `shopping_list_items`.
    - `ShoppingListScreenTest` (with `composeRule.enableAccessibilityChecks()`):
-     - Navigates `LogScreen -> ShoppingListScreen` from FAB menu and from active-list resume banner.
+     - Navigates `LogScreen <-> ShoppingListScreen` via the floating toolbar (`Log` / `Shopping`) and verifies the unchecked item count badge.
      - Verifies grouped categories, checking/unchecking items, collapsible `"Checked (N)"` section, manual add with `IncognitoTextInput`, stale-plan `"Update"` banner, `"Clear checked"`, and `"Clear list"` confirmation dialog.
 3. **Static & privacy verification:**
    - `npm run format:check`, `spotlessCheck`, `lintDebug`, `detektMain`, `detektTest`, `detektDebugAndroidTest`, `verifyReleaseManifestPrivacy`, `assembleDebug`, and `assembleRelease` all pass with zero warnings/errors.

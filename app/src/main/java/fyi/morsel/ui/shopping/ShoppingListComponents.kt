@@ -10,8 +10,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -374,57 +372,50 @@ internal fun ManualAddBar(
     modifier: Modifier = Modifier
 ) {
     val canSubmit = ShoppingListOrganizer.normalizeName(inputText).isNotEmpty()
-    Surface(
-        tonalElevation = 2.dp,
-        modifier = modifier.fillMaxWidth()
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Box(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .imePadding()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            contentAlignment = Alignment.Center
+                .widthIn(max = MaxContentWidth),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = MaxContentWidth),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            IncognitoTextInput {
+                OutlinedTextField(
+                    value = inputText,
+                    onValueChange = { updated ->
+                        if (updated.length <= ShoppingListOrganizer.MAX_ITEM_NAME_LENGTH) {
+                            onInputChange(updated)
+                        }
+                    },
+                    placeholder = {
+                        Text(text = stringResource(R.string.shopping_list_add_placeholder))
+                    },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Sentences,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = { if (canSubmit) onSubmit() }
+                    ),
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            FilledTonalIconButton(
+                onClick = onSubmit,
+                enabled = canSubmit,
+                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             ) {
-                IncognitoTextInput {
-                    OutlinedTextField(
-                        value = inputText,
-                        onValueChange = { updated ->
-                            if (updated.length <= ShoppingListOrganizer.MAX_ITEM_NAME_LENGTH) {
-                                onInputChange(updated)
-                            }
-                        },
-                        placeholder = {
-                            Text(text = stringResource(R.string.shopping_list_add_placeholder))
-                        },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(
-                            capitalization = KeyboardCapitalization.Sentences,
-                            imeAction = ImeAction.Done
-                        ),
-                        keyboardActions = KeyboardActions(
-                            onDone = { if (canSubmit) onSubmit() }
-                        ),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                FilledTonalIconButton(
-                    onClick = onSubmit,
-                    enabled = canSubmit,
-                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Add,
-                        contentDescription = stringResource(R.string.shopping_list_add_button_cd)
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Filled.Add,
+                    contentDescription = stringResource(R.string.shopping_list_add_button_cd)
+                )
             }
         }
     }

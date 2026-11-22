@@ -492,10 +492,10 @@
     <string name="signals_settings_clear_dialog_title">Clear recorded action history?</string>
     <string name="signals_settings_clear_dialog_body">This permanently deletes recorded local action events (capture flow, reminder taps, and AI stats). Your logged meals, drinks, photos, and saved places will not be affected.</string>
     <string name="signals_settings_clear_confirm">Clear actions</string>
-    <string name="action_shopping_list">Shopping list</string>
+    <string name="nav_tab_log">Log</string>
+    <string name="nav_tab_shopping">Shopping</string>
+    <string name="nav_tab_shopping_badge_cd">Shopping, %1$s left</string>
     <string name="shopping_list_title">Shopping list</string>
-    <string name="shopping_list_resume_banner">Shopping list · %1$s left</string>
-    <string name="shopping_list_resume_banner_cd">Open shopping list, %1$s left</string>
     <plurals name="shopping_list_items_count">
         <item quantity="one">%1$d item</item>
         <item quantity="other">%1$d items</item>

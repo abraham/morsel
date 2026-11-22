@@ -82,7 +82,7 @@ class ShoppingListScreenTest {
     }
 
     @Test
-    fun fabToShoppingList_manualAddShowsResumeBannerOnHomeAndReturnsToList() {
+    fun floatingToolbar_navigatesBetweenLogAndShoppingWithBadgeCount() {
         composeRule.setContent {
             MorselTheme(dynamicColor = false) {
                 MorselApp(
@@ -97,16 +97,16 @@ class ShoppingListScreenTest {
             }
         }
 
-        // Open FAB menu -> Shopping list -> empty state.
-        composeRule.onNodeWithContentDescription("Log food or drink").performClick()
-        composeRule.onNodeWithText("Shopping list").performClick()
+        // Open Shopping from the floating toolbar -> empty state.
+        composeRule.onNodeWithContentDescription("Log").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Shopping").performClick()
         composeRule.waitUntil(5_000L) {
             composeRule.onAllNodesWithText("No shopping list yet").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("No shopping list yet").assertIsDisplayed()
         composeRule.onNodeWithText("Plan a meal").assertIsDisplayed()
 
-        // Add a manual item via bottom IncognitoTextInput bar.
+        // Add a manual item via IncognitoTextInput bar.
         composeRule.onNodeWithText("Add item for this trip…").performTextInput("Paper towels")
         composeRule.onNodeWithContentDescription("Add item").performClick()
         composeRule.waitUntil(5_000L) {
@@ -114,12 +114,12 @@ class ShoppingListScreenTest {
         }
         composeRule.onNodeWithText("Paper towels").assertIsDisplayed()
 
-        // Navigating back to Home shows the 1-tap active shopping-list resume pill.
-        composeRule.onNodeWithContentDescription("Back").performClick()
+        // Switch back to Log via the floating toolbar; Shopping tab shows unchecked item count badge.
+        composeRule.onNodeWithContentDescription("Log").performClick()
         composeRule.waitUntil(5_000L) {
-            composeRule.onAllNodesWithText("Shopping list · 1 item left").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("Shopping").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("Shopping list · 1 item left").performClick()
+        composeRule.onNodeWithContentDescription("Shopping, 1 item left").assertIsDisplayed().performClick()
         composeRule.onNodeWithText("Paper towels").assertIsDisplayed()
     }
 
@@ -150,8 +150,7 @@ class ShoppingListScreenTest {
             }
         }
 
-        composeRule.onNodeWithContentDescription("Log food or drink").performClick()
-        composeRule.onNodeWithText("Shopping list").performClick()
+        composeRule.onNodeWithContentDescription("Shopping").performClick()
 
         composeRule.waitUntil(5_000L) {
             composeRule.onAllNodesWithText("Bakery & grains").fetchSemanticsNodes().isNotEmpty()

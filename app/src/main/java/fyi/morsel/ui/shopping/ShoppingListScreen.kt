@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,6 +23,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FloatingToolbarDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -58,6 +61,8 @@ import fyi.morsel.data.shopping.ShoppingListMetadata
 import fyi.morsel.data.shopping.ShoppingListOrganizerMode
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.MaxContentWidth
+import fyi.morsel.ui.common.MorselFloatingTab
+import fyi.morsel.ui.common.MorselFloatingToolbar
 import fyi.morsel.ui.theme.MorselTheme
 import java.time.Instant
 import java.time.LocalDate
@@ -81,7 +86,7 @@ data class ShoppingListCallbacks(
     val onNavigateBack: () -> Unit = {}
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ShoppingListScreen(uiState: ShoppingListUiState, callbacks: ShoppingListCallbacks, modifier: Modifier = Modifier) {
     val locale = LocalLocale.current.platformLocale
@@ -210,158 +215,200 @@ fun ShoppingListScreen(uiState: ShoppingListUiState, callbacks: ShoppingListCall
                 }
             )
         },
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-        bottomBar = {
-            if (!uiState.isLoading) {
-                ManualAddBar(
-                    inputText = manualInput,
-                    onInputChange = { manualInput = it },
-                    onSubmit = {
-                        if (callbacks.onAddManualItem(manualInput)) {
-                            manualInput = ""
-                        }
-                    }
-                )
-            }
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.padding(bottom = 80.dp)
+            )
         }
     ) { innerPadding ->
-        when {
-            uiState.isLoading || (uiState.isEmpty && uiState.isGenerating) -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator()
+        Box(modifier = Modifier.fillMaxSize()) {
+            when {
+                uiState.isLoading || (uiState.isEmpty && uiState.isGenerating) -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator()
+                    }
                 }
-            }
 
-            uiState.isEmpty -> {
-                EmptyShoppingListState(
-                    hasUpcomingPlans = uiState.upcomingPlannedMealCount > 0,
-                    onBuildFromPlans = callbacks.onRegenerateFromPlans,
-                    onPlanMeal = callbacks.onPlanMeal,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                )
-            }
-
-            else -> {
-                val summaryText = formatSourceSummary(uiState.metadata, locale)
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    if (summaryText != null) {
-                        item(key = "source_summary") {
-                            Text(
-                                text = summaryText,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .widthIn(max = MaxContentWidth)
-                                    .padding(bottom = 4.dp)
-                            )
-                        }
+                uiState.isEmpty -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        ManualAddBar(
+                            inputText = manualInput,
+                            onInputChange = { manualInput = it },
+                            onSubmit = {
+                                if (callbacks.onAddManualItem(manualInput)) {
+                                    manualInput = ""
+                                }
+                            }
+                        )
+                        EmptyShoppingListState(
+                            hasUpcomingPlans = uiState.upcomingPlannedMealCount > 0,
+                            onBuildFromPlans = callbacks.onRegenerateFromPlans,
+                            onPlanMeal = callbacks.onPlanMeal,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .padding(bottom = 88.dp)
+                        )
                     }
+                }
 
-                    if (uiState.isOrganizingWithAi) {
-                        item(key = "ai_organizing") {
-                            AiOrganizingBanner(
-                                onCancel = callbacks.onCancelAiOrganization,
-                                modifier = Modifier
-                                    .widthIn(max = MaxContentWidth)
-                                    .padding(vertical = 4.dp)
-                            )
-                        }
-                    }
+                else -> {
+                    val summaryText = formatSourceSummary(uiState.metadata, locale)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        ManualAddBar(
+                            inputText = manualInput,
+                            onInputChange = { manualInput = it },
+                            onSubmit = {
+                                if (callbacks.onAddManualItem(manualInput)) {
+                                    manualInput = ""
+                                }
+                            }
+                        )
+                        LazyColumn(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            contentPadding = PaddingValues(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 96.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (summaryText != null) {
+                                item(key = "source_summary") {
+                                    Text(
+                                        text = summaryText,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .widthIn(max = MaxContentWidth)
+                                            .padding(bottom = 4.dp)
+                                    )
+                                }
+                            }
 
-                    if (uiState.aiError) {
-                        item(key = "ai_error") {
-                            AiErrorBanner(
-                                onDismiss = callbacks.onDismissAiError,
-                                modifier = Modifier
-                                    .widthIn(max = MaxContentWidth)
-                                    .padding(vertical = 4.dp)
-                            )
-                        }
-                    }
+                            if (uiState.isOrganizingWithAi) {
+                                item(key = "ai_organizing") {
+                                    AiOrganizingBanner(
+                                        onCancel = callbacks.onCancelAiOrganization,
+                                        modifier = Modifier
+                                            .widthIn(max = MaxContentWidth)
+                                            .padding(vertical = 4.dp)
+                                    )
+                                }
+                            }
 
-                    if (uiState.hasPlansDrifted && !uiState.isOrganizingWithAi) {
-                        item(key = "stale_plans") {
-                            StalePlansBanner(
-                                onUpdate = callbacks.onRegenerateFromPlans,
-                                modifier = Modifier
-                                    .widthIn(max = MaxContentWidth)
-                                    .padding(vertical = 4.dp)
-                            )
-                        }
-                    }
+                            if (uiState.aiError) {
+                                item(key = "ai_error") {
+                                    AiErrorBanner(
+                                        onDismiss = callbacks.onDismissAiError,
+                                        modifier = Modifier
+                                            .widthIn(max = MaxContentWidth)
+                                            .padding(vertical = 4.dp)
+                                    )
+                                }
+                            }
 
-                    if (uiState.allItemsChecked) {
-                        item(key = "all_checked") {
-                            AllCheckedCard(
-                                onClearList = callbacks.onClearAll,
-                                modifier = Modifier
-                                    .widthIn(max = MaxContentWidth)
-                                    .padding(vertical = 4.dp)
-                            )
-                        }
-                    }
+                            if (uiState.hasPlansDrifted && !uiState.isOrganizingWithAi) {
+                                item(key = "stale_plans") {
+                                    StalePlansBanner(
+                                        onUpdate = callbacks.onRegenerateFromPlans,
+                                        modifier = Modifier
+                                            .widthIn(max = MaxContentWidth)
+                                            .padding(vertical = 4.dp)
+                                    )
+                                }
+                            }
 
-                    for (section in uiState.uncheckedSections) {
-                        item(key = "cat_${section.category.name}") {
-                            ShoppingCategoryHeader(
-                                category = section.category,
-                                modifier = Modifier.widthIn(max = MaxContentWidth)
-                            )
-                        }
-                        items(
-                            items = section.items,
-                            key = { item -> "item_${item.id}" }
-                        ) { item ->
-                            ShoppingListItemRow(
-                                item = item,
-                                onToggleChecked = { checked -> callbacks.onToggleItemChecked(item.id, checked) },
-                                onDelete = { callbacks.onDeleteItem(item.id) },
-                                modifier = Modifier.widthIn(max = MaxContentWidth)
-                            )
-                        }
-                    }
+                            if (uiState.allItemsChecked) {
+                                item(key = "all_checked") {
+                                    AllCheckedCard(
+                                        onClearList = callbacks.onClearAll,
+                                        modifier = Modifier
+                                            .widthIn(max = MaxContentWidth)
+                                            .padding(vertical = 4.dp)
+                                    )
+                                }
+                            }
 
-                    if (uiState.checkedItems.isNotEmpty()) {
-                        item(key = "checked_header") {
-                            CheckedSectionHeader(
-                                checkedCount = uiState.checkedCount,
-                                expanded = uiState.checkedSectionExpanded,
-                                onToggleExpanded = callbacks.onToggleCheckedSectionExpanded,
-                                onClearChecked = callbacks.onClearCheckedItems,
-                                modifier = Modifier.widthIn(max = MaxContentWidth)
-                            )
-                        }
-                        if (uiState.checkedSectionExpanded) {
-                            items(
-                                items = uiState.checkedItems,
-                                key = { item -> "checked_${item.id}" }
-                            ) { item ->
-                                ShoppingListItemRow(
-                                    item = item,
-                                    onToggleChecked = { checked -> callbacks.onToggleItemChecked(item.id, checked) },
-                                    onDelete = { callbacks.onDeleteItem(item.id) },
-                                    modifier = Modifier.widthIn(max = MaxContentWidth)
-                                )
+                            for (section in uiState.uncheckedSections) {
+                                item(key = "cat_${section.category.name}") {
+                                    ShoppingCategoryHeader(
+                                        category = section.category,
+                                        modifier = Modifier.widthIn(max = MaxContentWidth)
+                                    )
+                                }
+                                items(
+                                    items = section.items,
+                                    key = { item -> "item_${item.id}" }
+                                ) { item ->
+                                    ShoppingListItemRow(
+                                        item = item,
+                                        onToggleChecked = { checked ->
+                                            callbacks.onToggleItemChecked(item.id, checked)
+                                        },
+                                        onDelete = { callbacks.onDeleteItem(item.id) },
+                                        modifier = Modifier.widthIn(max = MaxContentWidth)
+                                    )
+                                }
+                            }
+
+                            if (uiState.checkedItems.isNotEmpty()) {
+                                item(key = "checked_header") {
+                                    CheckedSectionHeader(
+                                        checkedCount = uiState.checkedCount,
+                                        expanded = uiState.checkedSectionExpanded,
+                                        onToggleExpanded = callbacks.onToggleCheckedSectionExpanded,
+                                        onClearChecked = callbacks.onClearCheckedItems,
+                                        modifier = Modifier.widthIn(max = MaxContentWidth)
+                                    )
+                                }
+                                if (uiState.checkedSectionExpanded) {
+                                    items(
+                                        items = uiState.checkedItems,
+                                        key = { item -> "checked_${item.id}" }
+                                    ) { item ->
+                                        ShoppingListItemRow(
+                                            item = item,
+                                            onToggleChecked = { checked ->
+                                                callbacks.onToggleItemChecked(item.id, checked)
+                                            },
+                                            onDelete = { callbacks.onDeleteItem(item.id) },
+                                            modifier = Modifier.widthIn(max = MaxContentWidth)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
+
+            MorselFloatingToolbar(
+                selectedTab = MorselFloatingTab.SHOPPING,
+                onSelectLog = callbacks.onNavigateBack,
+                onSelectShopping = {},
+                shoppingBadgeCount = uiState.uncheckedCount,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = FloatingToolbarDefaults.ScreenOffset)
+            )
         }
     }
 
