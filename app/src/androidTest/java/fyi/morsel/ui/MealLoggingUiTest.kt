@@ -1,5 +1,6 @@
 package fyi.morsel.ui
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -8,15 +9,19 @@ import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pinch
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import fyi.morsel.MorselApp
 import fyi.morsel.data.ItemRepository
+import fyi.morsel.data.ItemType
 import fyi.morsel.data.OsmElementType
 import fyi.morsel.data.RoomTransactionRunner
 import fyi.morsel.data.db.MorselDatabase
@@ -26,6 +31,7 @@ import fyi.morsel.data.osm.OsmGeocodingResult
 import fyi.morsel.data.osm.OsmPlace
 import fyi.morsel.data.osm.OsmReverseRequest
 import fyi.morsel.data.osm.OsmSearchRequest
+import fyi.morsel.ui.log.CALENDAR_VIEWPORT_TEST_TAG
 import fyi.morsel.ui.theme.MorselTheme
 import java.time.Clock
 import java.time.Instant
@@ -262,5 +268,154 @@ class MealLoggingUiTest {
 
         awaitGone("What did you eat?")
         assertNull(runBlocking { repository.observeItems().first().single().location })
+    }
+
+    @Test
+    fun pinchZoomTransitionsBetweenDayWeekAndMonthAndDoesNotDeleteItems() {
+        runBlocking {
+            repository.createItem(
+                type = ItemType.FOOD,
+                description = "Avocado toast",
+                consumedAt = Instant.parse("2026-11-21T10:00:00Z")
+            )
+            repository.createItem(
+                type = ItemType.DRINK,
+                description = "Oat milk latte",
+                consumedAt = Instant.parse("2026-11-21T11:00:00Z")
+            )
+            repository.createItem(
+                type = ItemType.FOOD,
+                description = "October ramen",
+                consumedAt = Instant.parse("2026-10-15T18:00:00Z")
+            )
+        }
+
+        composeRule.setContent {
+            MorselTheme(dynamicColor = false) {
+                MorselApp(
+                    itemRepository = repository,
+                    clock = fixedClock,
+                    fixedZoneId = ZoneOffset.UTC
+                )
+            }
+        }
+
+        awaitDisplayed("Avocado toast")
+        composeRule.onNodeWithContentDescription("Calendar view: Day. Change view").assertIsDisplayed()
+
+        // Single-step two-finger pinch together zooms out from Day -> Week without triggering swipe-to-delete.
+        composeRule.onNodeWithTag(CALENDAR_VIEWPORT_TEST_TAG).performTouchInput {
+            val centerY = center.y
+            pinch(
+                start0 = Offset(center.x - 100f, centerY),
+                end0 = Offset(center.x - 70f, centerY),
+                start1 = Offset(center.x + 100f, centerY),
+                end1 = Offset(center.x + 70f, centerY)
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Calendar view: Week. Change view").assertIsDisplayed()
+        composeRule.onNodeWithText("Avocado toast").assertIsDisplayed()
+        composeRule.onNodeWithText("Meal deleted").assertDoesNotExist()
+
+        // Second single-step pinch together zooms out from Week -> Month.
+        composeRule.onNodeWithTag(CALENDAR_VIEWPORT_TEST_TAG).performTouchInput {
+            val centerY = center.y
+            pinch(
+                start0 = Offset(center.x - 100f, centerY),
+                end0 = Offset(center.x - 70f, centerY),
+                start1 = Offset(center.x + 100f, centerY),
+                end1 = Offset(center.x + 70f, centerY)
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Calendar view: Month. Change view").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("November 21, 2026, Today, 1 meal, 1 drink").assertIsDisplayed()
+
+        // Single-step two-finger spread apart zooms back in from Month -> Week -> Day.
+        composeRule.onNodeWithTag(CALENDAR_VIEWPORT_TEST_TAG).performTouchInput {
+            val centerY = center.y
+            pinch(
+                start0 = Offset(center.x - 70f, centerY),
+                end0 = Offset(center.x - 100f, centerY),
+                start1 = Offset(center.x + 70f, centerY),
+                end1 = Offset(center.x + 100f, centerY)
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Calendar view: Week. Change view").assertIsDisplayed()
+
+        composeRule.onNodeWithTag(CALENDAR_VIEWPORT_TEST_TAG).performTouchInput {
+            val centerY = center.y
+            pinch(
+                start0 = Offset(center.x - 70f, centerY),
+                end0 = Offset(center.x - 100f, centerY),
+                start1 = Offset(center.x + 70f, centerY),
+                end1 = Offset(center.x + 100f, centerY)
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Calendar view: Day. Change view").assertIsDisplayed()
+        composeRule.onNodeWithText("Avocado toast").assertIsDisplayed()
+
+        // A long continuous pinch steps cleanly across both thresholds (Day -> Week -> Month).
+        composeRule.onNodeWithTag(CALENDAR_VIEWPORT_TEST_TAG).performTouchInput {
+            val centerY = center.y
+            pinch(
+                start0 = Offset(center.x - 180f, centerY),
+                end0 = Offset(center.x - 40f, centerY),
+                start1 = Offset(center.x + 180f, centerY),
+                end1 = Offset(center.x + 40f, centerY)
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Calendar view: Month. Change view").assertIsDisplayed()
+    }
+
+    @Test
+    fun topBarZoomSelectorMonthDayTapAndWeekChipEditFlow() {
+        runBlocking {
+            repository.createItem(
+                type = ItemType.FOOD,
+                description = "Today salad",
+                consumedAt = Instant.parse("2026-11-21T11:30:00Z")
+            )
+            repository.createItem(
+                type = ItemType.DRINK,
+                description = "Earlier matcha",
+                consumedAt = Instant.parse("2026-11-18T09:00:00Z")
+            )
+        }
+
+        composeRule.setContent {
+            MorselTheme(dynamicColor = false) {
+                MorselApp(
+                    itemRepository = repository,
+                    clock = fixedClock,
+                    fixedZoneId = ZoneOffset.UTC
+                )
+            }
+        }
+
+        awaitDisplayed("Today salad")
+
+        // Switch via top-bar selector to Month view and tap Nov 18 to jump straight into Day view.
+        composeRule.onNodeWithContentDescription("Calendar view: Day. Change view").performClick()
+        composeRule.onNodeWithText("Month").performClick()
+        composeRule.onNodeWithContentDescription("Calendar view: Month. Change view").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("November 18, 2026, 1 drink").performClick()
+        composeRule.onNodeWithContentDescription("Calendar view: Day. Change view").assertIsDisplayed()
+        composeRule.onNodeWithText("Earlier matcha").assertIsDisplayed()
+
+        // Switch to Week view, tap a compact chip to open Editor, then navigate back and Jump to today.
+        composeRule.onNodeWithContentDescription("Calendar view: Day. Change view").performClick()
+        composeRule.onNodeWithText("Week").performClick()
+        composeRule.onNodeWithContentDescription("Calendar view: Week. Change view").assertIsDisplayed()
+        composeRule.onNodeWithText("Earlier matcha").performClick()
+        composeRule.onNodeWithText("Edit drink").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Back").performClick()
+        composeRule.onNodeWithContentDescription("Jump to today").performClick()
+        composeRule.onNodeWithContentDescription("Calendar view: Day. Change view").assertIsDisplayed()
+        composeRule.onNodeWithText("Today salad").assertIsDisplayed()
     }
 }

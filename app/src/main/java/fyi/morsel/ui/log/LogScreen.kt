@@ -1,14 +1,16 @@
 package fyi.morsel.ui.log
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -17,22 +19,25 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FloatingActionButtonMenu
 import androidx.compose.material3.FloatingActionButtonMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -40,62 +45,61 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleFloatingActionButton
 import androidx.compose.material3.ToggleFloatingActionButtonDefaults.animateIcon
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
-import coil3.compose.AsyncImage
 import fyi.morsel.R
 import fyi.morsel.data.ItemPhoto
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.LogItem
-import fyi.morsel.data.photo.EncryptedPhotoRequest
 import fyi.morsel.ui.common.DateTimeFormatting
-import fyi.morsel.ui.common.DayHeaderLabel
 import fyi.morsel.ui.common.MaxContentWidth
 import fyi.morsel.ui.theme.MorselTheme
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZoneOffset
+import kotlinx.coroutines.flow.distinctUntilChanged
+
+const val CALENDAR_VIEWPORT_TEST_TAG = "calendar_viewport"
 
 @OptIn(
     ExperimentalMaterial3Api::class,
-    ExperimentalFoundationApi::class,
     ExperimentalMaterial3ExpressiveApi::class
 )
 @Composable
@@ -106,12 +110,17 @@ fun LogScreen(
     onAddFood: () -> Unit,
     onAddDrink: () -> Unit,
     onFilterChange: (ItemType?) -> Unit,
+    onZoomLevelChange: (CalendarZoomLevel, LocalDate?, Float) -> Unit,
+    onAnchorDateChange: (LocalDate) -> Unit,
+    onOpenDateInDayView: (LocalDate) -> Unit,
+    onJumpToToday: (isTodayVisible: Boolean) -> Unit,
     onItemClick: (Long) -> Unit,
     onDeleteItem: (Long) -> Unit,
     onUndoDelete: () -> Unit,
     onDismissUndo: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val mealDeletedMessage = stringResource(R.string.snackbar_meal_deleted)
     val drinkDeletedMessage = stringResource(R.string.snackbar_drink_deleted)
@@ -119,6 +128,110 @@ fun LogScreen(
     val openLogMenuCd = stringResource(R.string.action_log_menu_open_cd)
     val closeLogMenuCd = stringResource(R.string.action_log_menu_close_cd)
     var fabMenuExpanded by rememberSaveable { mutableStateOf(false) }
+
+    val dayListState = rememberLazyListState()
+    val weekListState = rememberLazyListState()
+    val monthListState = rememberLazyListState()
+    val pinchState = rememberCalendarPinchState()
+    var hasScrolledToInitialToday by rememberSaveable { mutableStateOf(false) }
+
+    val activeListState = when (uiState.zoomLevel) {
+        CalendarZoomLevel.DAY -> dayListState
+        CalendarZoomLevel.WEEK -> weekListState
+        CalendarZoomLevel.MONTH -> monthListState
+    }
+
+    val isFirstRunEmpty = !uiState.isLoading && !uiState.hasAnyItems && uiState.selectedFilter == null
+    val hasVisibleCalendarContent = when (uiState.zoomLevel) {
+        CalendarZoomLevel.DAY -> uiState.daySections.isNotEmpty()
+        CalendarZoomLevel.WEEK -> uiState.weekSections.isNotEmpty()
+        CalendarZoomLevel.MONTH -> uiState.monthSections.isNotEmpty()
+    }
+
+    val visibleAnchorDate by remember(
+        uiState.zoomLevel,
+        uiState.daySections,
+        uiState.weekSections,
+        uiState.monthSections,
+        uiState.today
+    ) {
+        derivedStateOf {
+            resolveDateAtIndex(uiState, activeListState.firstVisibleItemIndex) ?: uiState.today
+        }
+    }
+
+    val visibleYearMonth by remember(visibleAnchorDate) {
+        derivedStateOf { YearMonth.from(visibleAnchorDate) }
+    }
+
+    val isTodayVisible by remember(
+        uiState.zoomLevel,
+        uiState.daySections,
+        uiState.weekSections,
+        uiState.monthSections,
+        uiState.today
+    ) {
+        derivedStateOf {
+            val visibleIndices = activeListState.layoutInfo.visibleItemsInfo.map { it.index }
+            when (uiState.zoomLevel) {
+                CalendarZoomLevel.DAY -> visibleIndices.any { idx ->
+                    uiState.daySections.getOrNull(idx)?.isToday == true
+                }
+
+                CalendarZoomLevel.WEEK -> visibleIndices.any { idx ->
+                    uiState.weekSections.getOrNull(idx)?.isCurrentWeek == true
+                }
+
+                CalendarZoomLevel.MONTH -> {
+                    val currentMonth = YearMonth.from(uiState.today)
+                    visibleIndices.any { idx -> uiState.monthSections.getOrNull(idx)?.yearMonth == currentMonth }
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(uiState.isLoading, uiState.daySections, uiState.today) {
+        if (!hasScrolledToInitialToday && !uiState.isLoading && uiState.daySections.isNotEmpty()) {
+            hasScrolledToInitialToday = true
+            val todayIndex = CalendarProjector.findDayTargetIndex(uiState.daySections, uiState.today)
+            if (todayIndex > 0) {
+                dayListState.scrollToItem(todayIndex)
+            }
+        }
+    }
+
+    LaunchedEffect(uiState.zoomLevel, uiState.daySections, uiState.weekSections, uiState.monthSections) {
+        snapshotFlow { activeListState.firstVisibleItemIndex }
+            .distinctUntilChanged()
+            .collect { index ->
+                resolveDateAtIndex(uiState, index)?.let(onAnchorDateChange)
+            }
+    }
+
+    LaunchedEffect(uiState.scrollCommand?.id) {
+        val command = uiState.scrollCommand ?: return@LaunchedEffect
+        val targetListState = when (command.level) {
+            CalendarZoomLevel.DAY -> dayListState
+            CalendarZoomLevel.WEEK -> weekListState
+            CalendarZoomLevel.MONTH -> monthListState
+        }
+        val targetIndex = when (command.level) {
+            CalendarZoomLevel.DAY -> CalendarProjector.findDayTargetIndex(uiState.daySections, command.targetDate)
+            CalendarZoomLevel.WEEK -> CalendarProjector.findWeekTargetIndex(uiState.weekSections, command.targetDate)
+            CalendarZoomLevel.MONTH -> CalendarProjector.findMonthTargetIndex(uiState.monthSections, command.targetDate)
+        }
+        val viewportHeight = targetListState.layoutInfo.viewportSize.height
+        val scrollOffset = if (command.focalFraction > 0f && viewportHeight > 0) {
+            -(command.focalFraction * viewportHeight).toInt().coerceAtLeast(0)
+        } else {
+            0
+        }
+        if (command.animate && !context.isReducedMotionEnabled()) {
+            targetListState.animateScrollToItem(index = targetIndex, scrollOffset = scrollOffset)
+        } else {
+            targetListState.scrollToItem(index = targetIndex, scrollOffset = scrollOffset)
+        }
+    }
 
     BackHandler(enabled = fabMenuExpanded) {
         fabMenuExpanded = false
@@ -142,15 +255,50 @@ fun LogScreen(
         }
     }
 
+    val topBarTitle = if (uiState.isLoading || isFirstRunEmpty || !hasVisibleCalendarContent) {
+        stringResource(R.string.app_name)
+    } else {
+        DateTimeFormatting.formatMonthYear(
+            yearMonth = visibleYearMonth,
+            includeYear = visibleYearMonth.year != uiState.today.year
+        )
+    }
+
+    val zoomPaneTitle = stringResource(
+        when (uiState.zoomLevel) {
+            CalendarZoomLevel.DAY -> R.string.calendar_zoom_day_view
+            CalendarZoomLevel.WEEK -> R.string.calendar_zoom_week_view
+            CalendarZoomLevel.MONTH -> R.string.calendar_zoom_month_view
+        }
+    )
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
             TopAppBar(
                 title = {
                     Text(
-                        text = stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.titleLarge
+                        text = topBarTitle,
+                        style = MaterialTheme.typography.titleLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
+                },
+                actions = {
+                    if (!uiState.isLoading && uiState.hasAnyItems) {
+                        if (!isTodayVisible || uiState.zoomLevel != CalendarZoomLevel.DAY) {
+                            JumpToTodayButton(
+                                dayOfMonth = uiState.today.dayOfMonth,
+                                onClick = { onJumpToToday(isTodayVisible) }
+                            )
+                        }
+                        ZoomLevelMenuButton(
+                            currentLevel = uiState.zoomLevel,
+                            onSelectLevel = { level ->
+                                onZoomLevelChange(level, visibleAnchorDate, 0f)
+                            }
+                        )
+                    }
                 }
             )
         },
@@ -213,7 +361,7 @@ fun LogScreen(
                 )
             }
 
-            !uiState.hasAnyItems && uiState.selectedFilter == null -> {
+            isFirstRunEmpty -> {
                 EmptyLogState(
                     modifier = Modifier
                         .fillMaxSize()
@@ -245,7 +393,7 @@ fun LogScreen(
                             )
                         }
 
-                        if (uiState.sections.isEmpty()) {
+                        if (!hasVisibleCalendarContent) {
                             EmptyFilteredLogState(
                                 filter = uiState.selectedFilter,
                                 onShowAll = { onFilterChange(null) },
@@ -254,31 +402,73 @@ fun LogScreen(
                                     .fillMaxWidth()
                             )
                         } else {
-                            LazyColumn(
+                            Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .fillMaxWidth(),
-                                contentPadding = PaddingValues(
-                                    start = sidePadding,
-                                    end = sidePadding,
-                                    bottom = 96.dp
-                                )
-                            ) {
-                                uiState.sections.forEach { section ->
-                                    stickyHeader(key = "header_${section.date}") {
-                                        DaySectionHeader(header = section.header)
+                                    .fillMaxWidth()
+                                    .testTag(CALENDAR_VIEWPORT_TEST_TAG)
+                                    .semantics {
+                                        paneTitle = zoomPaneTitle
+                                        liveRegion = LiveRegionMode.Polite
                                     }
-                                    items(
-                                        items = section.items,
-                                        key = { item -> item.id }
-                                    ) { item ->
-                                        SwipeableItemRow(
-                                            item = item,
+                                    .calendarPinchToZoom(
+                                        enabled = hasVisibleCalendarContent,
+                                        currentLevel = uiState.zoomLevel,
+                                        pinchState = pinchState,
+                                        resolveFocalAnchor = { centroidY ->
+                                            resolveFocalAnchor(uiState, activeListState, centroidY)
+                                        },
+                                        onCommitZoom = { targetLevel, anchor ->
+                                            onZoomLevelChange(targetLevel, anchor.date, anchor.viewportFraction)
+                                        }
+                                    )
+                                    .graphicsLayer {
+                                        scaleX = pinchState.visualScale
+                                        scaleY = pinchState.visualScale
+                                    }
+                            ) {
+                                val reducedMotion = context.isReducedMotionEnabled()
+                                AnimatedContent(
+                                    targetState = uiState.zoomLevel,
+                                    transitionSpec = {
+                                        if (reducedMotion) {
+                                            fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                                        } else {
+                                            fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                                        }
+                                    },
+                                    label = "calendar_zoom_level"
+                                ) { zoomLevel ->
+                                    when (zoomLevel) {
+                                        CalendarZoomLevel.DAY -> DayCalendarList(
+                                            sections = uiState.daySections,
+                                            today = uiState.today,
+                                            listState = dayListState,
+                                            sidePadding = sidePadding,
                                             zoneId = zoneId,
                                             imageLoader = imageLoader,
-                                            onClick = { onItemClick(item.id) },
-                                            onDelete = { onDeleteItem(item.id) },
-                                            modifier = Modifier.animateItem()
+                                            isPinching = pinchState.isPinching,
+                                            onItemClick = onItemClick,
+                                            onDeleteItem = onDeleteItem,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+
+                                        CalendarZoomLevel.WEEK -> WeekCalendarList(
+                                            sections = uiState.weekSections,
+                                            today = uiState.today,
+                                            listState = weekListState,
+                                            sidePadding = sidePadding,
+                                            onItemClick = onItemClick,
+                                            onOpenDateInDayView = onOpenDateInDayView,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+
+                                        CalendarZoomLevel.MONTH -> MonthCalendarList(
+                                            sections = uiState.monthSections,
+                                            listState = monthListState,
+                                            sidePadding = sidePadding,
+                                            onOpenDateInDayView = onOpenDateInDayView,
+                                            modifier = Modifier.fillMaxSize()
                                         )
                                     }
                                 }
@@ -289,6 +479,119 @@ fun LogScreen(
             }
         }
     }
+}
+
+private fun resolveDateAtIndex(uiState: LogUiState, index: Int): LocalDate? = when (uiState.zoomLevel) {
+    CalendarZoomLevel.DAY -> uiState.daySections.getOrNull(index)?.date
+
+    CalendarZoomLevel.WEEK -> uiState.weekSections.getOrNull(index)?.let { week ->
+        week.days.firstOrNull()?.date ?: week.weekStart
+    }
+
+    CalendarZoomLevel.MONTH -> uiState.monthSections.getOrNull(index)?.let { month ->
+        if (YearMonth.from(uiState.today) == month.yearMonth) uiState.today else month.yearMonth.atDay(1)
+    }
+}
+
+private fun resolveFocalAnchor(uiState: LogUiState, listState: LazyListState, centroidY: Float): PinchFocalAnchor {
+    val visibleItems = listState.layoutInfo.visibleItemsInfo
+    val viewportHeight = listState.layoutInfo.viewportSize.height.coerceAtLeast(1)
+    val hit = visibleItems.firstOrNull { centroidY >= it.offset && centroidY <= it.offset + it.size }
+        ?: visibleItems.firstOrNull()
+    val fallbackDate = resolveDateAtIndex(uiState, listState.firstVisibleItemIndex) ?: uiState.today
+    if (hit == null) return PinchFocalAnchor(date = fallbackDate, viewportFraction = 0f)
+
+    val date = when (uiState.zoomLevel) {
+        CalendarZoomLevel.DAY -> uiState.daySections.getOrNull(hit.index)?.date ?: fallbackDate
+
+        CalendarZoomLevel.WEEK -> uiState.weekSections.getOrNull(hit.index)?.let { week ->
+            week.days.firstOrNull()?.date ?: week.weekStart
+        } ?: fallbackDate
+
+        CalendarZoomLevel.MONTH -> uiState.monthSections.getOrNull(hit.index)?.let { month ->
+            val progressWithinMonth = ((centroidY - hit.offset) / hit.size.coerceAtLeast(1)).coerceIn(0f, 1f)
+            val estimatedDay = ((progressWithinMonth * month.days.size).toInt() + 1)
+                .coerceIn(1, month.days.size)
+            month.yearMonth.atDay(estimatedDay)
+        } ?: fallbackDate
+    }
+
+    val fraction = (centroidY / viewportHeight.toFloat()).coerceIn(0f, 0.7f)
+    return PinchFocalAnchor(date = date, viewportFraction = fraction)
+}
+
+@Composable
+private fun JumpToTodayButton(dayOfMonth: Int, onClick: () -> Unit) {
+    val jumpCd = stringResource(R.string.calendar_jump_to_today_cd)
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier.semantics { contentDescription = jumpCd }
+    ) {
+        Surface(
+            shape = RoundedCornerShape(6.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.onSurfaceVariant),
+            modifier = Modifier.size(26.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    text = dayOfMonth.toString(),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ZoomLevelMenuButton(currentLevel: CalendarZoomLevel, onSelectLevel: (CalendarZoomLevel) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    val currentLabel = stringResource(zoomLevelLabelRes(currentLevel))
+    val selectorCd = stringResource(R.string.calendar_zoom_selector_cd, currentLabel)
+
+    Box {
+        TextButton(
+            onClick = { expanded = true },
+            modifier = Modifier
+                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                .semantics { contentDescription = selectorCd }
+        ) {
+            Text(text = currentLabel, style = MaterialTheme.typography.labelLarge)
+            Icon(
+                imageVector = Icons.Filled.ArrowDropDown,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false }
+        ) {
+            CalendarZoomLevel.entries.forEach { level ->
+                DropdownMenuItem(
+                    text = { Text(text = stringResource(zoomLevelLabelRes(level))) },
+                    trailingIcon = if (level == currentLevel) {
+                        { Icon(imageVector = Icons.Filled.Check, contentDescription = null) }
+                    } else {
+                        null
+                    },
+                    onClick = {
+                        expanded = false
+                        onSelectLevel(level)
+                    }
+                )
+            }
+        }
+    }
+}
+
+private fun zoomLevelLabelRes(level: CalendarZoomLevel): Int = when (level) {
+    CalendarZoomLevel.DAY -> R.string.calendar_zoom_day
+    CalendarZoomLevel.WEEK -> R.string.calendar_zoom_week
+    CalendarZoomLevel.MONTH -> R.string.calendar_zoom_month
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -398,217 +701,8 @@ private fun EmptyLogState(modifier: Modifier = Modifier) {
     }
 }
 
-@Composable
-private fun DaySectionHeader(header: DayHeaderLabel) {
-    val label = when (header) {
-        DayHeaderLabel.Today -> stringResource(R.string.day_today)
-        DayHeaderLabel.Yesterday -> stringResource(R.string.day_yesterday)
-        is DayHeaderLabel.Date -> DateTimeFormatting.formatDay(header.date, header.includeYear)
-    }
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surface
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier
-                .semantics { heading() }
-                .padding(horizontal = 16.dp, vertical = 10.dp)
-        )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SwipeableItemRow(
-    item: LogItem,
-    zoneId: ZoneId,
-    imageLoader: ImageLoader?,
-    onClick: () -> Unit,
-    onDelete: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val dismissState = rememberSwipeToDismissBoxState()
-    val deleteLabel = stringResource(
-        when (item.type) {
-            ItemType.FOOD -> R.string.action_delete
-            ItemType.DRINK -> R.string.action_delete_drink
-        }
-    )
-
-    SwipeToDismissBox(
-        state = dismissState,
-        modifier = modifier,
-        enableDismissFromStartToEnd = false,
-        onDismiss = { direction ->
-            if (direction == SwipeToDismissBoxValue.EndToStart) {
-                onDelete()
-            }
-        },
-        backgroundContent = {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.errorContainer)
-                    .padding(horizontal = 24.dp),
-                contentAlignment = Alignment.CenterEnd
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Delete,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onErrorContainer
-                )
-            }
-        }
-    ) {
-        Surface(color = MaterialTheme.colorScheme.surface) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 64.dp)
-                        .semantics {
-                            customActions = listOf(
-                                CustomAccessibilityAction(deleteLabel) {
-                                    onDelete()
-                                    true
-                                }
-                            )
-                        }
-                        .clickable(onClick = onClick)
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val firstPhoto = item.photos.firstOrNull()
-                    if (firstPhoto != null) {
-                        ItemRowThumbnail(
-                            itemType = item.type,
-                            fileName = firstPhoto.fileName,
-                            extraPhotoCount = (item.photos.size - 1).coerceAtLeast(0),
-                            imageLoader = imageLoader
-                        )
-                    }
-
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = item.description,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                painter = painterResource(
-                                    when (item.type) {
-                                        ItemType.FOOD -> R.drawable.ic_food
-                                        ItemType.DRINK -> R.drawable.ic_drink
-                                    }
-                                ),
-                                contentDescription = stringResource(
-                                    when (item.type) {
-                                        ItemType.FOOD -> R.string.item_type_food
-                                        ItemType.DRINK -> R.string.item_type_drink
-                                    }
-                                ),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = item.location?.let { location ->
-                                    stringResource(
-                                        R.string.date_time_joined,
-                                        DateTimeFormatting.formatShortTime(item.consumedAt, zoneId),
-                                        location.label
-                                    )
-                                } ?: DateTimeFormatting.formatShortTime(item.consumedAt, zoneId),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-                HorizontalDivider(
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ItemRowThumbnail(itemType: ItemType, fileName: String, extraPhotoCount: Int, imageLoader: ImageLoader?) {
-    val photoDescription = if (extraPhotoCount > 0) {
-        val pluralRes = when (itemType) {
-            ItemType.FOOD -> R.plurals.meal_photo_with_extra_cd
-            ItemType.DRINK -> R.plurals.drink_photo_with_extra_cd
-        }
-        pluralStringResource(pluralRes, extraPhotoCount, extraPhotoCount)
-    } else {
-        stringResource(
-            when (itemType) {
-                ItemType.FOOD -> R.string.meal_photo_cd
-                ItemType.DRINK -> R.string.drink_photo_cd
-            }
-        )
-    }
-    Box(
-        modifier = Modifier
-            .size(56.dp)
-            .clearAndSetSemantics { contentDescription = photoDescription }
-    ) {
-        if (imageLoader != null) {
-            AsyncImage(
-                model = EncryptedPhotoRequest(fileName = fileName, thumbnail = true),
-                imageLoader = imageLoader,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-            )
-        }
-
-        if (extraPhotoCount > 0) {
-            Surface(
-                shape = RoundedCornerShape(6.dp),
-                color = Color.Black.copy(alpha = 0.72f),
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(3.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.meal_photo_extra_badge, extraPhotoCount),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color.White,
-                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                )
-            }
-        }
-    }
-}
-
 private val PreviewNow: Instant = Instant.parse("2026-11-21T18:30:00Z")
+private val PreviewToday: LocalDate = LocalDate.of(2026, 11, 21)
 
 private fun previewItem(id: Long, type: ItemType, description: String, consumedAt: Instant, photoCount: Int = 0) =
     LogItem(
@@ -624,44 +718,38 @@ private fun previewItem(id: Long, type: ItemType, description: String, consumedA
         }
     )
 
+private fun previewItems(): List<LogItem> = listOf(
+    previewItem(3, ItemType.FOOD, "Sourdough toast with avocado and eggs", PreviewNow, photoCount = 3),
+    previewItem(2, ItemType.DRINK, "Oat milk latte", PreviewNow.minusSeconds(3 * 3600)),
+    previewItem(1, ItemType.FOOD, "Tonkotsu ramen", PreviewNow.minusSeconds(4 * 24 * 3600), 1)
+)
+
 @PreviewLightDark
 @Composable
-private fun LogScreenPreview() {
-    val olderDay = LocalDate.of(2026, 11, 17)
+private fun LogScreenDayPreview() {
+    val items = previewItems()
     MorselTheme(dynamicColor = false) {
         LogScreen(
             uiState = LogUiState(
                 isLoading = false,
+                today = PreviewToday,
+                zoomLevel = CalendarZoomLevel.DAY,
+                anchorDate = PreviewToday,
                 showTypeFilter = true,
                 hasAnyItems = true,
-                sections = listOf(
-                    ItemDaySection(
-                        date = LocalDate.of(2026, 11, 21),
-                        header = DayHeaderLabel.Today,
-                        items = listOf(
-                            previewItem(
-                                3,
-                                ItemType.FOOD,
-                                "Sourdough toast with avocado and eggs",
-                                PreviewNow,
-                                photoCount = 3
-                            ),
-                            previewItem(2, ItemType.DRINK, "Oat milk latte", PreviewNow.minusSeconds(3 * 3600))
-                        )
-                    ),
-                    ItemDaySection(
-                        date = olderDay,
-                        header = DayHeaderLabel.Date(olderDay, includeYear = false),
-                        items = listOf(
-                            previewItem(
-                                1,
-                                ItemType.FOOD,
-                                "Tonkotsu ramen",
-                                PreviewNow.minusSeconds(4 * 24 * 3600),
-                                1
-                            )
-                        )
-                    )
+                daySections = CalendarProjector.buildDaySections(items, PreviewToday, ZoneOffset.UTC, true),
+                weekSections = CalendarProjector.buildWeekSections(
+                    items,
+                    PreviewToday,
+                    ZoneOffset.UTC,
+                    DayOfWeek.SUNDAY,
+                    true
+                ),
+                monthSections = CalendarProjector.buildMonthSections(
+                    items,
+                    PreviewToday,
+                    ZoneOffset.UTC,
+                    DayOfWeek.SUNDAY
                 )
             ),
             zoneId = ZoneOffset.UTC,
@@ -669,6 +757,85 @@ private fun LogScreenPreview() {
             onAddFood = {},
             onAddDrink = {},
             onFilterChange = {},
+            onZoomLevelChange = { _, _, _ -> },
+            onAnchorDateChange = {},
+            onOpenDateInDayView = {},
+            onJumpToToday = {},
+            onItemClick = {},
+            onDeleteItem = {},
+            onUndoDelete = {},
+            onDismissUndo = {}
+        )
+    }
+}
+
+@Preview
+@Composable
+private fun LogScreenWeekPreview() {
+    val items = previewItems()
+    MorselTheme(dynamicColor = false) {
+        LogScreen(
+            uiState = LogUiState(
+                isLoading = false,
+                today = PreviewToday,
+                zoomLevel = CalendarZoomLevel.WEEK,
+                anchorDate = PreviewToday,
+                showTypeFilter = true,
+                hasAnyItems = true,
+                weekSections = CalendarProjector.buildWeekSections(
+                    items,
+                    PreviewToday,
+                    ZoneOffset.UTC,
+                    DayOfWeek.SUNDAY,
+                    true
+                )
+            ),
+            zoneId = ZoneOffset.UTC,
+            imageLoader = null,
+            onAddFood = {},
+            onAddDrink = {},
+            onFilterChange = {},
+            onZoomLevelChange = { _, _, _ -> },
+            onAnchorDateChange = {},
+            onOpenDateInDayView = {},
+            onJumpToToday = {},
+            onItemClick = {},
+            onDeleteItem = {},
+            onUndoDelete = {},
+            onDismissUndo = {}
+        )
+    }
+}
+
+@Preview
+@Composable
+private fun LogScreenMonthPreview() {
+    val items = previewItems()
+    MorselTheme(dynamicColor = false) {
+        LogScreen(
+            uiState = LogUiState(
+                isLoading = false,
+                today = PreviewToday,
+                zoomLevel = CalendarZoomLevel.MONTH,
+                anchorDate = PreviewToday,
+                showTypeFilter = true,
+                hasAnyItems = true,
+                monthSections = CalendarProjector.buildMonthSections(
+                    items,
+                    PreviewToday,
+                    ZoneOffset.UTC,
+                    DayOfWeek.SUNDAY
+                )
+            ),
+            zoneId = ZoneOffset.UTC,
+            imageLoader = null,
+            onAddFood = {},
+            onAddDrink = {},
+            onFilterChange = {},
+            onZoomLevelChange = { _, _, _ -> },
+            onAnchorDateChange = {},
+            onOpenDateInDayView = {},
+            onJumpToToday = {},
             onItemClick = {},
             onDeleteItem = {},
             onUndoDelete = {},
@@ -682,12 +849,16 @@ private fun LogScreenPreview() {
 private fun LogScreenEmptyPreview() {
     MorselTheme(dynamicColor = false) {
         LogScreen(
-            uiState = LogUiState(isLoading = false),
+            uiState = LogUiState(isLoading = false, today = PreviewToday, anchorDate = PreviewToday),
             zoneId = ZoneOffset.UTC,
             imageLoader = null,
             onAddFood = {},
             onAddDrink = {},
             onFilterChange = {},
+            onZoomLevelChange = { _, _, _ -> },
+            onAnchorDateChange = {},
+            onOpenDateInDayView = {},
+            onJumpToToday = {},
             onItemClick = {},
             onDeleteItem = {},
             onUndoDelete = {},

@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLocale
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -107,11 +108,13 @@ fun MorselApp(
         modifier = modifier
     ) {
         composable<LogRoute> {
+            val locale = LocalLocale.current.platformLocale
             val viewModel: LogViewModel = viewModel(
                 factory = LogViewModel.factory(
                     itemRepository = itemRepository,
                     clock = clock,
                     zoneId = zoneId,
+                    locale = locale,
                     onFinalizeDelete = { deletedItem ->
                         photoStore?.deletePhotos(deletedItem.photos.map { it.fileName })
                     }
@@ -119,8 +122,8 @@ fun MorselApp(
             )
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-            LaunchedEffect(viewModel, zoneId, timeRevision) {
-                viewModel.onTimeChanged(zoneId)
+            LaunchedEffect(viewModel, zoneId, locale, timeRevision) {
+                viewModel.onTimeChanged(zoneId = zoneId, locale = locale)
             }
 
             LaunchedEffect(pendingDeletedItem) {
@@ -150,6 +153,12 @@ fun MorselApp(
                     navController.navigate(EditorRoute(itemId = null, initialItemType = ItemType.DRINK))
                 },
                 onFilterChange = viewModel::onFilterChange,
+                onZoomLevelChange = { level, focalDate, focalFraction ->
+                    viewModel.onZoomLevelChange(level = level, focalDate = focalDate, focalFraction = focalFraction)
+                },
+                onAnchorDateChange = viewModel::onAnchorDateChange,
+                onOpenDateInDayView = viewModel::onOpenDateInDayView,
+                onJumpToToday = viewModel::onJumpToToday,
                 onItemClick = { itemId -> navController.navigate(EditorRoute(itemId = itemId)) },
                 onDeleteItem = viewModel::deleteItem,
                 onUndoDelete = viewModel::undoDelete,

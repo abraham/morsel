@@ -10,7 +10,9 @@ import fyi.morsel.ui.common.DayHeaderLabel
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
+import java.util.Locale
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -42,8 +44,24 @@ class LogViewModelTest {
         viewModel = LogViewModel(
             itemRepository = repository,
             clock = clock,
-            zoneId = chicagoZone
+            zoneId = chicagoZone,
+            locale = Locale.US,
+            computationDispatcher = mainDispatcherRule.dispatcher
         )
+    }
+
+    @Test
+    fun coldStart_alwaysStartsInDayViewAnchoredOnToday() = runTest {
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect {}
+        }
+
+        val state = viewModel.uiState.value
+        assertEquals(CalendarZoomLevel.DAY, state.zoomLevel)
+        assertEquals(LocalDate.of(2026, 11, 21), state.today)
+        assertEquals(LocalDate.of(2026, 11, 21), state.anchorDate)
+
+        collector.cancel()
     }
 
     @Test
@@ -62,15 +80,19 @@ class LogViewModelTest {
         repository.createItem(description = "New Year Eve soup", consumedAt = Instant.parse("2025-12-31T18:00:00Z"))
 
         val state = viewModel.uiState.value
-        assertEquals(4, state.sections.size)
-        assertEquals(DayHeaderLabel.Today, state.sections[0].header)
-        assertEquals(listOf("Oatmeal"), state.sections[0].items.map { it.description })
+        assertEquals(4, state.daySections.size)
+        assertEquals(DayHeaderLabel.Today, state.daySections[0].header)
+        assertEquals(listOf("Oatmeal"), state.daySections[0].items.map { it.description })
 
-        assertEquals(DayHeaderLabel.Yesterday, state.sections[1].header)
-        assertEquals(listOf("Late snack"), state.sections[1].items.map { it.description })
+        assertEquals(DayHeaderLabel.Yesterday, state.daySections[1].header)
+        assertEquals(listOf("Late snack"), state.daySections[1].items.map { it.description })
 
-        assertEquals(DayHeaderLabel.Date(LocalDate.of(2026, 11, 17), includeYear = false), state.sections[2].header)
-        assertEquals(DayHeaderLabel.Date(LocalDate.of(2025, 12, 31), includeYear = true), state.sections[3].header)
+        assertEquals(DayHeaderLabel.Date(LocalDate.of(2026, 11, 17), includeYear = false), state.daySections[2].header)
+        assertEquals(DayHeaderLabel.Date(LocalDate.of(2025, 12, 31), includeYear = true), state.daySections[3].header)
+        assertTrue(state.daySections[3].showMonthHeader)
+        assertEquals(12, state.monthSections.size)
+        assertEquals(YearMonth.of(2026, 11), state.monthSections.first().yearMonth)
+        assertEquals(YearMonth.of(2025, 12), state.monthSections.last().yearMonth)
 
         collector.cancel()
     }
@@ -82,17 +104,22 @@ class LogViewModelTest {
         }
         // 2026-11-21 10:00 Chicago
         repository.createItem(description = "Oatmeal", consumedAt = Instant.parse("2026-11-21T16:00:00Z"))
-        assertEquals(DayHeaderLabel.Today, viewModel.uiState.value.sections.single().header)
+        assertEquals(DayHeaderLabel.Today, viewModel.uiState.value.daySections.single().header)
 
         // The app stays open past midnight; headers only change once told the date rolled over.
         clock.advance(Duration.ofHours(12))
-        assertEquals(DayHeaderLabel.Today, viewModel.uiState.value.sections.single().header)
+        assertEquals(DayHeaderLabel.Today, viewModel.uiState.value.daySections.single().header)
         viewModel.onTimeChanged(chicagoZone)
-        assertEquals(DayHeaderLabel.Yesterday, viewModel.uiState.value.sections.single().header)
+        val sectionsAfterMidnight = viewModel.uiState.value.daySections
+        // Today (Nov 22) appears as an empty anchor above Yesterday (Nov 21).
+        assertEquals(2, sectionsAfterMidnight.size)
+        assertTrue(sectionsAfterMidnight[0].isToday)
+        assertTrue(sectionsAfterMidnight[0].items.isEmpty())
+        assertEquals(DayHeaderLabel.Yesterday, sectionsAfterMidnight[1].header)
 
         // 2026-11-22T08:00Z is 17:00 on Nov 22 in Tokyo, where the item (01:00 Nov 22) is today.
         viewModel.onTimeChanged(ZoneId.of("Asia/Tokyo"))
-        val section = viewModel.uiState.value.sections.single()
+        val section = viewModel.uiState.value.daySections.single()
         assertEquals(LocalDate.of(2026, 11, 22), section.date)
         assertEquals(DayHeaderLabel.Today, section.header)
 
@@ -106,15 +133,15 @@ class LogViewModelTest {
         }
 
         val itemId = repository.createItem(description = "Sourdough toast")
-        assertEquals(1, viewModel.uiState.value.sections.size)
+        assertEquals(1, viewModel.uiState.value.daySections.size)
 
         viewModel.deleteItem(itemId)
-        assertTrue(viewModel.uiState.value.sections.isEmpty())
+        assertTrue(viewModel.uiState.value.daySections.isEmpty())
         assertNotNull(viewModel.uiState.value.pendingUndo)
 
         viewModel.undoDelete()
-        assertEquals(1, viewModel.uiState.value.sections.size)
-        assertEquals("Sourdough toast", viewModel.uiState.value.sections.first().items.first().description)
+        assertEquals(1, viewModel.uiState.value.daySections.size)
+        assertEquals("Sourdough toast", viewModel.uiState.value.daySections.first().items.first().description)
         assertNull(viewModel.uiState.value.pendingUndo)
 
         collector.cancel()
@@ -127,6 +154,8 @@ class LogViewModelTest {
             itemRepository = repository,
             clock = clock,
             zoneId = chicagoZone,
+            locale = Locale.US,
+            computationDispatcher = mainDispatcherRule.dispatcher,
             onFinalizeDelete = { item -> finalizedItems.add(item.id) }
         )
         val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
@@ -159,7 +188,7 @@ class LogViewModelTest {
     }
 
     @Test
-    fun typeFilter_appearsOnlyWhenBothTypesExistOrFilterIsActive() = runTest {
+    fun typeFilter_appliesAcrossDayWeekAndMonthAndStaysVisibleWhileActive() = runTest {
         val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect {}
         }
@@ -172,18 +201,60 @@ class LogViewModelTest {
         assertTrue(viewModel.uiState.value.showTypeFilter)
 
         viewModel.onFilterChange(ItemType.DRINK)
-        assertEquals(ItemType.DRINK, viewModel.uiState.value.selectedFilter)
-        assertEquals(listOf("Water"), viewModel.uiState.value.sections.single().items.map { it.description })
+        val drinkState = viewModel.uiState.value
+        assertEquals(ItemType.DRINK, drinkState.selectedFilter)
+        assertEquals(listOf("Water"), drinkState.daySections.single().items.map { it.description })
+        assertEquals(listOf("Water"), drinkState.weekSections.single().days.single().items.map { it.description })
+        val todaySummary = drinkState.monthSections.single().days.first { it.isToday }
+        assertEquals(0, todaySummary.foodCount)
+        assertEquals(1, todaySummary.drinkCount)
 
         // Deleting the last drink while filtered to Drinks keeps the filter bar visible so user can clear it.
         viewModel.deleteItem(drinkId)
-        assertTrue(viewModel.uiState.value.sections.isEmpty())
+        assertTrue(viewModel.uiState.value.daySections.isEmpty())
+        assertTrue(viewModel.uiState.value.weekSections.isEmpty())
+        assertTrue(viewModel.uiState.value.monthSections.isEmpty())
         assertTrue(viewModel.uiState.value.hasAnyItems)
         assertTrue(viewModel.uiState.value.showTypeFilter)
 
         viewModel.onFilterChange(null)
         assertFalse(viewModel.uiState.value.showTypeFilter)
-        assertEquals(listOf("Toast"), viewModel.uiState.value.sections.single().items.map { it.description })
+        assertEquals(listOf("Toast"), viewModel.uiState.value.daySections.single().items.map { it.description })
+
+        collector.cancel()
+    }
+
+    @Test
+    fun zoomAndJumpToToday_emitAnchoredScrollCommandsAndZoomInOnSecondTodayTap() = runTest {
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect {}
+        }
+        val olderDate = LocalDate.of(2026, 10, 12)
+        repository.createItem(description = "Soup", consumedAt = Instant.parse("2026-10-12T18:00:00Z"))
+
+        viewModel.onZoomLevelChange(CalendarZoomLevel.MONTH, focalDate = olderDate, focalFraction = 0.25f)
+        val monthState = viewModel.uiState.value
+        assertEquals(CalendarZoomLevel.MONTH, monthState.zoomLevel)
+        assertEquals(olderDate, monthState.anchorDate)
+        assertEquals(CalendarZoomLevel.MONTH, monthState.scrollCommand?.level)
+        assertEquals(olderDate, monthState.scrollCommand?.targetDate)
+        assertEquals(0.25f, monthState.scrollCommand?.focalFraction)
+
+        // First Today tap while Today is off-screen stays in Month view and scrolls to Today.
+        viewModel.onJumpToToday(isTodayVisible = false)
+        assertEquals(CalendarZoomLevel.MONTH, viewModel.uiState.value.zoomLevel)
+        assertEquals(LocalDate.of(2026, 11, 21), viewModel.uiState.value.scrollCommand?.targetDate)
+
+        // Tapping Today again when Today's month is already visible zooms into Day view on Today.
+        viewModel.onJumpToToday(isTodayVisible = true)
+        assertEquals(CalendarZoomLevel.DAY, viewModel.uiState.value.zoomLevel)
+        assertEquals(LocalDate.of(2026, 11, 21), viewModel.uiState.value.scrollCommand?.targetDate)
+
+        // Opening a specific date switches directly to Day view anchored on that date.
+        viewModel.onZoomLevelChange(CalendarZoomLevel.WEEK)
+        viewModel.onOpenDateInDayView(olderDate)
+        assertEquals(CalendarZoomLevel.DAY, viewModel.uiState.value.zoomLevel)
+        assertEquals(olderDate, viewModel.uiState.value.anchorDate)
 
         collector.cancel()
     }

@@ -122,4 +122,29 @@
     <string name="location_picker_error_invalid">OpenStreetMap sent an unexpected response. Try again.</string>
     <string name="location_picker_save_place_cd">Save %1$s</string>
     <string name="location_picker_unsave_place_cd">Remove %1$s from saved places</string>
+    <string name="calendar_zoom_day">Day</string>
+    <string name="calendar_zoom_week">Week</string>
+    <string name="calendar_zoom_month">Month</string>
+    <string name="calendar_zoom_day_view">Day view</string>
+    <string name="calendar_zoom_week_view">Week view</string>
+    <string name="calendar_zoom_month_view">Month view</string>
+    <string name="calendar_zoom_selector_cd">Calendar view: %1$s. Change view</string>
+    <string name="calendar_jump_to_today_cd">Jump to today</string>
+    <string name="calendar_this_week">This week · %1$s</string>
+    <string name="calendar_empty_today">Nothing logged today</string>
+    <string name="calendar_week_more_items">+%1$d</string>
+    <string name="calendar_week_open_day_cd">Open %1$s in day view</string>
+    <string name="calendar_month_cell_no_items">%1$s, no items</string>
+    <string name="calendar_month_cell_today_no_items">%1$s, Today, no items</string>
+    <string name="calendar_month_cell_summary">%1$s, %2$s</string>
+    <string name="calendar_month_cell_today_summary">%1$s, Today, %2$s</string>
+    <string name="calendar_counts_joined">%1$s, %2$s</string>
+    <plurals name="calendar_meal_count">
+        <item quantity="one">%1$d meal</item>
+        <item quantity="other">%1$d meals</item>
+    </plurals>
+    <plurals name="calendar_drink_count">
+        <item quantity="one">%1$d drink</item>
+        <item quantity="other">%1$d drinks</item>
+    </plurals>
 </resources>
