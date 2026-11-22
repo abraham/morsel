@@ -8,6 +8,7 @@ import fyi.morsel.data.db.ItemPhotoEntity
 import fyi.morsel.data.db.ItemWithPhotos
 import fyi.morsel.data.db.MorselDatabase
 import fyi.morsel.data.db.SavedPlaceEntity
+import fyi.morsel.data.osm.OsmCoordinate
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -414,11 +415,11 @@ class ItemRepository(
             "Location latitude and longitude must either both be present or both be null"
         }
         if (latitude != null && longitude != null) {
-            require(latitude.isFinite() && latitude in MIN_LATITUDE..MAX_LATITUDE) {
-                "Location latitude must be within $MIN_LATITUDE..$MAX_LATITUDE (got $latitude)"
+            require(OsmCoordinate.isValidLatitude(latitude)) {
+                "Location latitude must be within -90..90 (got $latitude)"
             }
-            require(longitude.isFinite() && longitude in MIN_LONGITUDE..MAX_LONGITUDE) {
-                "Location longitude must be within $MIN_LONGITUDE..$MAX_LONGITUDE (got $longitude)"
+            require(OsmCoordinate.isValidLongitude(longitude)) {
+                "Location longitude must be within -180..180 (got $longitude)"
             }
         }
 
@@ -563,10 +564,6 @@ class ItemRepository(
         const val DEFAULT_RECENT_LOCATIONS_LIMIT = 10
         val ABANDONED_DRAFT_MIN_AGE: Duration = Duration.ofHours(24)
 
-        private const val MIN_LATITUDE = -90.0
-        private const val MAX_LATITUDE = 90.0
-        private const val MIN_LONGITUDE = -180.0
-        private const val MAX_LONGITUDE = 180.0
         private const val COORD_DEDUP_SCALE = 100_000.0
     }
 }
