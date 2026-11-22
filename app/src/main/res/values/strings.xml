@@ -1,11 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Morsel</string>
-    <string name="empty_log_title">No meals logged yet</string>
-    <string name="empty_log_subtitle">Tap Log food to record your first meal.</string>
+    <string name="empty_log_title">Nothing logged yet</string>
+    <string name="empty_log_subtitle">Tap Log to record your first meal or drink.</string>
+    <string name="empty_filter_food_title">No food logged</string>
+    <string name="empty_filter_drink_title">No drinks logged</string>
+    <string name="action_show_all">Show all</string>
+    <string name="filter_all">All</string>
+    <string name="filter_food">Food</string>
+    <string name="filter_drinks">Drinks</string>
+    <string name="item_type_food">Food</string>
+    <string name="item_type_drink">Drink</string>
     <string name="action_log_food">Log food</string>
+    <string name="action_log_drink">Log drink</string>
+    <string name="action_log_menu_open_cd">Log food or drink</string>
+    <string name="action_log_menu_close_cd">Close log menu</string>
     <string name="action_save">Save</string>
     <string name="action_delete">Delete meal</string>
+    <string name="action_delete_drink">Delete drink</string>
     <string name="action_undo">Undo</string>
     <string name="action_cancel">Cancel</string>
     <string name="action_next">Next</string>
@@ -15,10 +27,16 @@
     <string name="action_keep_editing">Keep editing</string>
     <string name="editor_title_new">Log meal</string>
     <string name="editor_title_edit">Edit meal</string>
+    <string name="editor_title_new_drink">Log drink</string>
+    <string name="editor_title_edit_drink">Edit drink</string>
     <string name="editor_description_label">What did you eat?</string>
     <string name="editor_description_placeholder">Sourdough toast with avocado and eggs…</string>
+    <string name="editor_description_label_drink">What did you drink?</string>
+    <string name="editor_description_placeholder_drink">Oat milk latte, sparkling water…</string>
     <string name="editor_eaten_at_label">Eaten at</string>
     <string name="editor_eaten_at_cd">Change eaten time: %1$s</string>
+    <string name="editor_drunk_at_label">Drunk at</string>
+    <string name="editor_drunk_at_cd">Change drink time: %1$s</string>
     <string name="editor_time_picker_title">Select time</string>
     <string name="editor_metadata_created_edited">Created %1$s · Edited %2$s</string>
     <string name="editor_discard_title">Discard changes?</string>
@@ -27,6 +45,7 @@
     <string name="day_yesterday">Yesterday</string>
     <string name="date_time_joined">%1$s · %2$s</string>
     <string name="snackbar_meal_deleted">Meal deleted</string>
+    <string name="snackbar_drink_deleted">Drink deleted</string>
     <string name="capture_skip_photo">Skip photo</string>
     <string name="capture_gallery">Gallery</string>
     <string name="capture_shutter_cd">Take photo</string>
@@ -40,22 +59,31 @@
     <string name="capture_done">Done</string>
     <string name="capture_permission_title">Camera access is optional</string>
     <string name="capture_permission_body">Allow camera access to snap your meal, choose from your gallery, or skip photos altogether.</string>
+    <string name="capture_permission_body_drink">Allow camera access to snap your drink, choose from your gallery, or skip photos altogether.</string>
     <string name="capture_grant_permission">Allow camera</string>
     <string name="capture_open_settings">Open settings</string>
     <string name="editor_photos_label">Photos (%1$d/%2$d)</string>
     <string name="editor_add_camera">Take photo</string>
     <string name="editor_add_gallery">Choose photo</string>
     <string name="editor_view_photo_cd">View full-size meal photo</string>
+    <string name="editor_view_drink_photo_cd">View full-size drink photo</string>
     <string name="editor_close_photo_cd">Close full-size photo</string>
     <string name="meal_photo_cd">Meal photo</string>
+    <string name="drink_photo_cd">Drink photo</string>
     <plurals name="meal_photo_with_extra_cd">
         <item quantity="one">Meal photo, plus %1$d more</item>
         <item quantity="other">Meal photo, plus %1$d more</item>
     </plurals>
+    <plurals name="drink_photo_with_extra_cd">
+        <item quantity="one">Drink photo, plus %1$d more</item>
+        <item quantity="other">Drink photo, plus %1$d more</item>
+    </plurals>
     <string name="meal_photo_extra_badge">+%1$d</string>
     <string name="photo_import_error">Could not save photo. Please try again.</string>
     <string name="editor_save_error">Could not save meal. Please try again.</string>
+    <string name="editor_save_error_drink">Could not save drink. Please try again.</string>
     <string name="editor_delete_error">Could not delete meal. Please try again.</string>
+    <string name="editor_delete_error_drink">Could not delete drink. Please try again.</string>
     <string name="storage_error_title">Can’t open your food log</string>
     <string name="storage_error_body">Morsel couldn’t open its encrypted storage. Make sure your device is unlocked and has free space, then try again.</string>
     <string name="storage_error_unrecoverable_body">The encryption keys that protect your meals and photos are missing or damaged on this device, so they can’t be decrypted. You can try again, or reset Morsel to start over with an empty log.</string>

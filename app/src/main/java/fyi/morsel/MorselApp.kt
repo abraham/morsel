@@ -125,7 +125,7 @@ fun MorselApp(
                 uiState = uiState,
                 zoneId = zoneId,
                 imageLoader = imageLoader,
-                onAddItem = {
+                onAddFood = {
                     if (photoStore != null) {
                         navController.navigate(
                             CaptureRoute(
@@ -138,6 +138,10 @@ fun MorselApp(
                         navController.navigate(EditorRoute(itemId = null, initialItemType = ItemType.FOOD))
                     }
                 },
+                onAddDrink = {
+                    navController.navigate(EditorRoute(itemId = null, initialItemType = ItemType.DRINK))
+                },
+                onFilterChange = viewModel::onFilterChange,
                 onItemClick = { itemId -> navController.navigate(EditorRoute(itemId = itemId)) },
                 onDeleteItem = viewModel::deleteItem,
                 onUndoDelete = viewModel::undoDelete,
@@ -165,6 +169,7 @@ fun MorselApp(
                 uiState = uiState,
                 imageLoader = imageLoader,
                 returnToEditor = route.returnToEditor,
+                itemType = route.itemType,
                 onCaptureStarted = viewModel::onCaptureStarted,
                 onCapturedJpeg = viewModel::importCapturedJpeg,
                 onCaptureFailed = viewModel::onCaptureFailed,
@@ -250,6 +255,7 @@ fun MorselApp(
                 zoneId = zoneId,
                 imageLoader = imageLoader,
                 canAddFromCamera = photoStore != null,
+                onItemTypeChange = viewModel::onItemTypeChange,
                 onDescriptionChange = viewModel::onDescriptionChange,
                 onConsumedAtChange = viewModel::onConsumedAtChange,
                 onAddFromCamera = { remainingSlots ->

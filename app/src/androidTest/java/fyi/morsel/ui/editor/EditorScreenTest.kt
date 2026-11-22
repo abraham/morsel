@@ -8,6 +8,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -15,6 +18,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.core.app.ActivityOptionsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import fyi.morsel.data.ItemType
 import fyi.morsel.ui.theme.MorselTheme
 import java.time.Clock
 import java.time.Instant
@@ -56,6 +60,7 @@ class EditorScreenTest {
                         zoneId = ZoneOffset.UTC,
                         imageLoader = null,
                         canAddFromCamera = false,
+                        onItemTypeChange = { uiState = uiState.copy(itemType = it) },
                         onDescriptionChange = { uiState = uiState.copy(description = it) },
                         onConsumedAtChange = {},
                         onAddFromCamera = {},
@@ -77,6 +82,54 @@ class EditorScreenTest {
         // A launcher re-registered during recomposition launches with a different contract instance.
         assertEquals(2, registry.launchedContracts.size)
         assertSame(registry.launchedContracts[0], registry.launchedContracts[1])
+    }
+
+    @Test
+    fun connectedTypeButtons_switchBetweenFoodAndDrinkWhilePreservingText() {
+        val now = Instant.parse("2026-11-21T12:00:00Z")
+        var uiState by mutableStateOf(
+            EditorUiState(
+                isEditMode = false,
+                isLoading = false,
+                itemType = ItemType.FOOD,
+                description = "Matcha",
+                consumedAt = now
+            )
+        )
+
+        composeRule.setContent {
+            MorselTheme(dynamicColor = false) {
+                EditorScreen(
+                    uiState = uiState,
+                    clock = Clock.fixed(now, ZoneOffset.UTC),
+                    zoneId = ZoneOffset.UTC,
+                    imageLoader = null,
+                    canAddFromCamera = false,
+                    onItemTypeChange = { uiState = uiState.copy(itemType = it) },
+                    onDescriptionChange = { uiState = uiState.copy(description = it) },
+                    onConsumedAtChange = {},
+                    onAddFromCamera = {},
+                    onAddFromGallery = {},
+                    onRemovePhoto = {},
+                    onSave = {},
+                    onDelete = {},
+                    onDiscardAndNavigateBack = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Food").assertIsOn()
+        composeRule.onNodeWithText("Drink").assertIsOff()
+        composeRule.onNodeWithText("What did you eat?").assertIsDisplayed()
+        composeRule.onNodeWithText("Eaten at").assertIsDisplayed()
+
+        composeRule.onNodeWithText("Drink").performClick()
+        composeRule.onNodeWithText("Food").assertIsOff()
+        composeRule.onNodeWithText("Drink").assertIsOn()
+        composeRule.onNodeWithText("What did you drink?").assertIsDisplayed()
+        composeRule.onNodeWithText("Drunk at").assertIsDisplayed()
+        composeRule.onNodeWithText("Matcha").assertIsDisplayed()
+        assertEquals(ItemType.DRINK, uiState.itemType)
     }
 }
 

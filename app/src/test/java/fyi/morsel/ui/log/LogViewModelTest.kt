@@ -2,6 +2,7 @@ package fyi.morsel.ui.log
 
 import fyi.morsel.data.FakeItemDao
 import fyi.morsel.data.ItemRepository
+import fyi.morsel.data.ItemType
 import fyi.morsel.data.MutableClock
 import fyi.morsel.data.RecordingTransactionRunner
 import fyi.morsel.ui.MainDispatcherRule
@@ -15,6 +16,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -152,6 +154,36 @@ class LogViewModelTest {
         vm.dismissUndo(secondEventId)
         assertNull(vm.uiState.value.pendingUndo)
         assertEquals(listOf(firstId, secondId), finalizedItems)
+
+        collector.cancel()
+    }
+
+    @Test
+    fun typeFilter_appearsOnlyWhenBothTypesExistOrFilterIsActive() = runTest {
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect {}
+        }
+
+        repository.createItem(type = ItemType.FOOD, description = "Toast")
+        assertFalse(viewModel.uiState.value.showTypeFilter)
+        assertTrue(viewModel.uiState.value.hasAnyItems)
+
+        val drinkId = repository.createItem(type = ItemType.DRINK, description = "Water")
+        assertTrue(viewModel.uiState.value.showTypeFilter)
+
+        viewModel.onFilterChange(ItemType.DRINK)
+        assertEquals(ItemType.DRINK, viewModel.uiState.value.selectedFilter)
+        assertEquals(listOf("Water"), viewModel.uiState.value.sections.single().items.map { it.description })
+
+        // Deleting the last drink while filtered to Drinks keeps the filter bar visible so user can clear it.
+        viewModel.deleteItem(drinkId)
+        assertTrue(viewModel.uiState.value.sections.isEmpty())
+        assertTrue(viewModel.uiState.value.hasAnyItems)
+        assertTrue(viewModel.uiState.value.showTypeFilter)
+
+        viewModel.onFilterChange(null)
+        assertFalse(viewModel.uiState.value.showTypeFilter)
+        assertEquals(listOf("Toast"), viewModel.uiState.value.sections.single().items.map { it.description })
 
         collector.cancel()
     }

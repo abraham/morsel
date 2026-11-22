@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import fyi.morsel.data.ItemRepository
+import fyi.morsel.data.ItemType
 import fyi.morsel.data.LogItem
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.DayHeaderLabel
@@ -27,6 +28,9 @@ data class PendingUndoDelete(val eventId: Long, val item: LogItem)
 data class LogUiState(
     val isLoading: Boolean = true,
     val sections: List<ItemDaySection> = emptyList(),
+    val selectedFilter: ItemType? = null,
+    val showTypeFilter: Boolean = false,
+    val hasAnyItems: Boolean = false,
     val pendingUndo: PendingUndoDelete? = null
 )
 
@@ -38,19 +42,27 @@ class LogViewModel(
 ) : ViewModel() {
     private var nextUndoEventId = 0L
     private val pendingUndo = MutableStateFlow<PendingUndoDelete?>(null)
+    private val selectedFilter = MutableStateFlow<ItemType?>(null)
 
     // A new value (even with the same zone) re-evaluates "today", e.g. after midnight.
     private val timeContext = MutableStateFlow(TimeContext(zoneId, revision = 0))
 
     val uiState: StateFlow<LogUiState> = combine(
         itemRepository.observeItems(),
+        selectedFilter,
         pendingUndo,
         timeContext
-    ) { items, undo, time ->
+    ) { items, filter, undo, time ->
         val today = clock.instant().atZone(time.zoneId).toLocalDate()
+        val hasFood = items.any { it.type == ItemType.FOOD }
+        val hasDrink = items.any { it.type == ItemType.DRINK }
+        val filteredItems = if (filter == null) items else items.filter { it.type == filter }
         LogUiState(
             isLoading = false,
-            sections = groupItemsByDay(items, today, time.zoneId),
+            sections = groupItemsByDay(filteredItems, today, time.zoneId),
+            selectedFilter = filter,
+            showTypeFilter = (hasFood && hasDrink) || filter != null,
+            hasAnyItems = items.isNotEmpty(),
             pendingUndo = undo
         )
     }.stateIn(
@@ -58,6 +70,10 @@ class LogViewModel(
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = LogUiState(isLoading = true)
     )
+
+    fun onFilterChange(filter: ItemType?) {
+        selectedFilter.value = filter
+    }
 
     /** Call when the date, wall-clock time, or time zone changes so day headers stay correct. */
     fun onTimeChanged(zoneId: ZoneId) {

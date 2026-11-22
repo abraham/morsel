@@ -83,6 +83,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import fyi.morsel.R
+import fyi.morsel.data.ItemType
 import fyi.morsel.data.photo.EncryptedPhotoRequest
 import fyi.morsel.ui.common.DarkSystemBarsEffect
 import java.util.concurrent.Executor
@@ -102,7 +103,8 @@ fun CaptureScreen(
     onSkip: () -> Unit,
     onNext: (List<String>) -> Unit,
     onCancel: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    itemType: ItemType = ItemType.FOOD
 ) {
     val context = LocalContext.current
     val activity = LocalActivity.current
@@ -177,6 +179,7 @@ fun CaptureScreen(
             )
         } else {
             CameraPermissionFallback(
+                itemType = itemType,
                 permissionDenied = !hasCameraPermission,
                 permissionPermanentlyDenied = permissionPermanentlyDenied,
                 onRequestPermission = {
@@ -440,6 +443,7 @@ private fun CameraPreviewView(
 
 @Composable
 private fun CameraPermissionFallback(
+    itemType: ItemType,
     permissionDenied: Boolean,
     permissionPermanentlyDenied: Boolean,
     onRequestPermission: () -> Unit,
@@ -467,7 +471,12 @@ private fun CameraPermissionFallback(
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = stringResource(R.string.capture_permission_body),
+            text = stringResource(
+                when (itemType) {
+                    ItemType.FOOD -> R.string.capture_permission_body
+                    ItemType.DRINK -> R.string.capture_permission_body_drink
+                }
+            ),
             style = MaterialTheme.typography.bodyLarge,
             color = Color.White.copy(alpha = 0.78f),
             textAlign = TextAlign.Center

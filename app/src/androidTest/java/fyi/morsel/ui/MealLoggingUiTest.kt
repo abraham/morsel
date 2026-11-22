@@ -71,9 +71,10 @@ class MealLoggingUiTest {
         }
 
         // Empty state is shown initially.
-        awaitDisplayed("No meals logged yet")
+        awaitDisplayed("Nothing logged yet")
 
-        // Create a meal.
+        // Create a meal via the FAB menu.
+        composeRule.onNodeWithContentDescription("Log food or drink").performClick()
         composeRule.onNodeWithText("Log food", useUnmergedTree = true).performClick()
         composeRule.onNodeWithText("Save").assertIsNotEnabled()
         composeRule.onNodeWithText("What did you eat?").performTextInput("Avocado toast")
@@ -100,6 +101,54 @@ class MealLoggingUiTest {
         composeRule.onNodeWithText("Undo").performClick()
 
         composeRule.onNodeWithText("Avocado toast with egg").assertIsDisplayed()
+    }
+
+    @Test
+    fun createFilterSwitchAndDeleteDrinkFlow() {
+        composeRule.setContent {
+            MorselTheme(dynamicColor = false) {
+                MorselApp(
+                    itemRepository = repository,
+                    clock = fixedClock,
+                    fixedZoneId = ZoneOffset.UTC
+                )
+            }
+        }
+
+        awaitDisplayed("Nothing logged yet")
+
+        // Log a drink directly into the editor.
+        composeRule.onNodeWithContentDescription("Log food or drink").performClick()
+        composeRule.onNodeWithText("Log drink", useUnmergedTree = true).performClick()
+        composeRule.onNodeWithText("Log drink").assertIsDisplayed()
+        composeRule.onNodeWithText("What did you drink?").performTextInput("Oat milk latte")
+        composeRule.onNodeWithText("Save").assertIsEnabled().performClick()
+
+        composeRule.onNodeWithText("Oat milk latte").assertIsDisplayed()
+
+        // Log a meal so both types exist and the type filter appears.
+        composeRule.onNodeWithContentDescription("Log food or drink").performClick()
+        composeRule.onNodeWithText("Log food", useUnmergedTree = true).performClick()
+        composeRule.onNodeWithText("What did you eat?").performTextInput("Sourdough toast")
+        composeRule.onNodeWithText("Save").performClick()
+
+        composeRule.onNodeWithText("Sourdough toast").assertIsDisplayed()
+        composeRule.onNodeWithText("Drinks").assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("Oat milk latte").assertIsDisplayed()
+        composeRule.onNodeWithText("Sourdough toast").assertDoesNotExist()
+
+        // Edit the drink, switch types and back, delete, and undo.
+        composeRule.onNodeWithText("Oat milk latte").performClick()
+        composeRule.onNodeWithText("Edit drink").assertIsDisplayed()
+        composeRule.onNodeWithText("Food").performClick()
+        composeRule.onNodeWithText("Edit meal").assertIsDisplayed()
+        composeRule.onNodeWithText("Drink").performClick()
+        composeRule.onNodeWithText("Edit drink").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Delete drink").performClick()
+
+        composeRule.onNodeWithText("Drink deleted").assertIsDisplayed()
+        composeRule.onNodeWithText("Undo").performClick()
+        composeRule.onNodeWithText("Oat milk latte").assertIsDisplayed()
     }
 
     @Test
