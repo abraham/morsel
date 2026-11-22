@@ -6,20 +6,26 @@ import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import fyi.morsel.data.EncryptionTestFixture
 import fyi.morsel.data.MealRepository
 import fyi.morsel.data.RoomTransactionRunner
+import fyi.morsel.data.crypto.KeyEncryptionKeys
+import fyi.morsel.data.crypto.UnrecoverableKeyException
+import fyi.morsel.data.crypto.WrappedSecret
 import java.io.File
-import java.security.KeyStore
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
-import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import net.zetetic.database.sqlcipher.SQLiteDatabase
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -28,8 +34,8 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class MorselDatabaseTest {
     private lateinit var context: Context
+    private lateinit var fixture: EncryptionTestFixture
     private lateinit var dbName: String
-    private lateinit var keyAlias: String
     private lateinit var keyFile: File
     private lateinit var keyProvider: DatabaseKeyProvider
     private var database: MorselDatabase? = null
@@ -37,26 +43,17 @@ class MorselDatabaseTest {
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
-        val suffix = UUID.randomUUID().toString()
-        dbName = "test_morsel_$suffix.db"
-        keyAlias = "fyi.morsel.test.db_key.$suffix"
-        keyFile = File(context.noBackupFilesDir, "test_key_$suffix.key")
-        keyProvider = DatabaseKeyProvider(
-            keyFile = keyFile,
-            keyWrapper = AndroidKeystoreKeyWrapper(keyAlias)
-        )
+        fixture = EncryptionTestFixture(context)
+        dbName = fixture.databaseName
+        keyFile = fixture.databaseKeyFile
+        keyProvider = fixture.databaseKeyProvider()
         database = MorselDatabase.create(context, keyProvider, databaseName = dbName)
     }
 
     @After
     fun tearDown() {
         database?.close()
-        context.deleteDatabase(dbName)
-        keyFile.delete()
-        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        if (keyStore.containsAlias(keyAlias)) {
-            keyStore.deleteEntry(keyAlias)
-        }
+        fixture.cleanUp()
     }
 
     @Test
@@ -134,8 +131,8 @@ class MorselDatabaseTest {
         database?.close()
         assertFalse(keyFile.exists())
 
-        val keyWrapper = ThreadRecordingKeyWrapper(AndroidKeystoreKeyWrapper(keyAlias))
-        val provider = DatabaseKeyProvider(keyFile = keyFile, keyWrapper = keyWrapper)
+        val keyWrapper = ThreadRecordingKeks(fixture.databaseKeks)
+        val provider = fixture.databaseKeyProvider(keyWrapper)
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             database = MorselDatabase.create(context, provider, databaseName = dbName)
         }
@@ -167,6 +164,159 @@ class MorselDatabaseTest {
         assertEquals(1, count)
     }
 
+    @Test
+    fun everyConnection_usesRawKeyModeAndAntiLeakagePragmas() {
+        val helper = database!!.openHelper
+        helper.writableDatabase.execSQL(
+            "INSERT INTO meals (description, eaten_at, created_at, updated_at) VALUES ('Raw', 1, 1, 1)"
+        )
+        assertConnectionPragmas()
+        // Pragmas are per connection, so they must be reapplied when the connection is reopened.
+        helper.close()
+        assertConnectionPragmas()
+        helper.close()
+
+        val key = keyProvider.getOrCreateKey()
+        try {
+            // Raw-key mode: the key spec opens the file directly; the same bytes as a passphrase don't.
+            assertTrue(opensWith(rawKeySpec(key)))
+            assertFalse(opensWith(key.copyOf()))
+        } finally {
+            key.fill(0)
+        }
+    }
+
+    @Test
+    fun missingKek_failsClosedWithoutDeletingDataOrMintingKeys() = runTest {
+        database!!.mealDao().insertMeal(MealEntity(description = "Kept", eatenAt = 1, createdAt = 1, updatedAt = 1))
+        database!!.close()
+        val keyFileBefore = keyFile.readBytes()
+
+        fixture.databaseKeks.deleteAll()
+        database = MorselDatabase.create(context, fixture.databaseKeyProvider(), databaseName = dbName)
+        val error = assertThrows(Exception::class.java) { database!!.openHelper.writableDatabase }
+        assertNotNull(generateSequence<Throwable>(error) { it.cause }.firstOrNull { it is UnrecoverableKeyException })
+
+        assertTrue(context.getDatabasePath(dbName).exists())
+        assertArrayEquals(keyFileBefore, keyFile.readBytes())
+    }
+
+    @Test
+    fun rotateDatabaseKey_rekeysDatabaseAndKeepsData() = runTest {
+        // Uses the raw helper, like reopeningConnection_rekeysAfterFirstConnectionWasKeyed, so closing the
+        // helper below doesn't pull the connection out from under Room.
+        val db = database!!
+        val helper = db.openHelper
+        helper.writableDatabase.execSQL(
+            "INSERT INTO meals (description, eaten_at, created_at, updated_at) VALUES ('Rotated', 1, 1, 1)"
+        )
+        val oldKey = keyProvider.getOrCreateKey()
+
+        db.rotateDatabaseKey()
+
+        val newKey = keyProvider.getOrCreateKey()
+        assertFalse(oldKey.contentEquals(newKey))
+        assertFalse(fixture.pendingDatabaseKeyFile.exists())
+        // Reopening keys the new connection from the rotated key.
+        helper.close()
+        assertEquals(
+            1,
+            helper.writableDatabase.query("SELECT COUNT(*) FROM meals").use {
+                it.moveToFirst()
+                it.getInt(0)
+            }
+        )
+        db.close()
+        assertFalse(opensWith(rawKeySpec(oldKey)))
+        assertTrue(opensWith(rawKeySpec(newKey)))
+
+        // A fresh instance (next app launch) opens with the rotated key too.
+        database = MorselDatabase.create(context, fixture.databaseKeyProvider(), databaseName = dbName)
+        assertEquals(1, database!!.mealDao().observeMealsWithPhotos().first().size)
+    }
+
+    @Test
+    fun interruptedRotationBeforeRekey_isAbandonedOnNextOpen() = runTest {
+        database!!.mealDao().insertMeal(MealEntity(description = "Safe", eatenAt = 1, createdAt = 1, updatedAt = 1))
+        database!!.close()
+        val committedKey = keyProvider.getOrCreateKey()
+
+        // Power loss right after the pending key was written, before PRAGMA rekey ran.
+        keyProvider.beginRotation().fill(0)
+        database = MorselDatabase.create(context, fixture.databaseKeyProvider(), databaseName = dbName)
+
+        assertEquals(1, database!!.mealDao().observeMealsWithPhotos().first().size)
+        assertFalse(fixture.pendingDatabaseKeyFile.exists())
+        assertArrayEquals(committedKey, keyProvider.getOrCreateKey())
+    }
+
+    @Test
+    fun interruptedRotationAfterRekey_isCommittedOnNextOpen() = runTest {
+        database!!.mealDao().insertMeal(MealEntity(description = "Safe", eatenAt = 1, createdAt = 1, updatedAt = 1))
+        database!!.close()
+        val committedKey = keyProvider.getOrCreateKey()
+
+        // Power loss after the database was rekeyed but before the pending key file was committed.
+        val pendingKey = keyProvider.beginRotation()
+        SQLiteDatabase.openDatabase(
+            context.getDatabasePath(dbName).path,
+            rawKeySpec(committedKey),
+            null,
+            SQLiteDatabase.OPEN_READWRITE,
+            null,
+            null
+        ).use { it.changePassword(rawKeySpec(pendingKey)) }
+        database = MorselDatabase.create(context, fixture.databaseKeyProvider(), databaseName = dbName)
+
+        assertEquals(1, database!!.mealDao().observeMealsWithPhotos().first().size)
+        assertFalse(fixture.pendingDatabaseKeyFile.exists())
+        assertArrayEquals(pendingKey, keyProvider.getOrCreateKey())
+    }
+
+    @Test
+    fun unreadablePendingKey_isOnlyDiscardedOnceCommittedKeyOpensDatabase() = runTest {
+        database!!.mealDao().insertMeal(MealEntity(description = "Safe", eatenAt = 1, createdAt = 1, updatedAt = 1))
+        database!!.close()
+        fixture.pendingDatabaseKeyFile.writeBytes(byteArrayOf(1, 0, 1, 12) + ByteArray(40))
+
+        database = MorselDatabase.create(context, fixture.databaseKeyProvider(), databaseName = dbName)
+
+        assertEquals(1, database!!.mealDao().observeMealsWithPhotos().first().size)
+        assertFalse(fixture.pendingDatabaseKeyFile.exists())
+    }
+
+    private fun assertConnectionPragmas() {
+        val db = database!!.openHelper.writableDatabase
+        assertEquals("1", db.pragma("secure_delete"))
+        assertEquals("2", db.pragma("temp_store"))
+        assertEquals("1", db.pragma("cipher_memory_security"))
+        assertEquals("HMAC_SHA512", db.pragma("cipher_hmac_algorithm"))
+        assertEquals("4096", db.pragma("cipher_page_size"))
+        assertEquals("truncate", db.pragma("journal_mode"))
+    }
+
+    private fun androidx.sqlite.db.SupportSQLiteDatabase.pragma(name: String): String =
+        query("PRAGMA $name").use { cursor ->
+            assertTrue("PRAGMA $name returned no rows", cursor.moveToFirst())
+            cursor.getString(0)
+        }
+
+    private fun opensWith(keySpec: ByteArray): Boolean = try {
+        SQLiteDatabase.openDatabase(
+            context.getDatabasePath(dbName).path,
+            keySpec,
+            null,
+            SQLiteDatabase.OPEN_READONLY,
+            null,
+            null
+        ).use { db -> db.rawQuery("SELECT count(*) FROM sqlite_master", null).use { it.moveToFirst() } }
+    } catch (_: android.database.sqlite.SQLiteException) {
+        false
+    }
+
+    private fun rawKeySpec(key: ByteArray) =
+        ByteArray(SqlCipherKeying.RAW_KEY_SPEC_BYTES).also { SqlCipherKeying.encodeRawKeySpec(key, it) }
+
     @Test(expected = SQLiteConstraintException::class)
     fun mealPhotos_enforceUniqueMealIdAndPosition() = runTest {
         val dao = database!!.mealDao()
@@ -188,16 +338,16 @@ class MorselDatabaseTest {
     }
 }
 
-private class ThreadRecordingKeyWrapper(private val delegate: KeyWrapper) : KeyWrapper {
+private class ThreadRecordingKeks(private val delegate: KeyEncryptionKeys) : KeyEncryptionKeys by delegate {
     val callsOnMainThread = CopyOnWriteArrayList<Boolean>()
 
-    override fun encrypt(plaintext: ByteArray): WrappedSecret {
+    override fun wrap(version: Int, plaintext: ByteArray, associatedData: ByteArray): WrappedSecret {
         callsOnMainThread.add(Looper.myLooper() == Looper.getMainLooper())
-        return delegate.encrypt(plaintext)
+        return delegate.wrap(version, plaintext, associatedData)
     }
 
-    override fun decrypt(wrapped: WrappedSecret): ByteArray {
+    override fun unwrap(version: Int, wrapped: WrappedSecret, associatedData: ByteArray): ByteArray {
         callsOnMainThread.add(Looper.myLooper() == Looper.getMainLooper())
-        return delegate.decrypt(wrapped)
+        return delegate.unwrap(version, wrapped, associatedData)
     }
 }

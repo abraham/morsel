@@ -1,13 +1,11 @@
 package fyi.morsel.data.photo
 
-import com.google.crypto.tink.KeysetHandle
-import com.google.crypto.tink.RegistryConfiguration
-import com.google.crypto.tink.StreamingAead
-import com.google.crypto.tink.streamingaead.PredefinedStreamingAeadParameters
-import com.google.crypto.tink.streamingaead.StreamingAeadConfig
+import fyi.morsel.data.crypto.InMemoryKeyEncryptionKeys
+import fyi.morsel.data.crypto.WrappedKeyFile
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.nio.file.Files
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -36,18 +34,12 @@ class PhotoStoreTest {
 
     @Before
     fun setUp() {
-        StreamingAeadConfig.register()
-        val keysetHandle = KeysetHandle.newBuilder()
-            .addEntry(
-                KeysetHandle.generateEntryFromParameters(
-                    PredefinedStreamingAeadParameters.AES256_GCM_HKDF_4KB
-                )
-                    .withRandomId()
-                    .makePrimary()
-            )
-            .build()
-        val aead = keysetHandle.getPrimitive(RegistryConfiguration.get(), StreamingAead::class.java)
-        cipher = TinkStreamingPhotoCipher { aead }
+        val keysetFile = File(tempFolder.root, WrappedPhotoKeysetSource.KEYSET_FILE_NAME)
+        val keysets = WrappedPhotoKeysetSource(
+            WrappedKeyFile(lazyOf(keysetFile), WrappedPhotoKeysetSource.KEY_DOMAIN, InMemoryKeyEncryptionKeys()),
+            hasEncryptedPhotos = { false }
+        )
+        cipher = TinkStreamingPhotoCipher(keysets)
         photosDir = File(tempFolder.root, PhotoStore.PHOTOS_DIR_NAME)
     }
 
@@ -101,6 +93,38 @@ class PhotoStoreTest {
         assertTrue(File(photosDir, "original.enc").renameTo(renamed))
 
         store.openDecryptedStream("swapped.enc", thumbnail = false).use { it.readBytes() }
+    }
+
+    @Test(expected = IOException::class)
+    fun openDecryptedStream_failsWhenThumbnailIsSwappedWithFullPhoto() = runTest {
+        val store = PhotoStore(
+            photosDirectory = lazyOf(photosDir),
+            photoCipher = cipher,
+            photoProcessor = StubPhotoProcessor("full".toByteArray(), "thumb".toByteArray()),
+            ioDispatcher = StandardTestDispatcher(testScheduler),
+            fileNameGenerator = { "meal.enc" }
+        )
+        store.importJpeg("full".toByteArray())
+
+        // Put the thumbnail ciphertext where the full photo belongs: the role in the AAD must not match.
+        val full = File(photosDir, "meal.enc")
+        File(photosDir, PhotoStore.thumbnailFileName("meal.enc")).copyTo(full, overwrite = true)
+
+        store.openDecryptedStream("meal.enc", thumbnail = false).use { it.readBytes() }
+    }
+
+    @Test
+    fun openDecryptedStream_rejectsSymlinkResolvingOutsidePhotosDirectory() {
+        photosDir.mkdirs()
+        val outside = File(tempFolder.root, "outside.enc").apply { writeBytes(byteArrayOf(1)) }
+        Files.createSymbolicLink(File(photosDir, "link.enc").toPath(), outside.toPath())
+        val store = PhotoStore(
+            photosDirectory = lazyOf(photosDir),
+            photoCipher = cipher,
+            photoProcessor = StubPhotoProcessor(ByteArray(0), ByteArray(0))
+        )
+
+        assertThrows(IllegalArgumentException::class.java) { store.openDecryptedStream("link.enc") }
     }
 
     @Test

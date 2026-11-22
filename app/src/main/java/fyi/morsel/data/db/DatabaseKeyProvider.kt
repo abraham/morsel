@@ -1,181 +1,133 @@
 package fyi.morsel.data.db
 
 import android.content.Context
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
-import fyi.morsel.data.writeFileAtomically
+import fyi.morsel.data.crypto.AndroidKeystoreKeyEncryptionKeys
+import fyi.morsel.data.crypto.KeyEncryptionKeys
+import fyi.morsel.data.crypto.UnrecoverableKeyException
+import fyi.morsel.data.crypto.WrappedKeyFile
+import fyi.morsel.data.moveFileAtomically
 import java.io.File
-import java.io.IOException
-import java.security.KeyStore
-import java.security.ProviderException
 import java.security.SecureRandom
-import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
-
-interface KeyWrapper {
-    fun encrypt(plaintext: ByteArray): WrappedSecret
-    fun decrypt(wrapped: WrappedSecret): ByteArray
-}
-
-class WrappedSecret(val iv: ByteArray, val ciphertext: ByteArray)
 
 /**
- * Wraps and unwraps secrets using a non-exportable AES-256-GCM key in Android Keystore, backed by
- * StrongBox when the device has it.
- */
-class AndroidKeystoreKeyWrapper(private val keyAlias: String = DEFAULT_KEY_ALIAS) : KeyWrapper {
-    override fun encrypt(plaintext: ByteArray): WrappedSecret {
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
-        val ciphertext = cipher.doFinal(plaintext)
-        return WrappedSecret(iv = cipher.iv, ciphertext = ciphertext)
-    }
-
-    override fun decrypt(wrapped: WrappedSecret): ByteArray {
-        val secretKey = getExistingSecretKey()
-            ?: throw IllegalStateException("Keystore key '$keyAlias' is missing")
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(GCM_TAG_BITS, wrapped.iv))
-        return cipher.doFinal(wrapped.ciphertext)
-    }
-
-    private fun getOrCreateSecretKey(): SecretKey {
-        getExistingSecretKey()?.let { return it }
-
-        return try {
-            generateSecretKey(strongBoxBacked = true)
-        } catch (_: ProviderException) {
-            // Most devices have no StrongBox (StrongBoxUnavailableException) or it can't create
-            // this key type; fall back to the TEE-backed Keystore.
-            generateSecretKey(strongBoxBacked = false)
-        }
-    }
-
-    private fun generateSecretKey(strongBoxBacked: Boolean): SecretKey {
-        val specBuilder = KeyGenParameterSpec.Builder(
-            keyAlias,
-            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
-        )
-            .setKeySize(KEY_SIZE_BITS)
-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-            .setRandomizedEncryptionRequired(true)
-        if (strongBoxBacked) {
-            specBuilder.setIsStrongBoxBacked(true)
-        }
-        val keyGenerator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
-        keyGenerator.init(specBuilder.build())
-        return keyGenerator.generateKey()
-    }
-
-    private fun getExistingSecretKey(): SecretKey? {
-        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        return keyStore.getKey(keyAlias, null) as? SecretKey
-    }
-
-    companion object {
-        const val DEFAULT_KEY_ALIAS = "fyi.morsel.db.master_key"
-        private const val ANDROID_KEYSTORE = "AndroidKeyStore"
-        private const val TRANSFORMATION = "AES/GCM/NoPadding"
-        private const val KEY_SIZE_BITS = 256
-        private const val GCM_TAG_BITS = 128
-    }
-}
-
-/**
- * Provides a persistent 32-byte SQLCipher passphrase encrypted at rest in [noBackupFilesDir].
- * Callers are responsible for zeroing the returned [ByteArray] once handed off to SQLCipher.
+ * Owns the random 256-bit SQLCipher database key (DBK), stored wrapped by a Keystore KEK in
+ * `noBackupFilesDir`. Callers must zero every returned [ByteArray] once they're done with it.
+ *
+ * Key rotation is two-phase so power loss can't strand the database: the new key is first written to a
+ * pending file, the database is rekeyed, and only then is the pending file moved over the committed one.
  */
 class DatabaseKeyProvider(
-    private val keyFile: File,
-    private val keyWrapper: KeyWrapper,
+    private val keyFile: WrappedKeyFile,
+    private val pendingKeyFile: WrappedKeyFile,
+    databaseFile: Lazy<File>,
     private val secureRandom: SecureRandom = SecureRandom()
 ) {
+    private val databaseFile: File by databaseFile
     private val lock = Any()
 
-    fun getOrCreatePassphrase(): ByteArray = synchronized(lock) {
+    // Serializes whole rotations. Separate from [lock] because a rekey calls into SQLCipher, which may open a
+    // connection whose preKey needs [lock].
+    private val rotationLock = Any()
+
+    internal fun <T> withRotationLock(block: () -> T): T = synchronized(rotationLock, block)
+
+    fun getOrCreateKey(): ByteArray = synchronized(lock) {
         if (keyFile.exists()) {
-            return@synchronized loadPassphrase()
+            return@synchronized readValidated(keyFile)
         }
-
-        val passphrase = ByteArray(PASSPHRASE_BYTES)
-        secureRandom.nextBytes(passphrase)
+        // SQLite creates an empty file before the connection is keyed, so only a non-empty file holds data.
+        if (databaseFile.length() > 0) {
+            // Never mint a new key for an existing database: it would silently orphan the user's data.
+            throw UnrecoverableKeyException("Database exists but its key file is missing")
+        }
+        val key = newKey()
         try {
-            val wrapped = keyWrapper.encrypt(passphrase)
-            writeAtomically(encode(wrapped))
-            return@synchronized passphrase.copyOf()
+            keyFile.write(key, WrappedKeyFile.FIRST_KEK_VERSION)
+            key.copyOf()
         } finally {
-            passphrase.fill(0)
+            key.fill(0)
         }
     }
 
-    private fun loadPassphrase(): ByteArray {
-        val encoded = keyFile.readBytes()
-        val wrapped = decode(encoded)
-        val passphrase = keyWrapper.decrypt(wrapped)
-        if (passphrase.size != PASSPHRASE_BYTES) {
-            passphrase.fill(0)
-            throw IOException("Unexpected database passphrase length: ${passphrase.size}")
+    /**
+     * Re-wraps the DBK under a new Keystore KEK without touching the database. Refused while a rekey is
+     * pending: the pending DBK is wrapped under the current KEK, which this would delete.
+     */
+    fun rotateKek(): Int = withRotationLock {
+        synchronized(lock) {
+            check(!pendingKeyFile.exists()) { "A database key rotation is pending" }
+            keyFile.rotateKek()
         }
-        return passphrase
     }
 
-    private fun writeAtomically(bytes: ByteArray) {
-        val parent = keyFile.absoluteFile.parentFile
-        if (parent != null && !parent.exists() && !parent.mkdirs()) {
-            throw IOException("Failed to create key directory: $parent")
+    /** Phase one of a rekey: generates and durably stores the next DBK, which is returned. */
+    internal fun beginRotation(): ByteArray = synchronized(lock) {
+        val key = newKey()
+        try {
+            pendingKeyFile.write(key, keyFile.kekVersion())
+            key.copyOf()
+        } finally {
+            key.fill(0)
         }
-        // Losing this file after the database is created would make the database unreadable, so the
-        // write must be durable, not just atomic.
-        writeFileAtomically(keyFile) { it.write(bytes) }
     }
 
-    private fun encode(wrapped: WrappedSecret): ByteArray {
-        require(wrapped.iv.isNotEmpty() && wrapped.iv.size <= MAX_IV_LENGTH) {
-            "Invalid IV length: ${wrapped.iv.size}"
-        }
-        require(wrapped.ciphertext.isNotEmpty()) { "Ciphertext must not be empty" }
-
-        val output = ByteArray(HEADER_BYTES + wrapped.iv.size + wrapped.ciphertext.size)
-        output[0] = FORMAT_VERSION
-        output[1] = wrapped.iv.size.toByte()
-        wrapped.iv.copyInto(output, destinationOffset = HEADER_BYTES)
-        wrapped.ciphertext.copyInto(output, destinationOffset = HEADER_BYTES + wrapped.iv.size)
-        return output
+    /** Phase two, once the database has been rekeyed: the pending DBK becomes the committed one. */
+    internal fun commitRotation() = synchronized(lock) {
+        moveFileAtomically(pendingKeyFile.file, keyFile.file)
     }
 
-    private fun decode(bytes: ByteArray): WrappedSecret {
-        if (bytes.size <= HEADER_BYTES) {
-            throw IOException("Wrapped key file is truncated")
+    internal fun abandonRotation() = synchronized(lock) {
+        pendingKeyFile.delete()
+    }
+
+    /** Deletes the wrapped keys and their KEKs. Only for an explicit, user-confirmed reset. */
+    fun destroy() = synchronized(lock) {
+        pendingKeyFile.delete()
+        keyFile.destroy()
+    }
+
+    internal fun hasPendingRotation(): Boolean = synchronized(lock) { pendingKeyFile.exists() }
+
+    /** The DBK of an interrupted rotation. Throws [UnrecoverableKeyException] if it can't be read. */
+    internal fun pendingKey(): ByteArray = synchronized(lock) { readValidated(pendingKeyFile) }
+
+    private fun newKey(): ByteArray = ByteArray(KEY_BYTES).also(secureRandom::nextBytes)
+
+    private fun readValidated(file: WrappedKeyFile): ByteArray {
+        val key = file.read()
+        if (key.size != KEY_BYTES) {
+            key.fill(0)
+            throw UnrecoverableKeyException("Unexpected database key length: ${key.size}")
         }
-        val version = bytes[0]
-        if (version != FORMAT_VERSION) {
-            throw IOException("Unsupported wrapped key format version: $version")
-        }
-        val ivLength = bytes[1].toInt() and 0xFF
-        if (ivLength == 0 || bytes.size <= HEADER_BYTES + ivLength) {
-            throw IOException("Invalid IV length in wrapped key file: $ivLength")
-        }
-        val iv = bytes.copyOfRange(HEADER_BYTES, HEADER_BYTES + ivLength)
-        val ciphertext = bytes.copyOfRange(HEADER_BYTES + ivLength, bytes.size)
-        return WrappedSecret(iv = iv, ciphertext = ciphertext)
+        return key
     }
 
     companion object {
         const val KEY_FILE_NAME = "morsel_db.key"
-        const val PASSPHRASE_BYTES = 32
-        private const val FORMAT_VERSION: Byte = 1
-        private const val HEADER_BYTES = 2
-        private const val MAX_IV_LENGTH = 255
+        const val KEY_BYTES = 32
+        internal const val KEY_DOMAIN = "db-key"
 
-        fun create(context: Context): DatabaseKeyProvider {
-            val keyFile = File(context.applicationContext.noBackupFilesDir, KEY_FILE_NAME)
+        fun create(
+            context: Context,
+            databaseName: String = MorselDatabase.DATABASE_NAME,
+            keks: KeyEncryptionKeys =
+                AndroidKeystoreKeyEncryptionKeys(AndroidKeystoreKeyEncryptionKeys.DATABASE_ALIAS_PREFIX),
+            keyFileName: String = KEY_FILE_NAME
+        ): DatabaseKeyProvider {
+            val appContext = context.applicationContext
+            val noBackupDir = lazy { appContext.noBackupFilesDir }
             return DatabaseKeyProvider(
-                keyFile = keyFile,
-                keyWrapper = AndroidKeystoreKeyWrapper()
+                keyFile = WrappedKeyFile(lazy { File(noBackupDir.value, keyFileName) }, KEY_DOMAIN, keks),
+                // Same domain: the pending envelope is later moved over the committed one as-is.
+                pendingKeyFile = WrappedKeyFile(
+                    lazy { File(noBackupDir.value, "$keyFileName$PENDING_SUFFIX") },
+                    KEY_DOMAIN,
+                    keks
+                ),
+                databaseFile = lazy { appContext.getDatabasePath(databaseName) }
             )
         }
+
+        private const val PENDING_SUFFIX = ".pending"
     }
 }

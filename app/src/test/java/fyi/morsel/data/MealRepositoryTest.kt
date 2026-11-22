@@ -213,4 +213,17 @@ class MealRepositoryTest {
         assertEquals(listOf("pho1.enc", "pho2.enc"), restored.photos.map { it.fileName })
         assertEquals(setOf("pho1.enc", "pho2.enc"), repository.getAllReferencedPhotoFileNames())
     }
+
+    @Test
+    fun sweepAbandonedDrafts_deletesOnlyDraftsUntouchedForGraceWindow() = runTest {
+        val draft = MealDraft("old", mealId = null, "Toast", clock.instant(), clock.instant())
+        repository.saveDraft(draft)
+        clock.advance(MealRepository.ABANDONED_DRAFT_MIN_AGE)
+        repository.saveDraft(draft.copy(id = "recent"))
+
+        assertEquals(1, repository.sweepAbandonedDrafts())
+
+        assertNull(repository.getDraft("old"))
+        assertEquals("Toast", repository.getDraft("recent")?.description)
+    }
 }

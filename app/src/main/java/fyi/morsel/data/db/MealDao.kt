@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
+import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -38,4 +39,16 @@ interface MealDao {
 
     @Query("SELECT file_name FROM meal_photos")
     suspend fun getAllPhotoFileNames(): List<String>
+
+    @Upsert
+    suspend fun upsertDraft(draft: MealDraftEntity)
+
+    @Query("SELECT * FROM meal_drafts WHERE id = :draftId")
+    suspend fun getDraft(draftId: String): MealDraftEntity?
+
+    @Query("DELETE FROM meal_drafts WHERE id = :draftId")
+    suspend fun deleteDraft(draftId: String)
+
+    @Query("DELETE FROM meal_drafts WHERE updated_at <= :cutoffMillis")
+    suspend fun deleteDraftsUpdatedBefore(cutoffMillis: Long): Int
 }

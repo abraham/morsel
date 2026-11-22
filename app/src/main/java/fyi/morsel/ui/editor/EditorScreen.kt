@@ -86,6 +86,7 @@ import fyi.morsel.data.photo.EncryptedPhotoRequest
 import fyi.morsel.ui.common.DarkSystemBarsEffect
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.DayHeaderLabel
+import fyi.morsel.ui.common.IncognitoTextInput
 import fyi.morsel.ui.common.MaxContentWidth
 import fyi.morsel.ui.theme.MorselTheme
 import java.time.Clock
@@ -256,18 +257,20 @@ fun EditorScreen(
                     onRemovePhoto = onRemovePhoto
                 )
 
-                OutlinedTextField(
-                    value = uiState.description,
-                    onValueChange = onDescriptionChange,
-                    label = { Text(text = stringResource(R.string.editor_description_label)) },
-                    placeholder = { Text(text = stringResource(R.string.editor_description_placeholder)) },
-                    minLines = 4,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                    textStyle = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(focusRequester)
-                )
+                IncognitoTextInput {
+                    OutlinedTextField(
+                        value = uiState.description,
+                        onValueChange = onDescriptionChange,
+                        label = { Text(text = stringResource(R.string.editor_description_label)) },
+                        placeholder = { Text(text = stringResource(R.string.editor_description_placeholder)) },
+                        minLines = 4,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                        textStyle = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(focusRequester)
+                    )
+                }
 
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(

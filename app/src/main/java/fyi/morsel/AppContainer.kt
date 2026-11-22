@@ -2,12 +2,15 @@ package fyi.morsel
 
 import android.content.Context
 import coil3.ImageLoader
+import fyi.morsel.data.EncryptedStorage
 import fyi.morsel.data.MealRepository
 import fyi.morsel.data.RoomTransactionRunner
 import fyi.morsel.data.db.DatabaseKeyProvider
 import fyi.morsel.data.db.MorselDatabase
 import fyi.morsel.data.photo.MorselImageLoader
 import fyi.morsel.data.photo.PhotoStore
+import fyi.morsel.data.photo.TinkStreamingPhotoCipher
+import fyi.morsel.data.photo.WrappedPhotoKeysetSource
 import java.time.Clock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,27 +22,60 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
     /** Process-lifetime scope for work that must outlive any single screen. */
     val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    val databaseKeyProvider: DatabaseKeyProvider by lazy {
+    private val photosDirectory = PhotoStore.photosDirectory(appContext)
+
+    private val databaseKeyProvider: DatabaseKeyProvider by lazy {
         DatabaseKeyProvider.create(appContext)
     }
 
-    val database: MorselDatabase by lazy {
-        MorselDatabase.create(appContext, databaseKeyProvider)
-    }
+    private val databaseLock = Any()
+    private var databaseInstance: MorselDatabase? = null
+
+    // Recreated after a storage reset: Room can't keep using a connection that was closed underneath it.
+    val database: MorselDatabase
+        get() = synchronized(databaseLock) {
+            databaseInstance ?: MorselDatabase.create(appContext, databaseKeyProvider).also { databaseInstance = it }
+        }
 
     val mealRepository: MealRepository by lazy {
         MealRepository(
             mealDao = database.mealDao(),
             transactionRunner = RoomTransactionRunner(database),
-            clock = clock
+            clock = clock,
+            externalScope = applicationScope
         )
     }
 
+    private val photoKeysetSource: WrappedPhotoKeysetSource by lazy {
+        WrappedPhotoKeysetSource.create(appContext, photosDirectory)
+    }
+
+    val photoCipher: TinkStreamingPhotoCipher by lazy {
+        TinkStreamingPhotoCipher(photoKeysetSource)
+    }
+
     val photoStore: PhotoStore by lazy {
-        PhotoStore.create(appContext, applicationScope)
+        PhotoStore.create(appContext, applicationScope, photosDirectory, photoCipher)
     }
 
     val imageLoader: ImageLoader by lazy {
         MorselImageLoader.create(appContext, photoStore)
     }
+
+    val storage = EncryptedStorage(
+        openDatabase = { database.openHelper.writableDatabase },
+        loadPhotoKeys = { photoCipher.warmUp() },
+        // Nothing else has used the database or photos yet: screens and cleanup only start once storage is Ready.
+        wipe = {
+            synchronized(databaseLock) {
+                databaseInstance?.close()
+                databaseInstance = null
+            }
+            appContext.deleteDatabase(MorselDatabase.DATABASE_NAME)
+            databaseKeyProvider.destroy()
+            photoKeysetSource.destroy()
+            photoCipher.reset()
+            photosDirectory.value.deleteRecursively()
+        }
+    )
 }

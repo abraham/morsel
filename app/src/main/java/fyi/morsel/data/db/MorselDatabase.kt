@@ -4,20 +4,42 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
-import net.zetetic.database.sqlcipher.SQLiteConnection
-import net.zetetic.database.sqlcipher.SQLiteDatabaseHook
+import androidx.sqlite.db.SupportSQLiteDatabase
+import net.zetetic.database.sqlcipher.SQLiteDatabase
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
 @Database(
     entities = [
         MealEntity::class,
-        MealPhotoEntity::class
+        MealPhotoEntity::class,
+        MealDraftEntity::class
     ],
     version = 1,
     exportSchema = true
 )
 abstract class MorselDatabase : RoomDatabase() {
     abstract fun mealDao(): MealDao
+
+    private var keying: SqlCipherKeying? = null
+
+    /**
+     * Rekeys the database under a new random DBK with a two-phase commit, so power loss at any point leaves
+     * it openable. Must be called while no queries or transactions are running.
+     */
+    fun rotateDatabaseKey() {
+        val keying = checkNotNull(keying) { "Database is not encrypted" }
+        keying.rotateKey(openHelper.writableDatabase as SQLiteDatabase)
+    }
+
+    /**
+     * Room's journal mode only chooses WAL or not; SQLCipher then applies SQLite's default (DELETE) after the
+     * connection is keyed, so TRUNCATE is set explicitly every time a connection opens.
+     */
+    private object TruncateJournalCallback : Callback() {
+        override fun onOpen(db: SupportSQLiteDatabase) {
+            db.query("PRAGMA journal_mode = TRUNCATE").use { it.moveToFirst() }
+        }
+    }
 
     companion object {
         const val DATABASE_NAME = "morsel.db"
@@ -27,40 +49,23 @@ abstract class MorselDatabase : RoomDatabase() {
             keyProvider: DatabaseKeyProvider,
             databaseName: String = DATABASE_NAME
         ): MorselDatabase {
-            // Native library loading and Keystore unwrapping run on Room's query executor when the
-            // database is first opened, keeping them off the main thread during app startup.
+            val appContext = context.applicationContext
+            val keying = SqlCipherKeying(keyProvider)
+            // Native library loading, rotation recovery, and Keystore unwrapping run on Room's query
+            // executor when the database is first opened, keeping them off the main thread at startup.
             val factory = DeferredOpenHelperFactory {
                 System.loadLibrary("sqlcipher")
-
-                // SQLCipher keys every new connection (first open, reopen, extra pool connections)
-                // from this same array. Fill it just before keying and wipe it right after, so each
-                // connection gets the real passphrase without it lingering in memory between opens.
-                val passphraseBuffer = ByteArray(DatabaseKeyProvider.PASSPHRASE_BYTES)
-                val hook = object : SQLiteDatabaseHook {
-                    override fun preKey(connection: SQLiteConnection) {
-                        val passphrase = keyProvider.getOrCreatePassphrase()
-                        try {
-                            passphrase.copyInto(passphraseBuffer)
-                        } finally {
-                            passphrase.fill(0)
-                        }
-                    }
-
-                    override fun postKey(connection: SQLiteConnection) {
-                        passphraseBuffer.fill(0)
-                    }
-                }
-                SupportOpenHelperFactory(passphraseBuffer, hook, false)
+                keying.recoverInterruptedRotation(appContext.getDatabasePath(databaseName))
+                SupportOpenHelperFactory(keying.keySpecBuffer, keying, false)
             }
 
-            return Room.databaseBuilder(
-                context.applicationContext,
-                MorselDatabase::class.java,
-                databaseName
-            )
+            return Room.databaseBuilder(appContext, MorselDatabase::class.java, databaseName)
                 .openHelperFactory(factory)
+                // No -wal/-shm sidecar files left lingering next to the database.
                 .setJournalMode(JournalMode.TRUNCATE)
+                .addCallback(TruncateJournalCallback)
                 .build()
+                .also { it.keying = keying }
         }
     }
 }

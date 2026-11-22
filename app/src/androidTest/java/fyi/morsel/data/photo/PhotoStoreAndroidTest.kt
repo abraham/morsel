@@ -7,10 +7,9 @@ import android.graphics.Color
 import androidx.exifinterface.media.ExifInterface
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import fyi.morsel.data.EncryptionTestFixture
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.security.KeyStore
-import java.util.UUID
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -25,38 +24,25 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class PhotoStoreAndroidTest {
     private lateinit var context: Context
+    private lateinit var fixture: EncryptionTestFixture
     private lateinit var photosDir: File
-    private lateinit var keyAlias: String
-    private lateinit var prefName: String
     private lateinit var photoStore: PhotoStore
 
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
-        val suffix = UUID.randomUUID().toString()
-        photosDir = File(context.cacheDir, "test_photos_$suffix")
-        keyAlias = "fyi.morsel.test.photo_key.$suffix"
-        prefName = "test_photo_keyset_$suffix"
+        fixture = EncryptionTestFixture(context)
+        photosDir = fixture.photosDir
         photoStore = PhotoStore(
             photosDirectory = lazyOf(photosDir),
-            photoCipher = TinkStreamingPhotoCipher.createAndroid(
-                context = context,
-                keysetName = "test_keyset_$suffix",
-                prefFileName = prefName,
-                masterKeyUri = "android-keystore://$keyAlias"
-            ),
+            photoCipher = TinkStreamingPhotoCipher(fixture.photoKeysetSource()),
             photoProcessor = AndroidPhotoProcessor()
         )
     }
 
     @After
     fun tearDown() {
-        photosDir.deleteRecursively()
-        context.deleteSharedPreferences(prefName)
-        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        if (keyStore.containsAlias(keyAlias)) {
-            keyStore.deleteEntry(keyAlias)
-        }
+        fixture.cleanUp()
     }
 
     @Test
@@ -66,6 +52,8 @@ class PhotoStoreAndroidTest {
         val fileName = photoStore.importJpeg(rawJpeg)
         val encryptedFile = File(photosDir, fileName)
         assertTrue(encryptedFile.exists())
+        // The keyset is a wrapped envelope in noBackupFilesDir, not a SharedPreferences entry.
+        assertTrue(fixture.photoKeysetFile.exists())
 
         // File on disk must not be decodable as plaintext JPEG.
         assertNull(BitmapFactory.decodeFile(encryptedFile.absolutePath))

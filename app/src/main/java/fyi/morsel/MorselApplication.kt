@@ -1,6 +1,7 @@
 package fyi.morsel
 
 import android.app.Application
+import android.content.ComponentCallbacks2
 import android.content.pm.ApplicationInfo
 import android.os.StrictMode
 import android.util.Log
@@ -8,7 +9,9 @@ import androidx.core.content.ContextCompat
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
+import fyi.morsel.data.StorageStatus
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class MorselApplication :
@@ -28,15 +31,27 @@ class MorselApplication :
         super.onCreate()
         container = AppContainer(this)
         container.applicationScope.launch {
+            container.storage.check()
+            // Cleanup only runs once the encrypted storage has opened (possibly after a user-confirmed reset).
+            container.storage.status.first { it == StorageStatus.Ready }
             try {
+                container.mealRepository.sweepAbandonedDrafts()
                 val referenced = container.mealRepository.getAllReferencedPhotoFileNames()
                 container.photoStore.sweepOrphans(referenced)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 // Best-effort cleanup; orphans are retried on the next launch.
-                Log.w(TAG, "Orphan photo sweep failed", e)
+                Log.w(TAG, "Orphan cleanup failed", e)
             }
+        }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            // Don't keep decrypted photos in RAM while the app isn't visible.
+            container.imageLoader.memoryCache?.clear()
         }
     }
 

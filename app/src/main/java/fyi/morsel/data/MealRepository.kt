@@ -2,14 +2,22 @@ package fyi.morsel.data
 
 import androidx.room.withTransaction
 import fyi.morsel.data.db.MealDao
+import fyi.morsel.data.db.MealDraftEntity
 import fyi.morsel.data.db.MealEntity
 import fyi.morsel.data.db.MealPhotoEntity
 import fyi.morsel.data.db.MealWithPhotos
 import fyi.morsel.data.db.MorselDatabase
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 interface TransactionRunner {
     suspend fun <T> runInTransaction(block: suspend () -> T): T
@@ -22,7 +30,8 @@ class RoomTransactionRunner(private val database: MorselDatabase) : TransactionR
 class MealRepository(
     private val mealDao: MealDao,
     private val transactionRunner: TransactionRunner,
-    private val clock: Clock = Clock.systemUTC()
+    private val clock: Clock = Clock.systemUTC(),
+    private val externalScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 ) {
     fun observeMeals(): Flow<List<Meal>> = mealDao.observeMealsWithPhotos().map { meals -> meals.map { it.toDomain() } }
 
@@ -30,10 +39,12 @@ class MealRepository(
 
     suspend fun getMeal(mealId: Long): Meal? = mealDao.getMealWithPhotos(mealId)?.toDomain()
 
+    /** Creates a meal; [discardDraftId] is deleted in the same transaction so a saved draft can't linger. */
     suspend fun createMeal(
         description: String,
         eatenAt: Instant? = null,
-        photoFileNames: List<String> = emptyList()
+        photoFileNames: List<String> = emptyList(),
+        discardDraftId: String? = null
     ): Long {
         val trimmedDescription = validateDescription(description)
         val validatedPhotos = validatePhotoFileNames(photoFileNames)
@@ -62,6 +73,7 @@ class MealRepository(
                     }
                 )
             }
+            discardDraftId?.let { mealDao.deleteDraft(it) }
             mealId
         }
     }
@@ -70,7 +82,8 @@ class MealRepository(
         mealId: Long,
         description: String,
         eatenAt: Instant,
-        photoFileNames: List<String>
+        photoFileNames: List<String>,
+        discardDraftId: String? = null
     ): UpdateMealResult {
         val trimmedDescription = validateDescription(description)
         val validatedPhotos = validatePhotoFileNames(photoFileNames)
@@ -113,6 +126,7 @@ class MealRepository(
                 }
             }
 
+            discardDraftId?.let { mealDao.deleteDraft(it) }
             UpdateMealResult(removedPhotoFileNames = removedFileNames)
         }
     }
@@ -147,7 +161,8 @@ class MealRepository(
         }
     }
 
-    suspend fun deleteMeal(mealId: Long): Meal? = transactionRunner.runInTransaction {
+    suspend fun deleteMeal(mealId: Long, discardDraftId: String? = null): Meal? = transactionRunner.runInTransaction {
+        discardDraftId?.let { mealDao.deleteDraft(it) }
         val existing = mealDao.getMealWithPhotos(mealId) ?: return@runInTransaction null
         mealDao.deleteMealById(mealId)
         existing.toDomain()
@@ -185,6 +200,43 @@ class MealRepository(
     }
 
     suspend fun getAllReferencedPhotoFileNames(): Set<String> = mealDao.getAllPhotoFileNames().toSet()
+
+    suspend fun getDraft(draftId: String): MealDraft? = mealDao.getDraft(draftId)?.let { draft ->
+        MealDraft(
+            id = draft.id,
+            mealId = draft.mealId,
+            description = draft.description,
+            eatenAt = Instant.ofEpochMilli(draft.eatenAt),
+            initialEatenAt = Instant.ofEpochMilli(draft.initialEatenAt)
+        )
+    }
+
+    suspend fun saveDraft(draft: MealDraft) {
+        mealDao.upsertDraft(
+            MealDraftEntity(
+                id = draft.id,
+                mealId = draft.mealId,
+                description = draft.description,
+                eatenAt = draft.eatenAt.toEpochMilli(),
+                initialEatenAt = draft.initialEatenAt.toEpochMilli(),
+                updatedAt = clock.millis()
+            )
+        )
+    }
+
+    /**
+     * Deletes a draft on [externalScope] so it completes even when the caller's scope (e.g. a cleared
+     * `viewModelScope`) is cancelled. [pendingWrites] is cancelled and joined first so an in-flight save
+     * can't recreate the draft afterwards.
+     */
+    fun discardDraft(draftId: String, pendingWrites: Job? = null): Job = externalScope.launch {
+        pendingWrites?.cancelAndJoin()
+        mealDao.deleteDraft(draftId)
+    }
+
+    /** Deletes drafts untouched for [minAge]; recent ones may belong to an editor restored after process death. */
+    suspend fun sweepAbandonedDrafts(minAge: Duration = ABANDONED_DRAFT_MIN_AGE): Int =
+        mealDao.deleteDraftsUpdatedBefore(clock.millis() - minAge.toMillis())
 
     private fun validateDescription(description: String): String {
         val trimmed = description.trim()
@@ -225,5 +277,6 @@ class MealRepository(
 
     companion object {
         const val MAX_PHOTOS_PER_MEAL = 5
+        val ABANDONED_DRAFT_MIN_AGE: Duration = Duration.ofHours(24)
     }
 }

@@ -3,12 +3,14 @@ package fyi.morsel.data.db
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import java.io.File
+import fyi.morsel.data.EncryptionTestFixture
+import fyi.morsel.data.crypto.UnrecoverableKeyException
 import java.security.KeyStore
-import java.util.UUID
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -16,39 +18,42 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class DatabaseKeyProviderAndroidTest {
-    private lateinit var context: Context
-    private lateinit var keyAlias: String
-    private lateinit var keyFile: File
+    private lateinit var fixture: EncryptionTestFixture
 
     @Before
     fun setUp() {
-        context = ApplicationProvider.getApplicationContext()
-        val suffix = UUID.randomUUID().toString()
-        keyAlias = "fyi.morsel.test.keystore.$suffix"
-        keyFile = File(context.noBackupFilesDir, "test_keystore_$suffix.key")
+        fixture = EncryptionTestFixture(ApplicationProvider.getApplicationContext<Context>())
     }
 
     @After
     fun tearDown() {
-        keyFile.delete()
-        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        if (keyStore.containsAlias(keyAlias)) {
-            keyStore.deleteEntry(keyAlias)
-        }
+        fixture.cleanUp()
     }
 
     @Test
-    fun androidKeystoreKeyProvider_returnsConsistentPassphraseAcrossRuns() {
-        val firstProvider = DatabaseKeyProvider(keyFile, AndroidKeystoreKeyWrapper(keyAlias))
-        val firstPassphrase = firstProvider.getOrCreatePassphrase()
-        assertEquals(DatabaseKeyProvider.PASSPHRASE_BYTES, firstPassphrase.size)
-        assertTrue(keyFile.exists())
+    fun keystoreWrappedKey_isStableAcrossInstancesAndSurvivesKekRotation() {
+        val first = fixture.databaseKeyProvider().getOrCreateKey()
+        assertEquals(DatabaseKeyProvider.KEY_BYTES, first.size)
+        assertTrue(fixture.databaseKeyFile.exists())
+        assertArrayEquals(first, fixture.databaseKeyProvider().getOrCreateKey())
 
-        val secondProvider = DatabaseKeyProvider(keyFile, AndroidKeystoreKeyWrapper(keyAlias))
-        val secondPassphrase = secondProvider.getOrCreatePassphrase()
-        assertArrayEquals(firstPassphrase, secondPassphrase)
+        assertEquals(2, fixture.databaseKeyProvider().rotateKek())
 
-        firstPassphrase.fill(0)
-        secondPassphrase.fill(0)
+        // Only the KEK changed: the database key itself (and so the database) is untouched.
+        assertArrayEquals(first, fixture.databaseKeyProvider().getOrCreateKey())
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        assertFalse(keyStore.containsAlias("${fixture.databaseKekPrefix}.v1"))
+        assertTrue(keyStore.containsAlias("${fixture.databaseKekPrefix}.v2"))
+        first.fill(0)
+    }
+
+    @Test
+    fun corruptedIvLength_failsClosedAsUnrecoverable() {
+        fixture.databaseKeyProvider().getOrCreateKey().fill(0)
+        val envelope = fixture.databaseKeyFile.readBytes()
+        // Byte 3 is the IV length; Keystore only accepts 12-byte GCM IVs.
+        fixture.databaseKeyFile.writeBytes(envelope.copyOf().also { it[3] = 11 })
+
+        assertThrows(UnrecoverableKeyException::class.java) { fixture.databaseKeyProvider().getOrCreateKey() }
     }
 }
