@@ -33,6 +33,7 @@ class AppStartupCoordinatorTest {
             },
             sweepOrphanPhotos = { referenced -> events += "sweepOrphans:${referenced.joinToString(",")}" },
             pruneSignalEvents = { events += "pruneSignals" },
+            sweepExpiredShoppingList = { events += "sweepShoppingList" },
             logWarning = { _, _ -> }
         )
 
@@ -56,6 +57,7 @@ class AppStartupCoordinatorTest {
                 "referencedPhotos",
                 "sweepOrphans:a.enc",
                 "pruneSignals",
+                "sweepShoppingList",
                 "reschedule"
             ),
             events

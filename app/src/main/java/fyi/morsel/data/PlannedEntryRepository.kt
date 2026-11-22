@@ -38,6 +38,12 @@ class PlannedEntryRepository(
         }
     }
 
+    /** Observes unresolved `PLANNED` entries from [today] onward in chronological order for shopping lists. */
+    fun observeUpcomingPlannedEntries(today: LocalDate): Flow<List<PlannedEntry>> =
+        plannedEntryDao.observeVisiblePlannedEntries(today.toString()).map { entries ->
+            entries.map { it.toDomain() }.sortedWith(CHRONOLOGICAL_COMPARATOR)
+        }
+
     fun observePlannedEntriesInDateRange(startInclusive: LocalDate, endInclusive: LocalDate): Flow<List<PlannedEntry>> {
         require(!endInclusive.isBefore(startInclusive)) {
             "End date $endInclusive must not precede start date $startInclusive"

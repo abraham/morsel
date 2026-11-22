@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
@@ -40,6 +42,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FloatingActionButtonMenu
 import androidx.compose.material3.FloatingActionButtonMenuItem
+import androidx.compose.material3.FloatingToolbarDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -76,6 +79,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
@@ -87,6 +91,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import coil3.ImageLoader
 import fyi.morsel.R
 import fyi.morsel.data.EntrySlot
@@ -98,6 +103,8 @@ import fyi.morsel.data.Origin
 import fyi.morsel.data.PlannedEntry
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.MaxContentWidth
+import fyi.morsel.ui.common.MorselFloatingTab
+import fyi.morsel.ui.common.MorselFloatingToolbar
 import fyi.morsel.ui.common.labelRes
 import fyi.morsel.ui.theme.MorselTheme
 import java.time.DayOfWeek
@@ -126,6 +133,7 @@ data class LogCallbacks(
     val onUndoDelete: () -> Unit = {},
     val onDismissUndo: (Long) -> Unit = {},
     val onPlanMeal: (() -> Unit)? = null,
+    val onOpenShoppingList: (() -> Unit)? = null,
     val onPlanMealForDate: ((LocalDate) -> Unit)? = null,
     val onLogPlannedEntry: (Long) -> Unit = {},
     val onLogPlannedWithPhoto: (PlannedEntry) -> Unit = {},
@@ -374,10 +382,184 @@ fun LogScreen(
                 }
             )
         },
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-        floatingActionButton = {
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.padding(bottom = 84.dp)
+            )
+        }
+    ) { innerPadding ->
+        Box(modifier = Modifier.fillMaxSize()) {
+            when {
+                uiState.isLoading -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding)
+                    )
+                }
+
+                isFirstRunEmpty -> {
+                    EmptyLogState(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding)
+                    )
+                }
+
+                else -> {
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding)
+                            .then(
+                                if (fabMenuExpanded) {
+                                    Modifier.clearAndSetSemantics {}
+                                } else {
+                                    Modifier
+                                }
+                            )
+                    ) {
+                        // Center a readable column on wide screens while keeping the full width scrollable.
+                        val sidePadding = ((maxWidth - MaxContentWidth) / 2).coerceAtLeast(0.dp)
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            if (uiState.showTypeFilter) {
+                                ItemTypeFilterBar(
+                                    selectedFilter = uiState.selectedFilter,
+                                    onFilterChange = callbacks.onFilterChange,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .zIndex(1f)
+                                        .padding(
+                                            start = sidePadding + 16.dp,
+                                            end = sidePadding + 16.dp,
+                                            top = 4.dp,
+                                            bottom = 8.dp
+                                        )
+                                )
+                            }
+
+                            if (!hasVisibleCalendarContent) {
+                                EmptyFilteredLogState(
+                                    filter = uiState.selectedFilter,
+                                    onShowAll = { callbacks.onFilterChange(null) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth()
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth()
+                                        .testTag(CALENDAR_VIEWPORT_TEST_TAG)
+                                        .semantics {
+                                            paneTitle = zoomPaneTitle
+                                            liveRegion = LiveRegionMode.Polite
+                                        }
+                                        .calendarPinchToZoom(
+                                            enabled = hasVisibleCalendarContent,
+                                            currentLevel = uiState.zoomLevel,
+                                            pinchState = pinchState,
+                                            resolveFocalAnchor = { centroidY ->
+                                                resolveFocalAnchor(uiState, activeListState, centroidY)
+                                            },
+                                            onCommitZoom = { targetLevel, anchor ->
+                                                callbacks.onZoomLevelChange(
+                                                    targetLevel,
+                                                    anchor.date,
+                                                    anchor.viewportFraction
+                                                )
+                                            }
+                                        )
+                                        .graphicsLayer {
+                                            scaleX = pinchState.visualScale
+                                            scaleY = pinchState.visualScale
+                                        }
+                                ) {
+                                    val reducedMotion = context.isReducedMotionEnabled()
+                                    AnimatedContent(
+                                        targetState = uiState.zoomLevel,
+                                        transitionSpec = {
+                                            if (reducedMotion) {
+                                                fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                                            } else {
+                                                fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                                            }
+                                        },
+                                        label = "calendar_zoom_level"
+                                    ) { zoomLevel ->
+                                        when (zoomLevel) {
+                                            CalendarZoomLevel.DAY -> DayCalendarList(
+                                                sections = uiState.daySections,
+                                                today = uiState.today,
+                                                listState = dayListState,
+                                                sidePadding = sidePadding,
+                                                zoneId = zoneId,
+                                                imageLoader = imageLoader,
+                                                isPinching = pinchState.isPinching,
+                                                onEntryClick = callbacks.onEntryClick,
+                                                onAddItemToEntry = callbacks.onAddItemToEntry,
+                                                onDeleteEntry = callbacks.onDeleteEntry,
+                                                onLogPlannedEntry = callbacks.onLogPlannedEntry,
+                                                onLogPlannedWithPhoto = callbacks.onLogPlannedWithPhoto,
+                                                onOpenPlannedActions = { plan -> actionSheetPlanId = plan.id },
+                                                onEditPlannedEntry = callbacks.onEditPlannedEntry,
+                                                onSkipPlannedEntry = callbacks.onSkipPlannedEntry,
+                                                onDeletePlannedEntry = callbacks.onDeletePlannedEntry,
+                                                onPlanForDate = callbacks.onPlanMealForDate,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+
+                                            CalendarZoomLevel.WEEK -> WeekCalendarList(
+                                                sections = uiState.weekSections,
+                                                today = uiState.today,
+                                                listState = weekListState,
+                                                sidePadding = sidePadding,
+                                                onEntryClick = callbacks.onEntryClick,
+                                                onOpenDateInDayView = callbacks.onOpenDateInDayView,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+
+                                            CalendarZoomLevel.MONTH -> MonthCalendarList(
+                                                sections = uiState.monthSections,
+                                                listState = monthListState,
+                                                sidePadding = sidePadding,
+                                                onOpenDateInDayView = callbacks.onOpenDateInDayView,
+                                                onPlanForDate = callbacks.onPlanMealForDate,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            val openShoppingList = callbacks.onOpenShoppingList
+            if (openShoppingList != null && !fabMenuExpanded) {
+                MorselFloatingToolbar(
+                    selectedTab = MorselFloatingTab.LOG,
+                    onSelectLog = {},
+                    onSelectShopping = openShoppingList,
+                    shoppingBadgeCount = uiState.activeShoppingListUncheckedCount,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .navigationBarsPadding()
+                        .padding(start = 16.dp, bottom = FloatingToolbarDefaults.ScreenOffset)
+                )
+            }
+
+            // FloatingActionButtonMenu includes its own 16.dp horizontal and bottom padding; an extra 4.dp
+            // vertically centers the 56.dp ToggleFloatingActionButton with the 64.dp HorizontalFloatingToolbar.
             FloatingActionButtonMenu(
                 expanded = fabMenuExpanded,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(bottom = 4.dp),
                 button = {
                     ToggleFloatingActionButton(
                         checked = fabMenuExpanded,
@@ -436,146 +618,6 @@ fun LogScreen(
                     },
                     text = { Text(text = stringResource(R.string.action_log_food)) }
                 )
-            }
-        }
-    ) { innerPadding ->
-        when {
-            uiState.isLoading -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                )
-            }
-
-            isFirstRunEmpty -> {
-                EmptyLogState(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                )
-            }
-
-            else -> {
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                ) {
-                    // Center a readable column on wide screens while keeping the full width scrollable.
-                    val sidePadding = ((maxWidth - MaxContentWidth) / 2).coerceAtLeast(0.dp)
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        if (uiState.showTypeFilter) {
-                            ItemTypeFilterBar(
-                                selectedFilter = uiState.selectedFilter,
-                                onFilterChange = callbacks.onFilterChange,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(
-                                        start = sidePadding + 16.dp,
-                                        end = sidePadding + 16.dp,
-                                        top = 4.dp,
-                                        bottom = 8.dp
-                                    )
-                            )
-                        }
-
-                        if (!hasVisibleCalendarContent) {
-                            EmptyFilteredLogState(
-                                filter = uiState.selectedFilter,
-                                onShowAll = { callbacks.onFilterChange(null) },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                            )
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                                    .testTag(CALENDAR_VIEWPORT_TEST_TAG)
-                                    .semantics {
-                                        paneTitle = zoomPaneTitle
-                                        liveRegion = LiveRegionMode.Polite
-                                    }
-                                    .calendarPinchToZoom(
-                                        enabled = hasVisibleCalendarContent,
-                                        currentLevel = uiState.zoomLevel,
-                                        pinchState = pinchState,
-                                        resolveFocalAnchor = { centroidY ->
-                                            resolveFocalAnchor(uiState, activeListState, centroidY)
-                                        },
-                                        onCommitZoom = { targetLevel, anchor ->
-                                            callbacks.onZoomLevelChange(
-                                                targetLevel,
-                                                anchor.date,
-                                                anchor.viewportFraction
-                                            )
-                                        }
-                                    )
-                                    .graphicsLayer {
-                                        scaleX = pinchState.visualScale
-                                        scaleY = pinchState.visualScale
-                                    }
-                            ) {
-                                val reducedMotion = context.isReducedMotionEnabled()
-                                AnimatedContent(
-                                    targetState = uiState.zoomLevel,
-                                    transitionSpec = {
-                                        if (reducedMotion) {
-                                            fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                                        } else {
-                                            fadeIn(tween(180)) togetherWith fadeOut(tween(140))
-                                        }
-                                    },
-                                    label = "calendar_zoom_level"
-                                ) { zoomLevel ->
-                                    when (zoomLevel) {
-                                        CalendarZoomLevel.DAY -> DayCalendarList(
-                                            sections = uiState.daySections,
-                                            today = uiState.today,
-                                            listState = dayListState,
-                                            sidePadding = sidePadding,
-                                            zoneId = zoneId,
-                                            imageLoader = imageLoader,
-                                            isPinching = pinchState.isPinching,
-                                            onEntryClick = callbacks.onEntryClick,
-                                            onAddItemToEntry = callbacks.onAddItemToEntry,
-                                            onDeleteEntry = callbacks.onDeleteEntry,
-                                            onLogPlannedEntry = callbacks.onLogPlannedEntry,
-                                            onLogPlannedWithPhoto = callbacks.onLogPlannedWithPhoto,
-                                            onOpenPlannedActions = { plan -> actionSheetPlanId = plan.id },
-                                            onEditPlannedEntry = callbacks.onEditPlannedEntry,
-                                            onSkipPlannedEntry = callbacks.onSkipPlannedEntry,
-                                            onDeletePlannedEntry = callbacks.onDeletePlannedEntry,
-                                            onPlanForDate = callbacks.onPlanMealForDate,
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-
-                                        CalendarZoomLevel.WEEK -> WeekCalendarList(
-                                            sections = uiState.weekSections,
-                                            today = uiState.today,
-                                            listState = weekListState,
-                                            sidePadding = sidePadding,
-                                            onEntryClick = callbacks.onEntryClick,
-                                            onOpenDateInDayView = callbacks.onOpenDateInDayView,
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-
-                                        CalendarZoomLevel.MONTH -> MonthCalendarList(
-                                            sections = uiState.monthSections,
-                                            listState = monthListState,
-                                            sidePadding = sidePadding,
-                                            onOpenDateInDayView = callbacks.onOpenDateInDayView,
-                                            onPlanForDate = callbacks.onPlanMealForDate,
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
             }
         }
     }
@@ -816,6 +858,7 @@ private fun ItemTypeFilterBar(
             shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
             modifier = Modifier
                 .weight(1f)
+                .heightIn(min = 48.dp)
                 .semantics { role = Role.RadioButton }
         ) {
             Text(text = stringResource(R.string.filter_all))
@@ -826,6 +869,7 @@ private fun ItemTypeFilterBar(
             shapes = ButtonGroupDefaults.connectedMiddleButtonShapes(),
             modifier = Modifier
                 .weight(1f)
+                .heightIn(min = 48.dp)
                 .semantics { role = Role.RadioButton }
         ) {
             Text(text = stringResource(R.string.filter_food))
@@ -836,6 +880,7 @@ private fun ItemTypeFilterBar(
             shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
             modifier = Modifier
                 .weight(1f)
+                .heightIn(min = 48.dp)
                 .semantics { role = Role.RadioButton }
         ) {
             Text(text = stringResource(R.string.filter_drinks))

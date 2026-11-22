@@ -451,5 +451,49 @@ internal object MorselDatabaseMigrations {
         }
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+    val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `shopping_list_state` (
+                    `id` INTEGER NOT NULL,
+                    `source_plan_fingerprint` TEXT,
+                    `source_meal_count` INTEGER NOT NULL DEFAULT 0,
+                    `source_start_date` TEXT,
+                    `source_end_date` TEXT,
+                    `organizer_mode` TEXT NOT NULL DEFAULT 'DETERMINISTIC',
+                    `generated_at` INTEGER NOT NULL,
+                    `updated_at` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`)
+                )
+                """.trimIndent()
+            )
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `shopping_list_items` (
+                    `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    `name` TEXT NOT NULL,
+                    `normalized_name` TEXT NOT NULL,
+                    `category` TEXT NOT NULL DEFAULT 'OTHER',
+                    `meal_count` INTEGER NOT NULL DEFAULT 1,
+                    `is_checked` INTEGER NOT NULL DEFAULT 0,
+                    `is_manual` INTEGER NOT NULL DEFAULT 0,
+                    `position` INTEGER NOT NULL,
+                    `created_at` INTEGER NOT NULL,
+                    `updated_at` INTEGER NOT NULL
+                )
+                """.trimIndent()
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `idx_shopping_list_items_checked_category_pos` " +
+                    "ON `shopping_list_items` (`is_checked`, `category`, `position`)"
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `idx_shopping_list_items_normalized_name` " +
+                    "ON `shopping_list_items` (`normalized_name`)"
+            )
+        }
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
 }

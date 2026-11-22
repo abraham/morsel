@@ -70,6 +70,7 @@ internal class ReminderDestinationResolver(
             destination.hasRoute<LogRoute>() ||
             destination.hasRoute<SettingsRoute>() ||
             destination.hasRoute<SignalsRoute>() ||
+            destination.hasRoute<ShoppingListRoute>() ||
             destination.hasRoute<MealNotificationsRoute>() ||
             destination.hasRoute<AiSettingsRoute>()
     }

@@ -12,6 +12,7 @@ import fyi.morsel.data.ai.MealPlanAiParser
 import fyi.morsel.data.ai.NpuCapability
 import fyi.morsel.data.ai.NpuCapabilityDetector
 import fyi.morsel.data.ai.PhotoAnalyzer
+import fyi.morsel.data.ai.ShoppingListAiOrganizer
 import fyi.morsel.data.ai.UnsupportedReason
 import fyi.morsel.data.location.DeviceLocationProvider
 import fyi.morsel.data.notifications.InMemoryMealReminderStore
@@ -19,6 +20,7 @@ import fyi.morsel.data.notifications.MealReminderScheduler
 import fyi.morsel.data.notifications.MealReminderStore
 import fyi.morsel.data.osm.OsmGeocodingClient
 import fyi.morsel.data.photo.PhotoStore
+import fyi.morsel.data.shopping.ShoppingListRepository
 import fyi.morsel.data.signals.InMemorySignalsPreferencesStore
 import fyi.morsel.data.signals.NoOpSignalEventCollector
 import fyi.morsel.data.signals.SignalEventCollector
@@ -42,6 +44,7 @@ data class AppDependencies(
     val savedPlaceRepository: SavedPlaceRepository? = null,
     val plannedEntryRepository: PlannedEntryRepository? = null,
     val signalEventRepository: SignalEventRepository? = null,
+    val shoppingListRepository: ShoppingListRepository? = null,
     val signalsPreferencesStore: SignalsPreferencesStore = InMemorySignalsPreferencesStore(),
     val signalEventCollector: SignalEventCollector = NoOpSignalEventCollector,
     val photoStore: PhotoStore? = null,
@@ -56,6 +59,7 @@ data class AppDependencies(
     val gemmaModelDownloader: GemmaModelDownloader? = null,
     val photoAnalyzer: PhotoAnalyzer? = null,
     val mealPlanAiParser: MealPlanAiParser? = null,
+    val shoppingListAiOrganizer: ShoppingListAiOrganizer? = null,
     val aiDownloadScope: CoroutineScope? = null,
     val clock: Clock = Clock.systemUTC()
 )

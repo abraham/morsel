@@ -17,6 +17,8 @@ import fyi.morsel.data.db.EntryEntity
 import fyi.morsel.data.db.MorselDatabase
 import fyi.morsel.data.db.PlannedEntryEntity
 import fyi.morsel.data.db.PlannedEntryItemEntity
+import fyi.morsel.data.db.ShoppingListItemEntity
+import fyi.morsel.data.db.ShoppingListStateEntity
 import fyi.morsel.data.db.SignalEventEntity
 import fyi.morsel.data.photo.TinkStreamingPhotoCipher
 import fyi.morsel.data.signals.SharedPreferencesSignalsPreferencesStore
@@ -102,6 +104,18 @@ class EncryptedStorageAndroidTest {
         database().plannedEntryDao().insertPlannedEntryItems(
             listOf(PlannedEntryItemEntity(plannedEntryId = plannedId, position = 0, description = "Oatmeal"))
         )
+        database().shoppingListDao().upsertState(
+            ShoppingListStateEntity(generatedAt = 1L, updatedAt = 1L)
+        )
+        database().shoppingListDao().insertItem(
+            ShoppingListItemEntity(
+                name = "Oatmeal",
+                normalizedName = "oatmeal",
+                position = 0,
+                createdAt = 1L,
+                updatedAt = 1L
+            )
+        )
         // As if the app restarted after the Keystore lost the KEK.
         closeDatabase()
 
@@ -117,6 +131,8 @@ class EncryptedStorageAndroidTest {
         val dao = database().entryDao()
         assertTrue(dao.observeEntriesWithItemsAndPhotos().first().isEmpty())
         assertTrue(database().plannedEntryDao().observeAllPlannedEntries().first().isEmpty())
+        assertEquals(0, database().shoppingListDao().countItems())
+        assertEquals(null, database().shoppingListDao().getState())
         dao.insertEntry(
             EntryEntity(
                 uuid = "00000000-0000-4000-8000-000000000002",

@@ -26,6 +26,7 @@ internal fun LogDestination(
     onNavigateToCapture: (CaptureRoute) -> Unit,
     onNavigateToEditor: (EditorRoute) -> Unit,
     onNavigateToPlanMeal: (PlanMealRoute) -> Unit,
+    onNavigateToShoppingList: () -> Unit,
     onNavigateToSettings: () -> Unit
 ) {
     val locale = LocalLocale.current.platformLocale
@@ -33,6 +34,7 @@ internal fun LogDestination(
         factory = LogViewModel.factory(
             entryRepository = dependencies.entryRepository,
             plannedEntryRepository = dependencies.plannedEntryRepository,
+            shoppingListRepository = dependencies.shoppingListRepository,
             clock = dependencies.clock,
             zoneId = zoneId,
             locale = locale,
@@ -109,6 +111,13 @@ internal fun LogDestination(
             onDismissUndo = viewModel::dismissUndo,
             onPlanMeal = if (dependencies.plannedEntryRepository != null) {
                 { onNavigateToPlanMeal(PlanMealRoute()) }
+            } else {
+                null
+            },
+            onOpenShoppingList = if (dependencies.plannedEntryRepository != null &&
+                dependencies.shoppingListRepository != null
+            ) {
+                onNavigateToShoppingList
             } else {
                 null
             },
