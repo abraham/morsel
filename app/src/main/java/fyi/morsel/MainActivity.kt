@@ -56,6 +56,7 @@ class MainActivity : ComponentActivity() {
                         aiPreferencesStore = container.aiPreferencesStore,
                         gemmaModelDownloader = container.gemmaModelDownloader,
                         photoAnalyzer = container.photoAnalyzer,
+                        mealPlanAiParser = container.mealPlanAiParser,
                         aiDownloadScope = container.applicationScope,
                         logFoodTrigger = logFoodReminderTrigger,
                         logFoodSlot = logFoodReminderSlot,

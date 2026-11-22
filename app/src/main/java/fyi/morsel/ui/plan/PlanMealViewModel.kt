@@ -14,6 +14,8 @@ import fyi.morsel.data.PlannedEntryScheduleCalculator
 import fyi.morsel.data.PlannedItemInput
 import fyi.morsel.data.PlannedScheduleSpec
 import fyi.morsel.data.RecentMealSuggestion
+import fyi.morsel.data.ai.MealPlanAiParseResult
+import fyi.morsel.data.ai.MealPlanAiParser
 import fyi.morsel.data.notifications.InMemoryMealReminderStore
 import fyi.morsel.data.notifications.MealReminderStore
 import java.time.Clock
@@ -26,6 +28,7 @@ import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -64,6 +67,9 @@ data class PlanMealUiState(
     val quickInputText: String = "",
     val parsedQuickInput: ParsedMealPlanDraft? = null,
     val quickInputApplied: Boolean = false,
+    val canParseWithGemma: Boolean = false,
+    val isParsingWithGemma: Boolean = false,
+    val gemmaParseError: Boolean = false,
     val items: List<PlanMealItemUiState> = listOf(PlanMealItemUiState(localId = 1L)),
     val activeItemIndex: Int = 0,
     val recentSuggestions: List<RecentMealSuggestion> = emptyList(),
@@ -94,6 +100,14 @@ data class PlanMealUiState(
 
     val saveCount: Int
         get() = resolvedDates.size
+
+    val showParseWithGemmaChip: Boolean
+        get() = !isEditMode &&
+            canParseWithGemma &&
+            !isParsingWithGemma &&
+            quickInputText.isNotBlank() &&
+            !quickInputApplied &&
+            (parsedQuickInput == null || parsedQuickInput.confidence != ParseConfidence.HIGH)
 
     companion object {
         val DEFAULT_WEEKDAYS: Set<DayOfWeek> = setOf(
@@ -126,6 +140,7 @@ class PlanMealViewModel(
     initialSlot: EntrySlot?,
     private val plannedEntryRepository: PlannedEntryRepository,
     private val mealReminderStore: MealReminderStore = InMemoryMealReminderStore(),
+    private val mealPlanAiParser: MealPlanAiParser? = null,
     private val clock: Clock = Clock.systemUTC(),
     private val zoneId: ZoneId = ZoneId.systemDefault(),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
@@ -134,6 +149,7 @@ class PlanMealViewModel(
     private var slotManuallyChanged = initialSlot != null
     private var slotReminderTimes: Map<EntrySlot, LocalTime> = emptyMap()
     private var editBaseline: EditBaseline? = null
+    private var gemmaParseJob: Job? = null
 
     private val initialToday: LocalDate = clock.instant().atZone(zoneId).toLocalDate()
     private val initialStartDate: LocalDate = initialDate ?: initialToday
@@ -170,6 +186,18 @@ class PlanMealViewModel(
 
             val recent = withContext(ioDispatcher) {
                 plannedEntryRepository.getRecentMealSuggestions(zoneId = zoneId)
+            }
+
+            val aiAvailable = if (plannedEntryId == null && mealPlanAiParser != null) {
+                try {
+                    withContext(ioDispatcher) { mealPlanAiParser.isAvailable() }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    false
+                }
+            } else {
+                false
             }
 
             if (plannedEntryId != null) {
@@ -216,6 +244,7 @@ class PlanMealViewModel(
                 _uiState.update { state ->
                     state.copy(
                         recentSuggestions = recent,
+                        canParseWithGemma = aiAvailable,
                         defaultSlotTime = defaultTimeFor(state.slot)
                     )
                 }
@@ -225,6 +254,8 @@ class PlanMealViewModel(
 
     fun onQuickInputChange(text: String) {
         if (_uiState.value.isEditMode) return
+        gemmaParseJob?.cancel()
+        gemmaParseJob = null
         val now = LocalDateTime.ofInstant(clock.instant(), zoneId)
         val parsed = if (text.isBlank()) {
             null
@@ -236,6 +267,8 @@ class PlanMealViewModel(
                 quickInputText = text,
                 parsedQuickInput = parsed,
                 quickInputApplied = false,
+                isParsingWithGemma = false,
+                gemmaParseError = false,
                 hasUnsavedChanges = computeHasUnsavedChanges(state.copy(quickInputText = text)),
                 actionError = null
             )
@@ -255,6 +288,55 @@ class PlanMealViewModel(
 
         if (parsed.confidence == ParseConfidence.LOW && parsed.items.isEmpty()) return false
 
+        applyParsedDraft(parsed)
+        return true
+    }
+
+    /**
+     * Tier 2 optional on-device Gemma fallback: runs an ephemeral text-only parse and populates the
+     * structured form fields for visual confirmation without ever auto-saving.
+     */
+    fun parseQuickInputWithGemma() {
+        val current = _uiState.value
+        val parser = mealPlanAiParser ?: return
+        if (current.isEditMode || current.quickInputText.isBlank() || current.isSaving || current.isParsingWithGemma) {
+            return
+        }
+        val query = current.quickInputText
+        val now = LocalDateTime.ofInstant(clock.instant(), zoneId)
+
+        gemmaParseJob?.cancel()
+        _uiState.update { it.copy(isParsingWithGemma = true, gemmaParseError = false, actionError = null) }
+        gemmaParseJob = viewModelScope.launch {
+            try {
+                when (val result = withContext(ioDispatcher) { parser.parse(query, now) }) {
+                    is MealPlanAiParseResult.Success -> applyParsedDraft(result.draft)
+
+                    MealPlanAiParseResult.Unavailable -> _uiState.update {
+                        it.copy(isParsingWithGemma = false, canParseWithGemma = false)
+                    }
+
+                    MealPlanAiParseResult.Failed -> _uiState.update {
+                        it.copy(isParsingWithGemma = false, gemmaParseError = true)
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _uiState.update { it.copy(isParsingWithGemma = false, gemmaParseError = true) }
+            } finally {
+                _uiState.update { it.copy(isParsingWithGemma = false) }
+            }
+        }
+    }
+
+    fun cancelGemmaParse() {
+        gemmaParseJob?.cancel()
+        gemmaParseJob = null
+        _uiState.update { it.copy(isParsingWithGemma = false) }
+    }
+
+    private fun applyParsedDraft(parsed: ParsedMealPlanDraft) {
         _uiState.update { state ->
             val updatedSlot = parsed.slot ?: state.slot
             if (parsed.slot != null) slotManuallyChanged = true
@@ -313,9 +395,12 @@ class PlanMealViewModel(
                 weekCount = nextWeekCount,
                 quickInputApplied = true,
                 actionError = null
+            ).copy(
+                parsedQuickInput = parsed,
+                isParsingWithGemma = false,
+                gemmaParseError = false
             )
         }
-        return true
     }
 
     fun onItemFocused(index: Int) {
@@ -681,6 +766,7 @@ class PlanMealViewModel(
             initialSlot: EntrySlot?,
             plannedEntryRepository: PlannedEntryRepository,
             mealReminderStore: MealReminderStore,
+            mealPlanAiParser: MealPlanAiParser? = null,
             clock: Clock = Clock.systemUTC(),
             zoneId: ZoneId = ZoneId.systemDefault()
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
@@ -691,6 +777,7 @@ class PlanMealViewModel(
                 initialSlot = initialSlot,
                 plannedEntryRepository = plannedEntryRepository,
                 mealReminderStore = mealReminderStore,
+                mealPlanAiParser = mealPlanAiParser,
                 clock = clock,
                 zoneId = zoneId
             ) as T

@@ -7,18 +7,26 @@ import fyi.morsel.data.FakePlannedEntryDao
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.MutableClock
 import fyi.morsel.data.NewItemInput
+import fyi.morsel.data.ParseConfidence
+import fyi.morsel.data.ParsedMealPlanDraft
+import fyi.morsel.data.PlannedEntryItemDraft
 import fyi.morsel.data.PlannedEntryRepository
 import fyi.morsel.data.PlannedItemInput
+import fyi.morsel.data.PlannedScheduleSpec
 import fyi.morsel.data.RecentMealSuggestion
 import fyi.morsel.data.RecordingTransactionRunner
+import fyi.morsel.data.ai.MealPlanAiParseResult
+import fyi.morsel.data.ai.MealPlanAiParser
 import fyi.morsel.data.notifications.InMemoryMealReminderStore
 import fyi.morsel.data.notifications.MealReminderSlot
 import fyi.morsel.ui.MainDispatcherRule
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneOffset
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -219,16 +227,87 @@ class PlanMealViewModelTest {
         assertNull(plannedRepository.getPlannedEntry(targetId))
     }
 
+    @Test
+    fun gemmaFallback_offersChipOnLowOrPartialAndPopulatesWithoutAutoSaving() = runTest {
+        val gate = CompletableDeferred<MealPlanAiParseResult>()
+        val fakeAiParser = object : MealPlanAiParser {
+            override suspend fun isAvailable(): Boolean = true
+            override suspend fun parse(input: String, now: LocalDateTime): MealPlanAiParseResult = gate.await()
+        }
+
+        val vm = createViewModel(mealPlanAiParser = fakeAiParser)
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.canParseWithGemma)
+
+        // High confidence Tier 1 parse hides the Gemma fallback chip.
+        vm.onQuickInputChange("oatmeal for breakfast next 7 days")
+        assertFalse(vm.uiState.value.showParseWithGemmaChip)
+
+        // Low confidence Tier 1 parse offers the "Parse with Gemma" chip.
+        vm.onQuickInputChange("protein bowls after the gym starting tomorrow for 4 days")
+        assertTrue(vm.uiState.value.showParseWithGemmaChip)
+
+        vm.parseQuickInputWithGemma()
+        assertTrue(vm.uiState.value.isParsingWithGemma)
+
+        gate.complete(
+            MealPlanAiParseResult.Success(
+                ParsedMealPlanDraft(
+                    items = listOf(PlannedEntryItemDraft(ItemType.FOOD, "Protein bowls")),
+                    slot = EntrySlot.LUNCH,
+                    plannedTime = LocalTime.of(12, 30),
+                    schedule = PlannedScheduleSpec.Span(LocalDate.of(2026, 11, 23), 4),
+                    confidence = ParseConfidence.HIGH
+                )
+            )
+        )
+        advanceUntilIdle()
+
+        val state = vm.uiState.value
+        assertFalse(state.isParsingWithGemma)
+        assertTrue(state.quickInputApplied)
+        assertEquals("Protein bowls", state.items.single().description)
+        assertEquals(EntrySlot.LUNCH, state.slot)
+        assertEquals(LocalTime.of(12, 30), state.customTime)
+        assertEquals(4, state.saveCount)
+        // Must never auto-save without the user tapping Save.
+        assertTrue(plannedRepository.observeAllPlannedEntries().first().isEmpty())
+    }
+
+    @Test
+    fun gemmaFallback_handlesFailureAndCancellationCleanly() = runTest {
+        val failingParser = object : MealPlanAiParser {
+            override suspend fun isAvailable(): Boolean = true
+            override suspend fun parse(input: String, now: LocalDateTime): MealPlanAiParseResult =
+                MealPlanAiParseResult.Failed
+        }
+
+        val vm = createViewModel(mealPlanAiParser = failingParser)
+        advanceUntilIdle()
+        vm.onQuickInputChange("maybe snacks soon")
+        vm.parseQuickInputWithGemma()
+        advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.isParsingWithGemma)
+        assertTrue(vm.uiState.value.gemmaParseError)
+
+        // Typing clears the error.
+        vm.onQuickInputChange("something else")
+        assertFalse(vm.uiState.value.gemmaParseError)
+    }
+
     private fun createViewModel(
         plannedEntryId: Long? = null,
         initialDate: LocalDate? = null,
-        initialSlot: EntrySlot? = null
+        initialSlot: EntrySlot? = null,
+        mealPlanAiParser: MealPlanAiParser? = null
     ) = PlanMealViewModel(
         plannedEntryId = plannedEntryId,
         initialDate = initialDate,
         initialSlot = initialSlot,
         plannedEntryRepository = plannedRepository,
         mealReminderStore = reminderStore,
+        mealPlanAiParser = mealPlanAiParser,
         clock = clock,
         zoneId = ZoneOffset.UTC,
         ioDispatcher = mainDispatcherRule.dispatcher

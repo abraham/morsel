@@ -38,6 +38,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -136,7 +137,9 @@ fun PlanMealScreen(
     onSave: () -> Unit,
     onDelete: () -> Unit,
     onNavigateBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onParseWithGemma: () -> Unit = {},
+    onCancelGemmaParse: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val locale = LocalLocale.current.platformLocale
@@ -245,11 +248,16 @@ fun PlanMealScreen(
                         text = uiState.quickInputText,
                         parsed = uiState.parsedQuickInput,
                         applied = uiState.quickInputApplied,
+                        showParseWithGemmaChip = uiState.showParseWithGemmaChip,
+                        isParsingWithGemma = uiState.isParsingWithGemma,
+                        gemmaParseError = uiState.gemmaParseError,
                         today = uiState.today,
                         locale = locale,
                         enabled = !uiState.isSaving,
                         onTextChange = onQuickInputChange,
-                        onApply = onApplyQuickInput
+                        onApply = onApplyQuickInput,
+                        onParseWithGemma = onParseWithGemma,
+                        onCancelGemmaParse = onCancelGemmaParse
                     )
                 }
 
@@ -453,13 +461,18 @@ private fun QuickInputSection(
     text: String,
     parsed: ParsedMealPlanDraft?,
     applied: Boolean,
+    showParseWithGemmaChip: Boolean,
+    isParsingWithGemma: Boolean,
+    gemmaParseError: Boolean,
     today: LocalDate,
     locale: Locale,
     enabled: Boolean,
     onTextChange: (String) -> Unit,
-    onApply: () -> Unit
+    onApply: () -> Unit,
+    onParseWithGemma: () -> Unit,
+    onCancelGemmaParse: () -> Unit
 ) {
-    val canApply = enabled && text.isNotBlank() && parsed != null &&
+    val canApply = enabled && !isParsingWithGemma && text.isNotBlank() && parsed != null &&
         (parsed.confidence != ParseConfidence.LOW || parsed.items.isNotEmpty())
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -467,7 +480,7 @@ private fun QuickInputSection(
             OutlinedTextField(
                 value = text,
                 onValueChange = onTextChange,
-                enabled = enabled,
+                enabled = enabled && !isParsingWithGemma,
                 label = { Text(text = stringResource(R.string.plan_meal_quick_input_label)) },
                 placeholder = { Text(text = stringResource(R.string.plan_meal_quick_input_placeholder)) },
                 maxLines = 3,
@@ -479,7 +492,7 @@ private fun QuickInputSection(
                     onDone = { if (canApply) onApply() }
                 ),
                 trailingIcon = {
-                    if (text.isNotBlank()) {
+                    if (text.isNotBlank() && !isParsingWithGemma) {
                         IconButton(
                             onClick = onApply,
                             enabled = canApply
@@ -495,7 +508,34 @@ private fun QuickInputSection(
             )
         }
 
-        if (applied) {
+        if (isParsingWithGemma) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp
+                )
+                Text(
+                    text = stringResource(R.string.plan_meal_parsing_with_gemma),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics { liveRegion = LiveRegionMode.Polite }
+                )
+                TextButton(
+                    onClick = onCancelGemmaParse,
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                ) {
+                    Text(text = stringResource(R.string.action_cancel))
+                }
+            }
+        } else if (applied) {
             Text(
                 text = stringResource(R.string.plan_meal_quick_input_applied),
                 style = MaterialTheme.typography.bodySmall,
@@ -512,6 +552,31 @@ private fun QuickInputSection(
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                 )
             }
+        }
+
+        if (showParseWithGemmaChip) {
+            AssistChip(
+                onClick = onParseWithGemma,
+                enabled = enabled,
+                label = { Text(text = stringResource(R.string.plan_meal_parse_with_gemma)) },
+                leadingIcon = {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_sparkle),
+                        contentDescription = null,
+                        modifier = Modifier.size(AssistChipDefaults.IconSize)
+                    )
+                },
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+            )
+        }
+
+        if (gemmaParseError) {
+            Text(
+                text = stringResource(R.string.plan_meal_gemma_parse_error),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            )
         }
     }
 }

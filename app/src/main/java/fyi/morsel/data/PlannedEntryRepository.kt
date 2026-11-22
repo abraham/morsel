@@ -173,7 +173,8 @@ class PlannedEntryRepository(
     suspend fun logPlannedEntry(
         plannedEntryId: Long,
         consumedAt: Instant? = null,
-        zoneId: ZoneId = clock.zone
+        zoneId: ZoneId = clock.zone,
+        discardDraftId: String? = null
     ): LogPlannedEntryResult {
         val now = clock.instant()
         val nowMillis = now.toEpochMilli()
@@ -198,7 +199,8 @@ class PlannedEntryRepository(
                 consumedAt = resolvedConsumedAt,
                 items = plan.items.map { item ->
                     NewItemInput(type = item.type, description = item.description)
-                }
+                },
+                discardDraftId = discardDraftId
             )
             plannedEntryDao.updatePlannedEntry(
                 existing.plannedEntry.copy(

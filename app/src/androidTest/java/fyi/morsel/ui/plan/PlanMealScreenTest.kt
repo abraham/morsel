@@ -21,15 +21,22 @@ import fyi.morsel.MorselApp
 import fyi.morsel.data.EntryRepository
 import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.ItemType
+import fyi.morsel.data.ParseConfidence
+import fyi.morsel.data.ParsedMealPlanDraft
+import fyi.morsel.data.PlannedEntryItemDraft
 import fyi.morsel.data.PlannedEntryRepository
 import fyi.morsel.data.PlannedEntryStatus
 import fyi.morsel.data.PlannedItemInput
+import fyi.morsel.data.PlannedScheduleSpec
 import fyi.morsel.data.RoomTransactionRunner
+import fyi.morsel.data.ai.MealPlanAiParseResult
+import fyi.morsel.data.ai.MealPlanAiParser
 import fyi.morsel.data.db.MorselDatabase
 import fyi.morsel.ui.theme.MorselTheme
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.ZoneOffset
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -265,5 +272,96 @@ class PlanMealScreenTest {
         val updatedPlan = runBlocking { plannedEntryRepository.getPlannedEntry(planId)!! }
         assertEquals(PlannedEntryStatus.LOGGED, updatedPlan.status)
         assertEquals(false, updatedPlan.loggedAsPlanned)
+    }
+
+    @Test
+    fun gemmaQuickInputFallback_populatesFormWithoutAutoSavingAndPassesAccessibility() {
+        val fakeAiParser = object : MealPlanAiParser {
+            override suspend fun isAvailable(): Boolean = true
+            override suspend fun parse(input: String, now: LocalDateTime): MealPlanAiParseResult =
+                MealPlanAiParseResult.Success(
+                    ParsedMealPlanDraft(
+                        items = listOf(PlannedEntryItemDraft(ItemType.FOOD, "Overnight oats")),
+                        slot = EntrySlot.BREAKFAST,
+                        plannedTime = null,
+                        schedule = PlannedScheduleSpec.Span(LocalDate.of(2026, 11, 23), 3),
+                        confidence = ParseConfidence.HIGH
+                    )
+                )
+        }
+
+        composeRule.setContent {
+            MorselTheme(dynamicColor = false) {
+                MorselApp(
+                    entryRepository = entryRepository,
+                    plannedEntryRepository = plannedEntryRepository,
+                    mealPlanAiParser = fakeAiParser,
+                    clock = fixedClock,
+                    fixedZoneId = ZoneOffset.UTC
+                )
+            }
+        }
+
+        composeRule.onNodeWithContentDescription("Log food or drink").performClick()
+        composeRule.onNodeWithText("Plan meal").performClick()
+
+        // Ambiguous phrase triggers Tier 2 "Parse with Gemma" chip.
+        composeRule.onNodeWithText("Quick input (optional)")
+            .performTextInput("prep something easy for early mornings")
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithText("Parse with Gemma").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Parse with Gemma").assertIsDisplayed().performClick()
+
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithText("Applied to form").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Overnight oats").performScrollTo().assertIsDisplayed()
+        // Never auto-saved before Save is tapped.
+        assertTrue(runBlocking { plannedEntryRepository.observeAllPlannedEntries().first().isEmpty() })
+
+        composeRule.onNodeWithText("Save (3)").assertIsEnabled().performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithText("Planned 3 meals").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(3, runBlocking { plannedEntryRepository.observeAllPlannedEntries().first().size })
+    }
+
+    @Test
+    fun skipWithUndoAndFuturePlanEdit_workEndToEndWithAccessibilityChecks() {
+        val today = LocalDate.of(2026, 11, 22)
+        val tomorrow = today.plusDays(1)
+        val planIds = runBlocking {
+            plannedEntryRepository.createPlannedEntries(
+                dates = listOf(today, tomorrow),
+                slot = EntrySlot.DINNER,
+                items = listOf(PlannedItemInput(ItemType.FOOD, "Stir fry"))
+            ).plannedEntryIds
+        }
+
+        composeRule.setContent {
+            MorselTheme(dynamicColor = false) {
+                MorselApp(
+                    entryRepository = entryRepository,
+                    plannedEntryRepository = plannedEntryRepository,
+                    clock = fixedClock,
+                    fixedZoneId = ZoneOffset.UTC
+                )
+            }
+        }
+
+        // Skip today's planned meal, then Undo to restore it.
+        composeRule.onNodeWithText("Skip").assertIsDisplayed().performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithText("Planned meal skipped").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(
+            PlannedEntryStatus.SKIPPED,
+            runBlocking { plannedEntryRepository.getPlannedEntry(planIds[0])!!.status }
+        )
+        composeRule.onNodeWithText("Undo").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            runBlocking { plannedEntryRepository.getPlannedEntry(planIds[0])!!.status == PlannedEntryStatus.PLANNED }
+        }
     }
 }

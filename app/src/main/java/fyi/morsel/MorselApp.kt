@@ -36,6 +36,7 @@ import fyi.morsel.data.ai.AiModelCatalog
 import fyi.morsel.data.ai.AiPreferencesStore
 import fyi.morsel.data.ai.GemmaModelDownloader
 import fyi.morsel.data.ai.InMemoryAiPreferencesStore
+import fyi.morsel.data.ai.MealPlanAiParser
 import fyi.morsel.data.ai.ModelDownloadState
 import fyi.morsel.data.ai.NpuCapability
 import fyi.morsel.data.ai.NpuCapabilityDetector
@@ -176,6 +177,7 @@ fun MorselApp(
     aiPreferencesStore: AiPreferencesStore = remember { InMemoryAiPreferencesStore() },
     gemmaModelDownloader: GemmaModelDownloader? = null,
     photoAnalyzer: PhotoAnalyzer? = null,
+    mealPlanAiParser: MealPlanAiParser? = null,
     aiDownloadScope: CoroutineScope? = null,
     logFoodTrigger: Int = 0,
     logFoodSlot: EntrySlot? = null,
@@ -345,6 +347,7 @@ fun MorselApp(
                     initialSlot = route.initialSlot,
                     plannedEntryRepository = planRepo,
                     mealReminderStore = mealReminderStore,
+                    mealPlanAiParser = mealPlanAiParser,
                     clock = clock,
                     zoneId = zoneId
                 )
@@ -397,7 +400,9 @@ fun MorselApp(
                 onWeekCountChange = viewModel::onWeekCountChange,
                 onSave = viewModel::save,
                 onDelete = viewModel::delete,
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackStack() },
+                onParseWithGemma = viewModel::parseQuickInputWithGemma,
+                onCancelGemmaParse = viewModel::cancelGemmaParse
             )
         }
 

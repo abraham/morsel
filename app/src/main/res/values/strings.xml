@@ -356,4 +356,7 @@
     </plurals>
     <string name="planned_banner_title">Planned · %1$s</string>
     <string name="planned_banner_log_now">Log now</string>
+    <string name="plan_meal_parse_with_gemma">Parse with Gemma</string>
+    <string name="plan_meal_parsing_with_gemma">Parsing with Gemma…</string>
+    <string name="plan_meal_gemma_parse_error">Couldn’t parse that with Gemma. Try rephrasing or fill in the fields below.</string>
 </resources>

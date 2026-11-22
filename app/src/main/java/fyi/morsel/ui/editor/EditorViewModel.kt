@@ -901,8 +901,11 @@ class EditorViewModel(
         viewModelScope.launch {
             try {
                 draftMutex.withLock {
-                    planRepo.logPlannedEntry(plannedEntryId = planId, zoneId = zoneId)
-                    entryRepository.discardDraft(draftId, pendingWrites = null)
+                    planRepo.logPlannedEntry(
+                        plannedEntryId = planId,
+                        zoneId = zoneId,
+                        discardDraftId = draftId
+                    )
                     draftClosed = true
                 }
                 val toDelete = uncommittedPhotoFileNames.toList()
