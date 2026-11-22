@@ -28,6 +28,8 @@ import fyi.morsel.data.EntryRepository
 import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.LogEntry
+import fyi.morsel.data.PlannedEntry
+import fyi.morsel.data.PlannedEntryRepository
 import fyi.morsel.data.ai.AiModelCatalog
 import fyi.morsel.data.ai.AiPreferencesStore
 import fyi.morsel.data.ai.GemmaModelDownloader
@@ -54,6 +56,9 @@ import fyi.morsel.ui.location.LocationPickerSheet
 import fyi.morsel.ui.location.LocationPickerViewModel
 import fyi.morsel.ui.log.LogScreen
 import fyi.morsel.ui.log.LogViewModel
+import fyi.morsel.ui.plan.PlanMealEvent
+import fyi.morsel.ui.plan.PlanMealScreen
+import fyi.morsel.ui.plan.PlanMealViewModel
 import fyi.morsel.ui.settings.AiSettingsScreen
 import fyi.morsel.ui.settings.AiSettingsViewModel
 import fyi.morsel.ui.settings.MealNotificationsScreen
@@ -63,6 +68,7 @@ import fyi.morsel.ui.settings.SettingsScreen
 import fyi.morsel.ui.settings.openAppNotificationSettings
 import fyi.morsel.ui.settings.openExactAlarmSettings
 import java.time.Clock
+import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -94,6 +100,13 @@ data class EditorRoute(
 )
 
 @Serializable
+data class PlanMealRoute(
+    val plannedEntryId: Long? = null,
+    val initialDateIso: String? = null,
+    val initialSlot: EntrySlot? = null
+)
+
+@Serializable
 data object SettingsRoute
 
 @Serializable
@@ -105,25 +118,40 @@ data object AiSettingsRoute
 private const val CAPTURED_PHOTOS_RESULT_KEY = "captured_photos_result"
 private const val CAPTURED_PHOTOS_TARGET_INDEX_KEY = "captured_photos_target_index"
 
+internal sealed interface PendingPlanHandoff {
+    data class BatchCreated(val batchId: String, val count: Int) : PendingPlanHandoff
+    data class DeletedPlannedEntry(val entry: PlannedEntry) : PendingPlanHandoff
+}
+
 /**
- * Holds the editor → log undo handoff in memory across configuration changes without serializing
+ * Holds the editor/planner → log undo handoff in memory across configuration changes without serializing
  * plaintext entry content into Android IPC Bundles.
  */
 internal class PendingDeleteViewModel : ViewModel() {
     private val _pendingDeletedEntry = MutableStateFlow<LogEntry?>(null)
     val pendingDeletedEntry: StateFlow<LogEntry?> = _pendingDeletedEntry.asStateFlow()
 
+    private val _pendingPlanHandoff = MutableStateFlow<PendingPlanHandoff?>(null)
+    val pendingPlanHandoff: StateFlow<PendingPlanHandoff?> = _pendingPlanHandoff.asStateFlow()
+
     fun setPending(entry: LogEntry) {
         _pendingDeletedEntry.value = entry
     }
 
     fun consume(): LogEntry? = _pendingDeletedEntry.value.also { _pendingDeletedEntry.value = null }
+
+    fun setPendingPlan(handoff: PendingPlanHandoff) {
+        _pendingPlanHandoff.value = handoff
+    }
+
+    fun consumePlan(): PendingPlanHandoff? = _pendingPlanHandoff.value.also { _pendingPlanHandoff.value = null }
 }
 
 @Composable
 fun MorselApp(
     entryRepository: EntryRepository,
     modifier: Modifier = Modifier,
+    plannedEntryRepository: PlannedEntryRepository? = null,
     photoStore: PhotoStore? = null,
     imageLoader: ImageLoader? = null,
     // Null hides place search (e.g. in tests); offline-only mode is enforced by the client itself.
@@ -151,6 +179,7 @@ fun MorselApp(
     val navController = rememberNavController()
     val pendingDeleteViewModel: PendingDeleteViewModel = viewModel()
     val pendingDeletedEntry by pendingDeleteViewModel.pendingDeletedEntry.collectAsStateWithLifecycle()
+    val pendingPlanHandoff by pendingDeleteViewModel.pendingPlanHandoff.collectAsStateWithLifecycle()
 
     LaunchedEffect(logFoodTrigger) {
         if (logFoodTrigger <= 0) return@LaunchedEffect
@@ -208,6 +237,7 @@ fun MorselApp(
             val viewModel: LogViewModel = viewModel(
                 factory = LogViewModel.factory(
                     entryRepository = entryRepository,
+                    plannedEntryRepository = plannedEntryRepository,
                     clock = clock,
                     zoneId = zoneId,
                     locale = locale,
@@ -226,6 +256,19 @@ fun MorselApp(
                 if (pendingDeletedEntry == null) return@LaunchedEffect
                 val deleted = pendingDeleteViewModel.consume() ?: return@LaunchedEffect
                 viewModel.onEntryDeletedExternally(deleted)
+            }
+
+            LaunchedEffect(pendingPlanHandoff) {
+                if (pendingPlanHandoff == null) return@LaunchedEffect
+                when (val handoff = pendingDeleteViewModel.consumePlan()) {
+                    is PendingPlanHandoff.BatchCreated -> viewModel.onPlanBatchCreated(handoff.batchId, handoff.count)
+
+                    is PendingPlanHandoff.DeletedPlannedEntry -> viewModel.onPlannedEntryDeletedExternally(
+                        handoff.entry
+                    )
+
+                    null -> Unit
+                }
             }
 
             LogScreen(
@@ -266,7 +309,86 @@ fun MorselApp(
                 },
                 onDeleteEntry = viewModel::deleteEntry,
                 onUndoDelete = viewModel::undoDelete,
-                onDismissUndo = viewModel::dismissUndo
+                onDismissUndo = viewModel::dismissUndo,
+                onPlanMeal = if (plannedEntryRepository != null) {
+                    { navController.navigate(PlanMealRoute()) }
+                } else {
+                    null
+                },
+                onUndoPlanAction = viewModel::undoPlanAction,
+                onDismissPlanUndo = viewModel::dismissPlanUndo
+            )
+        }
+
+        composable<PlanMealRoute> { backStackEntry ->
+            val route = backStackEntry.toRoute<PlanMealRoute>()
+            val planRepo = plannedEntryRepository
+            if (planRepo == null) {
+                LaunchedEffect(Unit) { navController.popBackStack() }
+                return@composable
+            }
+
+            val initialDate = route.initialDateIso?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+            val viewModel: PlanMealViewModel = viewModel(
+                factory = PlanMealViewModel.factory(
+                    plannedEntryId = route.plannedEntryId,
+                    initialDate = initialDate,
+                    initialSlot = route.initialSlot,
+                    plannedEntryRepository = planRepo,
+                    mealReminderStore = mealReminderStore,
+                    clock = clock,
+                    zoneId = zoneId
+                )
+            )
+            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+            LaunchedEffect(viewModel) {
+                viewModel.events.collect { event ->
+                    when (event) {
+                        is PlanMealEvent.BatchCreated -> {
+                            pendingDeleteViewModel.setPendingPlan(
+                                PendingPlanHandoff.BatchCreated(batchId = event.batchId, count = event.count)
+                            )
+                            navController.popBackStack()
+                        }
+
+                        PlanMealEvent.Updated,
+                        PlanMealEvent.NotFound -> navController.popBackStack()
+
+                        is PlanMealEvent.Deleted -> {
+                            pendingDeleteViewModel.setPendingPlan(
+                                PendingPlanHandoff.DeletedPlannedEntry(entry = event.entry)
+                            )
+                            navController.popBackStack()
+                        }
+                    }
+                }
+            }
+
+            PlanMealScreen(
+                uiState = uiState,
+                onQuickInputChange = viewModel::onQuickInputChange,
+                onApplyQuickInput = { viewModel.applyQuickInput() },
+                onItemFocused = viewModel::onItemFocused,
+                onItemTypeChange = viewModel::onItemTypeChange,
+                onItemDescriptionChange = viewModel::onItemDescriptionChange,
+                onAddItem = { viewModel.onAddItem() },
+                onRemoveItem = viewModel::onRemoveItem,
+                onSelectRecentSuggestion = viewModel::onSelectRecentSuggestion,
+                onSlotChange = viewModel::onSlotChange,
+                onTimeChange = viewModel::onTimeChange,
+                onScheduleModeChange = viewModel::onScheduleModeChange,
+                onStartDateChange = viewModel::onStartDateChange,
+                onDayCountChange = viewModel::onDayCountChange,
+                onSelectTodayPreset = viewModel::onSelectTodayPreset,
+                onSelectTomorrowPreset = viewModel::onSelectTomorrowPreset,
+                onSelectNextDaysPreset = viewModel::onSelectNextDaysPreset,
+                onToggleWeekday = viewModel::onToggleWeekday,
+                onSelectMonFriPreset = viewModel::onSelectMonFriPreset,
+                onWeekCountChange = viewModel::onWeekCountChange,
+                onSave = viewModel::save,
+                onDelete = viewModel::delete,
+                onNavigateBack = { navController.popBackStack() }
             )
         }
 

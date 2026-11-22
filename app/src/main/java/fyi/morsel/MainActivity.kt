@@ -45,6 +45,7 @@ class MainActivity : ComponentActivity() {
 
                     StorageStatus.Ready -> MorselApp(
                         entryRepository = container.entryRepository,
+                        plannedEntryRepository = container.plannedEntryRepository,
                         photoStore = container.photoStore,
                         imageLoader = container.imageLoader,
                         geocodingClient = container.osmGeocodingClient,

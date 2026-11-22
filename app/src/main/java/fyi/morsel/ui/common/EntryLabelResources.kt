@@ -1,5 +1,6 @@
 package fyi.morsel.ui.common
 
+import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import fyi.morsel.R
 import fyi.morsel.data.EntrySlot
@@ -12,6 +13,15 @@ fun EntrySlot.labelRes(): Int = when (this) {
     EntrySlot.LUNCH -> R.string.entry_slot_lunch
     EntrySlot.AFTERNOON_SNACK -> R.string.entry_slot_afternoon_snack
     EntrySlot.DINNER -> R.string.entry_slot_dinner
+}
+
+@PluralsRes
+fun EntrySlot.countPluralsRes(): Int = when (this) {
+    EntrySlot.BREAKFAST -> R.plurals.entry_slot_count_breakfast
+    EntrySlot.MORNING_SNACK -> R.plurals.entry_slot_count_morning_snack
+    EntrySlot.LUNCH -> R.plurals.entry_slot_count_lunch
+    EntrySlot.AFTERNOON_SNACK -> R.plurals.entry_slot_count_afternoon_snack
+    EntrySlot.DINNER -> R.plurals.entry_slot_count_dinner
 }
 
 @StringRes

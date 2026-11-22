@@ -65,6 +65,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -124,13 +125,18 @@ fun LogScreen(
     onDeleteEntry: (Long) -> Unit,
     onUndoDelete: () -> Unit,
     onDismissUndo: (Long) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onPlanMeal: (() -> Unit)? = null,
+    onUndoPlanAction: () -> Unit = {},
+    onDismissPlanUndo: (Long) -> Unit = {}
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val snackbarHostState = remember { SnackbarHostState() }
     val mealDeletedMessage = stringResource(R.string.snackbar_meal_deleted)
     val drinkDeletedMessage = stringResource(R.string.snackbar_drink_deleted)
     val entryDeletedMessage = stringResource(R.string.snackbar_entry_deleted)
+    val plannedMealRemovedMessage = stringResource(R.string.snackbar_planned_meal_removed)
     val undoLabel = stringResource(R.string.action_undo)
     val openLogMenuCd = stringResource(R.string.action_log_menu_open_cd)
     val closeLogMenuCd = stringResource(R.string.action_log_menu_close_cd)
@@ -267,6 +273,29 @@ fun LogScreen(
         }
     }
 
+    LaunchedEffect(uiState.pendingPlanUndo?.eventId) {
+        val pending = uiState.pendingPlanUndo ?: return@LaunchedEffect
+        val message = when (pending) {
+            is PendingPlanUndo.BatchCreated -> resources.getQuantityString(
+                R.plurals.snackbar_meals_planned,
+                pending.count,
+                pending.count
+            )
+
+            is PendingPlanUndo.DeletedPlannedEntry -> plannedMealRemovedMessage
+        }
+        val result = snackbarHostState.showSnackbar(
+            message = message,
+            actionLabel = undoLabel,
+            withDismissAction = true,
+            duration = SnackbarDuration.Short
+        )
+        when (result) {
+            SnackbarResult.ActionPerformed -> onUndoPlanAction()
+            SnackbarResult.Dismissed -> onDismissPlanUndo(pending.eventId)
+        }
+    }
+
     val topBarTitle = if (uiState.isLoading || isFirstRunEmpty || !hasVisibleCalendarContent) {
         stringResource(R.string.app_name)
     } else {
@@ -341,6 +370,21 @@ fun LogScreen(
                     }
                 }
             ) {
+                if (onPlanMeal != null) {
+                    FloatingActionButtonMenuItem(
+                        onClick = {
+                            fabMenuExpanded = false
+                            onPlanMeal()
+                        },
+                        icon = {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_calendar_plan),
+                                contentDescription = null
+                            )
+                        },
+                        text = { Text(text = stringResource(R.string.action_plan_meal)) }
+                    )
+                }
                 FloatingActionButtonMenuItem(
                     onClick = {
                         fabMenuExpanded = false

@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import fyi.morsel.data.EntryRepository
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.LogEntry
+import fyi.morsel.data.PlannedEntry
+import fyi.morsel.data.PlannedEntryRepository
 import java.time.Clock
 import java.time.LocalDate
 import java.time.ZoneId
@@ -32,6 +34,14 @@ private data class CalendarViewState(
 
 data class PendingUndoDelete(val eventId: Long, val entry: LogEntry)
 
+sealed interface PendingPlanUndo {
+    val eventId: Long
+
+    data class BatchCreated(override val eventId: Long, val batchId: String, val count: Int) : PendingPlanUndo
+
+    data class DeletedPlannedEntry(override val eventId: Long, val entry: PlannedEntry) : PendingPlanUndo
+}
+
 data class LogUiState(
     val isLoading: Boolean = true,
     val today: LocalDate = LocalDate.EPOCH,
@@ -44,11 +54,13 @@ data class LogUiState(
     val showTypeFilter: Boolean = false,
     val hasAnyItems: Boolean = false,
     val pendingUndo: PendingUndoDelete? = null,
+    val pendingPlanUndo: PendingPlanUndo? = null,
     val scrollCommand: CalendarScrollCommand? = null
 )
 
 class LogViewModel(
     private val entryRepository: EntryRepository,
+    private val plannedEntryRepository: PlannedEntryRepository? = null,
     private val clock: Clock = Clock.systemUTC(),
     zoneId: ZoneId = ZoneId.systemDefault(),
     locale: Locale = Locale.getDefault(),
@@ -59,6 +71,7 @@ class LogViewModel(
     private var nextScrollCommandId = 0L
     private val initialToday = clock.instant().atZone(zoneId).toLocalDate()
     private val pendingUndo = MutableStateFlow<PendingUndoDelete?>(null)
+    private val pendingPlanUndo = MutableStateFlow<PendingPlanUndo?>(null)
     private val selectedFilter = MutableStateFlow<ItemType?>(null)
     private val calendarState = MutableStateFlow(CalendarViewState(anchorDate = initialToday))
 
@@ -69,9 +82,10 @@ class LogViewModel(
         entryRepository.observeEntries(),
         selectedFilter,
         calendarState,
-        pendingUndo,
+        combine(pendingUndo, pendingPlanUndo) { entryUndo, planUndo -> entryUndo to planUndo },
         timeContext
-    ) { entries, filter, calendar, undo, time ->
+    ) { entries, filter, calendar, undos, time ->
+        val (undo, planUndo) = undos
         val today = clock.instant().atZone(time.zoneId).toLocalDate()
         val firstDayOfWeek = WeekFields.of(time.locale).firstDayOfWeek
         val hasFood = entries.any { it.hasFood }
@@ -113,6 +127,7 @@ class LogViewModel(
             showTypeFilter = (hasFood && hasDrink) || filter != null,
             hasAnyItems = entries.isNotEmpty(),
             pendingUndo = undo,
+            pendingPlanUndo = planUndo,
             scrollCommand = calendar.scrollCommand
         )
     }
@@ -223,6 +238,42 @@ class LogViewModel(
         }
     }
 
+    fun onPlanBatchCreated(batchId: String, count: Int) {
+        nextUndoEventId += 1
+        pendingPlanUndo.value = PendingPlanUndo.BatchCreated(
+            eventId = nextUndoEventId,
+            batchId = batchId,
+            count = count
+        )
+    }
+
+    fun onPlannedEntryDeletedExternally(entry: PlannedEntry) {
+        nextUndoEventId += 1
+        pendingPlanUndo.value = PendingPlanUndo.DeletedPlannedEntry(
+            eventId = nextUndoEventId,
+            entry = entry
+        )
+    }
+
+    fun undoPlanAction() {
+        val current = pendingPlanUndo.value ?: return
+        val repo = plannedEntryRepository ?: return
+        pendingPlanUndo.value = null
+        viewModelScope.launch {
+            when (current) {
+                is PendingPlanUndo.BatchCreated -> repo.deleteBatch(current.batchId)
+                is PendingPlanUndo.DeletedPlannedEntry -> repo.restorePlannedEntry(current.entry)
+            }
+        }
+    }
+
+    fun dismissPlanUndo(eventId: Long) {
+        val current = pendingPlanUndo.value
+        if (current != null && current.eventId == eventId) {
+            pendingPlanUndo.value = null
+        }
+    }
+
     private fun showUndo(entry: LogEntry) {
         val superseded = pendingUndo.value
         nextUndoEventId += 1
@@ -242,6 +293,7 @@ class LogViewModel(
     companion object {
         fun factory(
             entryRepository: EntryRepository,
+            plannedEntryRepository: PlannedEntryRepository? = null,
             clock: Clock = Clock.systemUTC(),
             zoneId: ZoneId = ZoneId.systemDefault(),
             locale: Locale = Locale.getDefault(),
@@ -250,6 +302,7 @@ class LogViewModel(
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T = LogViewModel(
                 entryRepository = entryRepository,
+                plannedEntryRepository = plannedEntryRepository,
                 clock = clock,
                 zoneId = zoneId,
                 locale = locale,

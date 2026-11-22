@@ -1,0 +1,162 @@
+package fyi.morsel.ui.plan
+
+import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import fyi.morsel.MorselApp
+import fyi.morsel.data.EntryRepository
+import fyi.morsel.data.EntrySlot
+import fyi.morsel.data.ItemType
+import fyi.morsel.data.PlannedEntryRepository
+import fyi.morsel.data.RoomTransactionRunner
+import fyi.morsel.data.db.MorselDatabase
+import fyi.morsel.ui.theme.MorselTheme
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class PlanMealScreenTest {
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private lateinit var database: MorselDatabase
+    private lateinit var entryRepository: EntryRepository
+    private lateinit var plannedEntryRepository: PlannedEntryRepository
+    private val fixedClock = Clock.fixed(Instant.parse("2026-11-22T08:15:00Z"), ZoneOffset.UTC)
+
+    @Before
+    fun setUp() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        database = Room.inMemoryDatabaseBuilder(context, MorselDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val txRunner = RoomTransactionRunner(database)
+        entryRepository = EntryRepository(database.entryDao(), txRunner, fixedClock)
+        plannedEntryRepository = PlannedEntryRepository(
+            plannedEntryDao = database.plannedEntryDao(),
+            entryRepository = entryRepository,
+            transactionRunner = txRunner,
+            clock = fixedClock
+        )
+        composeRule.enableAccessibilityChecks()
+    }
+
+    @After
+    fun tearDown() {
+        database.close()
+    }
+
+    @Test
+    fun planMealFromFab_savesSevenDayMultiItemBatchAndSupportsBatchUndo() {
+        composeRule.setContent {
+            MorselTheme(dynamicColor = false) {
+                MorselApp(
+                    entryRepository = entryRepository,
+                    plannedEntryRepository = plannedEntryRepository,
+                    clock = fixedClock,
+                    fixedZoneId = ZoneOffset.UTC
+                )
+            }
+        }
+
+        // Open FAB menu -> Plan meal.
+        composeRule.onNodeWithContentDescription("Log food or drink").performClick()
+        composeRule.onNodeWithText("Plan meal").assertIsDisplayed().performClick()
+
+        composeRule.onNodeWithText("Save").assertIsNotEnabled()
+
+        // Enter item 1 and add a drink item 2.
+        composeRule.onNodeWithText("What are you planning to eat?")
+            .performScrollTo()
+            .performTextInput("Granola, frozen blueberries, and greek yogurt")
+
+        composeRule.onNodeWithText("Add another item").performScrollTo().performClick()
+        composeRule.onNodeWithText("Item 2").performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithText("Drink")[1].performScrollTo().performClick()
+        composeRule.onNodeWithText("What are you planning to drink?")
+            .performScrollTo()
+            .performTextInput("Black coffee")
+
+        // Select Next 7 days preset and verify Save (7) button.
+        composeRule.onNodeWithText("Next 7 days").performScrollTo().performClick()
+        composeRule.onNodeWithText("Save (7)").assertIsEnabled().performClick()
+
+        // Back on LogScreen with batch Undo snackbar.
+        composeRule.onNodeWithText("Planned 7 meals").assertIsDisplayed()
+
+        val saved = runBlocking { plannedEntryRepository.observeAllPlannedEntries().first() }
+        assertEquals(7, saved.size)
+        assertEquals(EntrySlot.BREAKFAST, saved.first().slot)
+        assertEquals(
+            listOf("Granola, frozen blueberries, and greek yogurt", "Black coffee"),
+            saved.first().items.map { it.description }
+        )
+        assertEquals(listOf(ItemType.FOOD, ItemType.DRINK), saved.first().items.map { it.type })
+
+        // Tap Undo on the snackbar and verify all 7 planned entries are removed.
+        composeRule.onNodeWithText("Undo").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            runBlocking { plannedEntryRepository.observeAllPlannedEntries().first().isEmpty() }
+        }
+        assertTrue(runBlocking { plannedEntryRepository.observeAllPlannedEntries().first().isEmpty() })
+    }
+
+    @Test
+    fun quickInputAndWeekdayMode_populatesFormAndPassesAccessibilityChecks() {
+        composeRule.setContent {
+            MorselTheme(dynamicColor = false) {
+                MorselApp(
+                    entryRepository = entryRepository,
+                    plannedEntryRepository = plannedEntryRepository,
+                    clock = fixedClock,
+                    fixedZoneId = ZoneOffset.UTC
+                )
+            }
+        }
+
+        composeRule.onNodeWithContentDescription("Log food or drink").performClick()
+        composeRule.onNodeWithText("Plan meal").performClick()
+
+        // Use natural-language quick input to fill form without auto-saving.
+        composeRule.onNodeWithText("Quick input (optional)")
+            .performTextInput("chicken salad for lunch Mon-Fri")
+        composeRule.onNodeWithContentDescription("Apply quick input").performClick()
+
+        composeRule.onNodeWithText("Applied to form").assertIsDisplayed()
+        composeRule.onNodeWithText("Chicken salad").performScrollTo().assertIsDisplayed()
+
+        // Switch duration to 2 weeks and verify weekday circle controls are accessible.
+        composeRule.onNodeWithText("2 weeks").performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription("Saturday").performScrollTo().performClick()
+
+        // Save 12 planned lunches (Mon-Sat for 2 weeks).
+        composeRule.onNodeWithText("Save (12)").assertIsEnabled().performClick()
+        composeRule.onNodeWithText("Planned 12 meals").assertIsDisplayed()
+
+        val saved = runBlocking { plannedEntryRepository.observeAllPlannedEntries().first() }
+        assertEquals(12, saved.size)
+        assertTrue(saved.all { it.slot == EntrySlot.LUNCH && it.items.single().description == "Chicken salad" })
+    }
+}
