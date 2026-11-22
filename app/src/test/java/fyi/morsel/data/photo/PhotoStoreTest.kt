@@ -59,7 +59,7 @@ class PhotoStoreTest {
             "THUMB_JPEG_PAYLOAD_SECRET".repeat(50).toByteArray()
 
         val store = PhotoStore(
-            photosDir = photosDir,
+            photosDirectory = lazyOf(photosDir),
             photoCipher = cipher,
             photoProcessor = StubPhotoProcessor(fullPlaintext, thumbPlaintext),
             ioDispatcher = StandardTestDispatcher(testScheduler),
@@ -88,7 +88,7 @@ class PhotoStoreTest {
     @Test(expected = IOException::class)
     fun openDecryptedStream_failsWhenCiphertextRenamedToDifferentFileName() = runTest {
         val store = PhotoStore(
-            photosDir = photosDir,
+            photosDirectory = lazyOf(photosDir),
             photoCipher = cipher,
             photoProcessor = StubPhotoProcessor("full".toByteArray(), "thumb".toByteArray()),
             ioDispatcher = StandardTestDispatcher(testScheduler),
@@ -107,7 +107,7 @@ class PhotoStoreTest {
     fun deletePhotosAndSweepOrphans_cleanUpUnreferencedFilesOnly() = runTest {
         val counter = AtomicInteger(0)
         val store = PhotoStore(
-            photosDir = photosDir,
+            photosDirectory = lazyOf(photosDir),
             photoCipher = cipher,
             photoProcessor = StubPhotoProcessor("full".toByteArray(), "thumb".toByteArray()),
             ioDispatcher = StandardTestDispatcher(testScheduler),
@@ -136,7 +136,7 @@ class PhotoStoreTest {
     fun sweepOrphans_keepsRecentUnreferencedFilesForUnsavedDrafts() = runTest {
         val now = Instant.parse("2026-11-21T20:00:00Z")
         val store = PhotoStore(
-            photosDir = photosDir,
+            photosDirectory = lazyOf(photosDir),
             photoCipher = cipher,
             photoProcessor = StubPhotoProcessor("full".toByteArray(), "thumb".toByteArray()),
             ioDispatcher = StandardTestDispatcher(testScheduler),
@@ -169,7 +169,7 @@ class PhotoStoreTest {
         val captured = "CAPTURED_JPEG_WITH_GPS".toByteArray()
         val processed = ProcessedPhoto(fullJpeg = "FULL".toByteArray(), thumbnailJpeg = "THUMB".toByteArray())
         val store = PhotoStore(
-            photosDir = photosDir,
+            photosDirectory = lazyOf(photosDir),
             photoCipher = cipher,
             photoProcessor = object : PhotoProcessor {
                 override fun process(openStream: () -> InputStream?, extraRotationDegrees: Int) = processed
@@ -189,7 +189,7 @@ class PhotoStoreTest {
     @Test
     fun openDecryptedStream_rejectsFileNamesOutsideAllowlist() {
         val store = PhotoStore(
-            photosDir = photosDir,
+            photosDirectory = lazyOf(photosDir),
             photoCipher = cipher,
             photoProcessor = StubPhotoProcessor(ByteArray(0), ByteArray(0))
         )
@@ -202,7 +202,7 @@ class PhotoStoreTest {
     fun importStreams_continuesPastFailuresAndReportsThem() = runTest {
         val counter = AtomicInteger(0)
         val store = PhotoStore(
-            photosDir = photosDir,
+            photosDirectory = lazyOf(photosDir),
             photoCipher = cipher,
             photoProcessor = PassthroughPhotoProcessor,
             ioDispatcher = StandardTestDispatcher(testScheduler),
@@ -223,9 +223,11 @@ class PhotoStoreTest {
     }
 
     @Test
+    // Catches the CancellationException on purpose to assert that cleanup ran before it propagated.
+    @Suppress("SuspendFunSwallowedCancellation")
     fun importStreams_deletesAlreadyImportedPhotosWhenCancelled() = runTest {
         val store = PhotoStore(
-            photosDir = photosDir,
+            photosDirectory = lazyOf(photosDir),
             photoCipher = cipher,
             photoProcessor = PassthroughPhotoProcessor,
             ioDispatcher = StandardTestDispatcher(testScheduler),
@@ -262,7 +264,7 @@ class PhotoStoreTest {
     @Test(expected = IllegalArgumentException::class)
     fun openDecryptedStream_rejectsPathTraversalFileName() {
         val store = PhotoStore(
-            photosDir = photosDir,
+            photosDirectory = lazyOf(photosDir),
             photoCipher = cipher,
             photoProcessor = StubPhotoProcessor(ByteArray(0), ByteArray(0))
         )

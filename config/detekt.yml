@@ -1,0 +1,37 @@
+# detekt runs only the rules enabled here (buildUponDefaultConfig = false in app/build.gradle.kts).
+# Each one guards against a class of bug found in the Android best-practices review.
+config:
+  validation: true
+
+coroutines:
+  active: true
+  # runCatching { suspendCall() } also catches CancellationException, so cancelled work keeps running.
+  SuspendFunSwallowedCancellation:
+    active: true
+
+exceptions:
+  active: true
+  # Catching Throwable swallows CancellationException and JVM Errors. Catch Exception (after rethrowing
+  # CancellationException) or use try/finally for cleanup.
+  TooGenericExceptionCaught:
+    active: true
+    exceptionNames:
+      - Throwable
+
+style:
+  active: true
+  # Hard-coded patterns ignore the user's locale (e.g. US-only "EEE, MMM d").
+  ForbiddenMethodCall:
+    active: true
+    methods:
+      - value: 'java.time.format.DateTimeFormatter.ofPattern'
+        reason: 'Use DateTimeFormatting, which builds patterns from locale skeletons.'
+      - value: 'java.text.SimpleDateFormat.<init>'
+        reason: 'Use DateTimeFormatting, which builds patterns from locale skeletons.'
+
+# Print only findings, not project statistics.
+console-reports:
+  exclude:
+    - 'ProjectStatisticsReport'
+    - 'ComplexityReport'
+    - 'NotificationReport'

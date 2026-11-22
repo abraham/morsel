@@ -19,6 +19,7 @@ import java.nio.file.StandardOpenOption
 internal fun writeFileAtomically(target: File, write: (OutputStream) -> Unit) {
     val directory = target.absoluteFile.parentFile ?: throw IOException("No parent directory for $target")
     val tempFile = File(directory, "${target.name}.tmp")
+    var moved = false
     try {
         FileOutputStream(tempFile).use { fileOut ->
             write(UncloseableOutputStream(fileOut))
@@ -28,9 +29,9 @@ internal fun writeFileAtomically(target: File, write: (OutputStream) -> Unit) {
         if (!tempFile.renameTo(target)) {
             throw IOException("Failed to move ${tempFile.name} into place")
         }
-    } catch (e: Throwable) {
-        tempFile.delete()
-        throw e
+        moved = true
+    } finally {
+        if (!moved) tempFile.delete()
     }
     syncDirectory(directory)
 }

@@ -25,7 +25,8 @@ import kotlinx.coroutines.withContext
  * Plaintext image bytes are processed strictly in memory and never written to disk.
  */
 class PhotoStore(
-    private val photosDir: File,
+    // Resolved on first use, which is always on ioDispatcher: Context.getFilesDir() touches the disk.
+    photosDirectory: Lazy<File>,
     private val photoCipher: PhotoCipher,
     private val photoProcessor: PhotoProcessor,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
@@ -34,6 +35,8 @@ class PhotoStore(
     private val externalScope: CoroutineScope = CoroutineScope(SupervisorJob() + ioDispatcher),
     private val openUri: (Uri) -> InputStream? = { throw IllegalStateException("No URI opener configured") }
 ) {
+    private val photosDir: File by photosDirectory
+
     /** Imports a captured JPEG. [jpegBytes] is zeroed afterwards because it may contain EXIF/GPS metadata. */
     suspend fun importJpeg(jpegBytes: ByteArray, rotationDegrees: Int = 0): String = try {
         importStream(
@@ -57,15 +60,20 @@ class PhotoStore(
     suspend fun importStreams(sources: List<() -> InputStream?>): PhotoImportResult {
         val imported = ArrayList<String>(sources.size)
         val failures = ArrayList<Exception>()
-        for (openStream in sources) {
-            try {
-                imported += importStream(openStream)
-            } catch (e: CancellationException) {
-                deletePhotos(imported)
-                throw e
-            } catch (e: Exception) {
-                failures += e
+        var completed = false
+        try {
+            for (openStream in sources) {
+                try {
+                    imported += importStream(openStream)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    failures += e
+                }
             }
+            completed = true
+        } finally {
+            if (!completed) deletePhotos(imported)
         }
         return PhotoImportResult(fileNames = imported, failures = failures)
     }
@@ -77,6 +85,7 @@ class PhotoStore(
             val thumbName = thumbnailFileName(fileName)
 
             ensurePhotosDir()
+            var written = false
             try {
                 writeEncryptedAtomically(
                     targetFile = File(photosDir, fileName),
@@ -88,12 +97,13 @@ class PhotoStore(
                     plaintext = processed.thumbnailJpeg,
                     associatedData = thumbAssociatedData(fileName)
                 )
+                written = true
                 fileName
-            } catch (e: Throwable) {
-                File(photosDir, fileName).delete()
-                File(photosDir, thumbName).delete()
-                throw e
             } finally {
+                if (!written) {
+                    File(photosDir, fileName).delete()
+                    File(photosDir, thumbName).delete()
+                }
                 // Don't leave decoded plaintext images lingering on the heap once they're encrypted.
                 processed.fullJpeg.fill(0)
                 processed.thumbnailJpeg.fill(0)
@@ -114,11 +124,12 @@ class PhotoStore(
             fullAssociatedData(safeName)
         }
         val rawInput = FileInputStream(diskFile)
-        return try {
-            photoCipher.newDecryptingStream(rawInput, aad)
-        } catch (e: Throwable) {
-            rawInput.close()
-            throw e
+        var decrypting: InputStream? = null
+        try {
+            decrypting = photoCipher.newDecryptingStream(rawInput, aad)
+            return decrypting
+        } finally {
+            if (decrypting == null) rawInput.close()
         }
     }
 
@@ -211,7 +222,7 @@ class PhotoStore(
             // Picker URI grants apply to the app's UID, so the application ContentResolver can read them.
             val contentResolver = appContext.contentResolver
             return PhotoStore(
-                photosDir = File(appContext.filesDir, PHOTOS_DIR_NAME),
+                photosDirectory = lazy { File(appContext.filesDir, PHOTOS_DIR_NAME) },
                 photoCipher = TinkStreamingPhotoCipher.createAndroid(appContext),
                 photoProcessor = AndroidPhotoProcessor(),
                 externalScope = externalScope,

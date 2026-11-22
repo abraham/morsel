@@ -8,6 +8,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.room)
+    alias(libs.plugins.detekt)
 }
 
 android {
@@ -67,6 +68,12 @@ room {
     schemaDirectory("$projectDir/schemas")
 }
 
+detekt {
+    // Only the rules enabled in config/detekt.yml run; see that file for what each one guards against.
+    buildUponDefaultConfig = false
+    config.setFrom(rootProject.layout.projectDirectory.file("config/detekt.yml"))
+}
+
 composeCompiler {
     stabilityConfigurationFiles.add(layout.projectDirectory.file("compose-stability.conf"))
 }
@@ -107,6 +114,7 @@ dependencies {
 
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4.accessibility)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.room.testing)

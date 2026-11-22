@@ -218,7 +218,7 @@ class EditorViewModelTest {
         val draftThumb = File(photosDir, PhotoStore.thumbnailFileName("draft.enc")).apply { writeBytes(byteArrayOf(1)) }
         val ioDispatcher = StandardTestDispatcher(testScheduler)
         val photoStore = PhotoStore(
-            photosDir = photosDir,
+            photosDirectory = lazyOf(photosDir),
             photoCipher = PlaintextPhotoCipher,
             photoProcessor = PassthroughPhotoProcessor,
             ioDispatcher = ioDispatcher,
@@ -255,7 +255,7 @@ class EditorViewModelTest {
             File(photosDir, name).apply { writeBytes(byteArrayOf(1)) }
         }
         val photoStore = PhotoStore(
-            photosDir = photosDir,
+            photosDirectory = lazyOf(photosDir),
             photoCipher = PlaintextPhotoCipher,
             photoProcessor = PassthroughPhotoProcessor,
             ioDispatcher = StandardTestDispatcher(testScheduler),
@@ -413,7 +413,7 @@ class EditorViewModelTest {
     }
 
     private fun TestScope.createPhotoStore(photosDir: File) = PhotoStore(
-        photosDir = photosDir,
+        photosDirectory = lazyOf(photosDir),
         photoCipher = PlaintextPhotoCipher,
         photoProcessor = PassthroughPhotoProcessor,
         ioDispatcher = StandardTestDispatcher(testScheduler),

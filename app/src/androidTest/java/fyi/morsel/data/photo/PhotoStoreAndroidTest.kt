@@ -38,7 +38,7 @@ class PhotoStoreAndroidTest {
         keyAlias = "fyi.morsel.test.photo_key.$suffix"
         prefName = "test_photo_keyset_$suffix"
         photoStore = PhotoStore(
-            photosDir = photosDir,
+            photosDirectory = lazyOf(photosDir),
             photoCipher = TinkStreamingPhotoCipher.createAndroid(
                 context = context,
                 keysetName = "test_keyset_$suffix",

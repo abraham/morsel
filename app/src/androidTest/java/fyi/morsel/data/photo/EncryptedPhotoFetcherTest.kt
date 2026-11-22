@@ -39,7 +39,7 @@ class EncryptedPhotoFetcherTest {
         keyAlias = "fyi.morsel.test.fetcher_key.$suffix"
         prefName = "test_fetcher_keyset_$suffix"
         photoStore = PhotoStore(
-            photosDir = photosDir,
+            photosDirectory = lazyOf(photosDir),
             photoCipher = TinkStreamingPhotoCipher.createAndroid(
                 context = context,
                 keysetName = "test_keyset_$suffix",
