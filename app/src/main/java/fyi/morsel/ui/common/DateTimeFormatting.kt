@@ -33,6 +33,8 @@ object DateTimeFormatting {
     fun formatDay(date: LocalDate, includeYear: Boolean, locale: Locale = Locale.getDefault()): String {
         val skeleton = if (includeYear) "EEEMMMdyyyy" else "EEEMMMd"
         val formatter = formatters.getOrPut(locale to "skeleton:$skeleton") {
+            // The only allowed ofPattern call: the pattern comes from the locale, not a hard-coded string.
+            @Suppress("ForbiddenMethodCall")
             DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, skeleton), locale)
         }
         return date.format(formatter)

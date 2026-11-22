@@ -131,7 +131,7 @@ class CaptureViewModelTest {
     }
 
     private fun TestScope.createPhotoStore(photosDir: File = tempFolder.newFolder()) = PhotoStore(
-        photosDir = photosDir,
+        photosDirectory = lazyOf(photosDir),
         photoCipher = PlaintextPhotoCipher,
         photoProcessor = PassthroughPhotoProcessor,
         ioDispatcher = StandardTestDispatcher(testScheduler),
