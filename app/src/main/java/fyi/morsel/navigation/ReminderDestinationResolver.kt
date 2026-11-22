@@ -69,6 +69,7 @@ internal class ReminderDestinationResolver(
         fun canOpenFrom(destination: NavDestination?): Boolean = destination == null ||
             destination.hasRoute<LogRoute>() ||
             destination.hasRoute<SettingsRoute>() ||
+            destination.hasRoute<SignalsRoute>() ||
             destination.hasRoute<MealNotificationsRoute>() ||
             destination.hasRoute<AiSettingsRoute>()
     }

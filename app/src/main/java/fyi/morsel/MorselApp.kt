@@ -27,6 +27,7 @@ import fyi.morsel.navigation.PlanMealRoute
 import fyi.morsel.navigation.ReminderDestination
 import fyi.morsel.navigation.ReminderDestinationResolver
 import fyi.morsel.navigation.SettingsRoute
+import fyi.morsel.navigation.SignalsRoute
 import fyi.morsel.ui.capture.CaptureDestination
 import fyi.morsel.ui.common.SystemTimeChangedEffect
 import fyi.morsel.ui.editor.EditorDestination
@@ -35,6 +36,7 @@ import fyi.morsel.ui.plan.PlanMealDestination
 import fyi.morsel.ui.settings.AiSettingsDestination
 import fyi.morsel.ui.settings.MealNotificationsDestination
 import fyi.morsel.ui.settings.SettingsDestination
+import fyi.morsel.ui.signals.SignalsDestination
 import java.time.ZoneId
 
 @Composable
@@ -140,6 +142,11 @@ fun MorselApp(
         composable<SettingsRoute> {
             SettingsDestination(
                 dependencies = dependencies,
+                onOpenSignals = {
+                    navController.navigate(SignalsRoute) {
+                        launchSingleTop = true
+                    }
+                },
                 onOpenMealNotifications = {
                     navController.navigate(MealNotificationsRoute) {
                         launchSingleTop = true
@@ -150,6 +157,15 @@ fun MorselApp(
                         launchSingleTop = true
                     }
                 },
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable<SignalsRoute> {
+            SignalsDestination(
+                dependencies = dependencies,
+                zoneId = zoneId,
+                timeRevision = timeRevision,
                 onNavigateBack = { navController.popBackStack() }
             )
         }

@@ -359,4 +359,8 @@
     <string name="plan_meal_parse_with_gemma">Parse with Gemma</string>
     <string name="plan_meal_parsing_with_gemma">Parsing with Gemma…</string>
     <string name="plan_meal_gemma_parse_error">Couldn’t parse that with Gemma. Try rephrasing or fill in the fields below.</string>
+    <string name="settings_signals_title">Signals</string>
+    <string name="settings_signals_summary">Meal consistency, rhythm &amp; habits</string>
+    <string name="settings_signals_summary_paused">Action recording paused</string>
+    <string name="signals_title">Signals</string>
 </resources>

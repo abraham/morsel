@@ -54,8 +54,15 @@ fun SettingsScreen(
     onOpenMealNotifications: () -> Unit,
     onOpenAiSettings: () -> Unit,
     onNavigateBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    signalsActionCollectionEnabled: Boolean = true,
+    onOpenSignals: () -> Unit = {}
 ) {
+    val signalsSummaryText = if (signalsActionCollectionEnabled) {
+        stringResource(R.string.settings_signals_summary)
+    } else {
+        stringResource(R.string.settings_signals_summary_paused)
+    }
     val summaryText = when {
         enabledReminderCount == 0 -> stringResource(R.string.settings_meal_notifications_off)
 
@@ -104,6 +111,26 @@ fun SettingsScreen(
                 .padding(innerPadding),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            SettingsRow(
+                title = stringResource(R.string.settings_signals_title),
+                summary = signalsSummaryText,
+                isErrorSummary = false,
+                icon = {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_signals),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                },
+                onClick = onOpenSignals
+            )
+            HorizontalDivider(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = MaxContentWidth)
+                    .padding(horizontal = 16.dp),
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
             SettingsRow(
                 title = stringResource(R.string.settings_meal_notifications_title),
                 summary = summaryText,

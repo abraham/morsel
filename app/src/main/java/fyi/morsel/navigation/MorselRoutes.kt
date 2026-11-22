@@ -44,6 +44,9 @@ data class PlanMealRoute(
 data object SettingsRoute
 
 @Serializable
+data object SignalsRoute
+
+@Serializable
 data object MealNotificationsRoute
 
 @Serializable
