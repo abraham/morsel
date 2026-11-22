@@ -1,6 +1,7 @@
 package fyi.morsel.data
 
 import fyi.morsel.data.db.MealDao
+import fyi.morsel.data.db.MealDraftEntity
 import fyi.morsel.data.db.MealEntity
 import fyi.morsel.data.db.MealPhotoEntity
 import fyi.morsel.data.db.MealWithPhotos
@@ -38,6 +39,7 @@ class FakeMealDao : MealDao {
     private var nextPhotoId = 1L
     private val meals = LinkedHashMap<Long, MealEntity>()
     private val photos = ArrayList<MealPhotoEntity>()
+    val drafts = LinkedHashMap<String, MealDraftEntity>()
     private val state = MutableStateFlow(0)
 
     override fun observeMealsWithPhotos(): Flow<List<MealWithPhotos>> = state.map { snapshotAll() }
@@ -91,6 +93,22 @@ class FakeMealDao : MealDao {
     }
 
     override suspend fun getAllPhotoFileNames(): List<String> = photos.map { it.fileName }
+
+    override suspend fun upsertDraft(draft: MealDraftEntity) {
+        drafts[draft.id] = draft
+    }
+
+    override suspend fun getDraft(draftId: String): MealDraftEntity? = drafts[draftId]
+
+    override suspend fun deleteDraft(draftId: String) {
+        drafts.remove(draftId)
+    }
+
+    override suspend fun deleteDraftsUpdatedBefore(cutoffMillis: Long): Int {
+        val stale = drafts.values.filter { it.updatedAt <= cutoffMillis }.map { it.id }
+        stale.forEach(drafts::remove)
+        return stale.size
+    }
 
     private fun snapshotAll(): List<MealWithPhotos> = meals.values
         .sortedWith(

@@ -9,10 +9,9 @@ import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.size.Size
+import fyi.morsel.data.EncryptionTestFixture
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.security.KeyStore
-import java.util.UUID
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -26,38 +25,25 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class EncryptedPhotoFetcherTest {
     private lateinit var context: Context
+    private lateinit var fixture: EncryptionTestFixture
     private lateinit var photosDir: File
-    private lateinit var keyAlias: String
-    private lateinit var prefName: String
     private lateinit var photoStore: PhotoStore
 
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
-        val suffix = UUID.randomUUID().toString()
-        photosDir = File(context.cacheDir, "test_fetcher_photos_$suffix")
-        keyAlias = "fyi.morsel.test.fetcher_key.$suffix"
-        prefName = "test_fetcher_keyset_$suffix"
+        fixture = EncryptionTestFixture(context)
+        photosDir = fixture.photosDir
         photoStore = PhotoStore(
             photosDirectory = lazyOf(photosDir),
-            photoCipher = TinkStreamingPhotoCipher.createAndroid(
-                context = context,
-                keysetName = "test_keyset_$suffix",
-                prefFileName = prefName,
-                masterKeyUri = "android-keystore://$keyAlias"
-            ),
+            photoCipher = TinkStreamingPhotoCipher(fixture.photoKeysetSource()),
             photoProcessor = AndroidPhotoProcessor()
         )
     }
 
     @After
     fun tearDown() {
-        photosDir.deleteRecursively()
-        context.deleteSharedPreferences(prefName)
-        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        if (keyStore.containsAlias(keyAlias)) {
-            keyStore.deleteEntry(keyAlias)
-        }
+        fixture.cleanUp()
     }
 
     @Test

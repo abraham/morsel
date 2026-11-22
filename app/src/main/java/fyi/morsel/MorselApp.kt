@@ -277,7 +277,7 @@ fun MorselApp(
                 onSave = viewModel::save,
                 onDelete = viewModel::delete,
                 onDiscardAndNavigateBack = {
-                    viewModel.discardUnsavedPhotos()
+                    viewModel.discardDraft()
                     navController.popBackStack()
                 }
             )

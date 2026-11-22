@@ -1,10 +1,19 @@
 package fyi.morsel
 
 import android.os.Bundle
+import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import fyi.morsel.data.StorageStatus
+import fyi.morsel.ui.recovery.StorageRecoveryScreen
 import fyi.morsel.ui.theme.MorselTheme
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -12,15 +21,29 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         // Recents thumbnails are stored unencrypted, so keep meal photos and notes out of them.
         setRecentsScreenshotEnabled(false)
+        // Keep meal descriptions away from autofill services, which may cache or sync what they capture.
+        window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         val container = (application as MorselApplication).container
         setContent {
             MorselTheme {
-                MorselApp(
-                    mealRepository = container.mealRepository,
-                    photoStore = container.photoStore,
-                    imageLoader = container.imageLoader,
-                    clock = container.clock
-                )
+                val status by container.storage.status.collectAsStateWithLifecycle()
+                when (val current = status) {
+                    StorageStatus.Checking -> Surface(modifier = Modifier.fillMaxSize()) {}
+
+                    StorageStatus.Ready -> MorselApp(
+                        mealRepository = container.mealRepository,
+                        photoStore = container.photoStore,
+                        imageLoader = container.imageLoader,
+                        clock = container.clock
+                    )
+
+                    is StorageStatus.Failed -> StorageRecoveryScreen(
+                        unrecoverable = current.unrecoverable,
+                        // Runs on the app scope so a rotation mid-reset can't cancel it.
+                        onRetry = { container.applicationScope.launch { container.storage.check() } },
+                        onReset = { container.applicationScope.launch { container.storage.reset() } }
+                    )
+                }
             }
         }
     }

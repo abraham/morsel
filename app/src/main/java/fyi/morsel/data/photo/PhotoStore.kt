@@ -36,6 +36,7 @@ class PhotoStore(
     private val openUri: (Uri) -> InputStream? = { throw IllegalStateException("No URI opener configured") }
 ) {
     private val photosDir: File by photosDirectory
+    private val canonicalPhotosDir: File by lazy { photosDir.canonicalFile }
 
     /** Imports a captured JPEG. [jpegBytes] is zeroed afterwards because it may contain EXIF/GPS metadata. */
     suspend fun importJpeg(jpegBytes: ByteArray, rotationDegrees: Int = 0): String = try {
@@ -88,12 +89,12 @@ class PhotoStore(
             var written = false
             try {
                 writeEncryptedAtomically(
-                    targetFile = File(photosDir, fileName),
+                    targetFile = photoFile(fileName),
                     plaintext = processed.fullJpeg,
                     associatedData = fullAssociatedData(fileName)
                 )
                 writeEncryptedAtomically(
-                    targetFile = File(photosDir, thumbName),
+                    targetFile = photoFile(thumbName),
                     plaintext = processed.thumbnailJpeg,
                     associatedData = thumbAssociatedData(fileName)
                 )
@@ -101,8 +102,8 @@ class PhotoStore(
                 fileName
             } finally {
                 if (!written) {
-                    File(photosDir, fileName).delete()
-                    File(photosDir, thumbName).delete()
+                    photoFile(fileName).delete()
+                    photoFile(thumbName).delete()
                 }
                 // Don't leave decoded plaintext images lingering on the heap once they're encrypted.
                 processed.fullJpeg.fill(0)
@@ -112,11 +113,12 @@ class PhotoStore(
 
     fun openDecryptedStream(fileName: String, thumbnail: Boolean = false): InputStream {
         val safeName = validateFileName(fileName)
+        val fullFile = photoFile(safeName)
         val diskFile = if (thumbnail) {
-            val thumbFile = File(photosDir, thumbnailFileName(safeName))
-            if (thumbFile.exists()) thumbFile else File(photosDir, safeName)
+            val thumbFile = photoFile(thumbnailFileName(safeName))
+            if (thumbFile.exists()) thumbFile else fullFile
         } else {
-            File(photosDir, safeName)
+            fullFile
         }
         val aad = if (diskFile.name == thumbnailFileName(safeName)) {
             thumbAssociatedData(safeName)
@@ -142,8 +144,8 @@ class PhotoStore(
         return externalScope.launch(ioDispatcher) {
             for (fileName in toDelete) {
                 if (!isSafeFileName(fileName)) continue
-                File(photosDir, fileName).delete()
-                File(photosDir, thumbnailFileName(fileName)).delete()
+                photoFileOrNull(fileName)?.delete()
+                photoFileOrNull(thumbnailFileName(fileName))?.delete()
             }
         }
     }
@@ -166,7 +168,8 @@ class PhotoStore(
             }
             var deletedCount = 0
             for (file in entries) {
-                if (file.isFile && file.name !in keepNames && file.lastModified() <= cutoffMillis) {
+                val isOrphan = file.name !in keepNames && file.lastModified() <= cutoffMillis
+                if (isOrphan && file.isFile && photoFileOrNull(file.name) != null) {
                     if (file.delete()) {
                         deletedCount += 1
                     }
@@ -189,9 +192,24 @@ class PhotoStore(
         }
     }
 
-    private fun fullAssociatedData(fileName: String): ByteArray = fileName.toByteArray(Charsets.UTF_8)
+    // Binds each ciphertext to its domain, format version, file name, and role, so renaming a file, swapping
+    // photos between meals, or swapping a thumbnail with a full photo fails authentication.
+    private fun fullAssociatedData(fileName: String): ByteArray = associatedData(fileName, ROLE_FULL)
 
-    private fun thumbAssociatedData(fileName: String): ByteArray = "$fileName:thumb".toByteArray(Charsets.UTF_8)
+    private fun thumbAssociatedData(fileName: String): ByteArray = associatedData(fileName, ROLE_THUMB)
+
+    private fun associatedData(fileName: String, role: String): ByteArray =
+        "$AAD_PREFIX:$fileName:$role".toByteArray(Charsets.UTF_8)
+
+    /** The file for [name] inside [photosDir], rejecting any name that resolves outside it. */
+    private fun photoFile(name: String): File =
+        requireNotNull(photoFileOrNull(name)) { "Photo path escapes the photos directory" }
+
+    private fun photoFileOrNull(name: String): File? {
+        if (!isSafeFileName(name)) return null
+        val file = File(photosDir, name)
+        return file.takeIf { it.canonicalFile.parentFile == canonicalPhotosDir }
+    }
 
     private fun validateFileName(fileName: String): String {
         require(isSafeFileName(fileName)) { "Unsafe photo file name: $fileName" }
@@ -206,6 +224,9 @@ class PhotoStore(
         const val PHOTO_EXTENSION = ".enc"
         const val THUMB_SUFFIX = ".thumb.enc"
         val ORPHAN_MIN_AGE: Duration = Duration.ofHours(24)
+        private const val AAD_PREFIX = "fyi.morsel:photo:v1"
+        private const val ROLE_FULL = "full"
+        private const val ROLE_THUMB = "thumb"
 
         // Generated names are "<uuid>.enc"; anything else (separators, control chars, hidden files) is rejected.
         private val SAFE_FILE_NAME = Regex("[A-Za-z0-9][A-Za-z0-9._-]*")
@@ -217,13 +238,23 @@ class PhotoStore(
             "$fileName$THUMB_SUFFIX"
         }
 
-        fun create(context: Context, externalScope: CoroutineScope): PhotoStore {
+        fun photosDirectory(context: Context): Lazy<File> {
+            val appContext = context.applicationContext
+            return lazy { File(appContext.filesDir, PHOTOS_DIR_NAME) }
+        }
+
+        fun create(
+            context: Context,
+            externalScope: CoroutineScope,
+            photosDirectory: Lazy<File>,
+            photoCipher: PhotoCipher
+        ): PhotoStore {
             val appContext = context.applicationContext
             // Picker URI grants apply to the app's UID, so the application ContentResolver can read them.
             val contentResolver = appContext.contentResolver
             return PhotoStore(
-                photosDirectory = lazy { File(appContext.filesDir, PHOTOS_DIR_NAME) },
-                photoCipher = TinkStreamingPhotoCipher.createAndroid(appContext),
+                photosDirectory = photosDirectory,
+                photoCipher = photoCipher,
                 photoProcessor = AndroidPhotoProcessor(),
                 externalScope = externalScope,
                 openUri = contentResolver::openInputStream

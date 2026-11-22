@@ -2,6 +2,8 @@ package fyi.morsel.data
 
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.attribute.PosixFilePermissions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -37,5 +39,17 @@ class AtomicFilesTest {
 
         assertEquals("old", target.readText())
         assertFalse(File(tempFolder.root, "key.tmp").exists())
+    }
+
+    @Test
+    fun writeFileAtomically_createsOwnerOnlyFileEvenWithStaleTempFile() {
+        val target = File(tempFolder.root, "key")
+        // Left behind by a write interrupted by process death.
+        File(tempFolder.root, "key.tmp").writeText("stale")
+
+        writeFileAtomically(target) { it.write("new".toByteArray()) }
+
+        assertEquals("new", target.readText())
+        assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(target.toPath())))
     }
 }

@@ -14,3 +14,12 @@ data class Meal(
 data class MealPhoto(val id: Long, val mealId: Long, val fileName: String, val position: Int, val createdAt: Instant)
 
 data class UpdateMealResult(val removedPhotoFileNames: List<String>)
+
+/** An unsaved editor session; [mealId] is null when creating a new meal. */
+data class MealDraft(
+    val id: String,
+    val mealId: Long?,
+    val description: String,
+    val eatenAt: Instant,
+    val initialEatenAt: Instant
+)

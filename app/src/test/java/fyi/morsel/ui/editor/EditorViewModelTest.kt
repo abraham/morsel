@@ -46,12 +46,14 @@ class EditorViewModelTest {
     val tempFolder = TemporaryFolder()
 
     private lateinit var clock: MutableClock
+    private lateinit var dao: FakeMealDao
     private lateinit var repository: MealRepository
 
     @Before
     fun setUp() {
         clock = MutableClock(Instant.parse("2026-11-21T18:00:00Z"))
-        repository = MealRepository(FakeMealDao(), RecordingTransactionRunner(), clock)
+        dao = FakeMealDao()
+        repository = MealRepository(dao, RecordingTransactionRunner(), clock)
     }
 
     @Test
@@ -212,7 +214,7 @@ class EditorViewModelTest {
     }
 
     @Test
-    fun discardUnsavedPhotos_deletesFilesEvenWhenViewModelIsClearedImmediately() = runTest {
+    fun discardDraft_deletesDraftAndPhotosEvenWhenViewModelIsClearedImmediately() = runTest {
         val photosDir = tempFolder.newFolder("photos")
         val draftFile = File(photosDir, "draft.enc").apply { writeBytes(byteArrayOf(1)) }
         val draftThumb = File(photosDir, PhotoStore.thumbnailFileName("draft.enc")).apply { writeBytes(byteArrayOf(1)) }
@@ -224,6 +226,7 @@ class EditorViewModelTest {
             ioDispatcher = ioDispatcher,
             externalScope = this
         )
+        val repository = MealRepository(dao, RecordingTransactionRunner(), clock, externalScope = this)
         val viewModelStore = ViewModelStore()
         val factory = viewModelFactory {
             initializer {
@@ -239,13 +242,17 @@ class EditorViewModelTest {
         }
         val viewModel = ViewModelProvider.create(viewModelStore, factory)[EditorViewModel::class]
 
+        viewModel.onDescriptionChange("Secret snack")
+        assertEquals(1, dao.drafts.size)
+
         // Mirrors MorselApp: discard, then popBackStack() clears the ViewModel before cleanup runs.
-        viewModel.discardUnsavedPhotos()
+        viewModel.discardDraft()
         viewModelStore.clear()
         advanceUntilIdle()
 
         assertFalse(draftFile.exists())
         assertFalse(draftThumb.exists())
+        assertTrue(dao.drafts.isEmpty())
     }
 
     @Test
@@ -292,7 +299,11 @@ class EditorViewModelTest {
         assertEquals(listOf("picked.enc", "camera.enc"), state.photoFileNames)
         assertTrue(state.hasUnsavedChanges)
 
-        restored.discardUnsavedPhotos()
+        // Saved state crosses process boundaries unencrypted, so it must not hold the meal itself.
+        val savedValues = savedStateHandle.keys().map { savedStateHandle.get<Any>(it).toString() }
+        assertTrue(savedValues.none { "Ramen" in it || eatenAt.toEpochMilli().toString() in it })
+
+        restored.discardDraft()
         advanceUntilIdle()
         photoFiles.forEach { assertFalse(it.exists()) }
     }
@@ -329,6 +340,23 @@ class EditorViewModelTest {
         restored.onDescriptionChange("Salad")
         restored.onRemovePhoto("new.enc")
         assertFalse(restored.uiState.value.hasUnsavedChanges)
+    }
+
+    @Test
+    fun save_deletesDraftInSameTransaction() = runTest {
+        val viewModel = EditorViewModel(
+            mealId = null,
+            mealRepository = repository,
+            clock = clock,
+            savedStateHandle = SavedStateHandle()
+        )
+        viewModel.onDescriptionChange("Dumplings")
+        assertEquals("Dumplings", dao.drafts.values.single().description)
+
+        viewModel.save()
+        assertEquals(EditorEvent.Saved, viewModel.events.first())
+
+        assertTrue(dao.drafts.isEmpty())
     }
 
     @Test
