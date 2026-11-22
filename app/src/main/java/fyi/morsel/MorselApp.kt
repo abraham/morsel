@@ -189,42 +189,6 @@ fun MorselApp(
     val pendingDeletedEntry by pendingDeleteViewModel.pendingDeletedEntry.collectAsStateWithLifecycle()
     val pendingPlanHandoff by pendingDeleteViewModel.pendingPlanHandoff.collectAsStateWithLifecycle()
 
-    LaunchedEffect(logFoodTrigger) {
-        if (logFoodTrigger <= 0) return@LaunchedEffect
-        val targetSlot = logFoodSlot
-        onLogFoodTriggerConsumed()
-        val currentDestination = navController.currentBackStackEntry?.destination
-        val canOpenLogFood = currentDestination == null ||
-            currentDestination.hasRoute<LogRoute>() ||
-            currentDestination.hasRoute<SettingsRoute>() ||
-            currentDestination.hasRoute<MealNotificationsRoute>() ||
-            currentDestination.hasRoute<AiSettingsRoute>()
-        if (!canOpenLogFood) return@LaunchedEffect
-
-        if (photoStore != null) {
-            navController.navigate(
-                CaptureRoute(
-                    itemType = ItemType.FOOD,
-                    initialSlot = targetSlot,
-                    maxPhotos = EntryRepository.MAX_PHOTOS_PER_ITEM,
-                    returnToEditor = false
-                )
-            ) {
-                popUpTo<LogRoute> { inclusive = false }
-            }
-        } else {
-            navController.navigate(
-                EditorRoute(
-                    entryId = null,
-                    initialItemType = ItemType.FOOD,
-                    initialSlot = targetSlot
-                )
-            ) {
-                popUpTo<LogRoute> { inclusive = false }
-            }
-        }
-    }
-
     var systemZoneId by remember { mutableStateOf(ZoneId.systemDefault()) }
     var timeRevision by remember { mutableIntStateOf(0) }
     if (fixedZoneId == null) {
@@ -814,6 +778,65 @@ fun MorselApp(
                 onRefreshStorage = viewModel::onRefreshStorageAvailability,
                 onNavigateBack = { navController.popBackStack() }
             )
+        }
+    }
+
+    LaunchedEffect(logFoodTrigger) {
+        if (logFoodTrigger <= 0) return@LaunchedEffect
+        val targetSlot = logFoodSlot
+        fun canOpenLogFoodNow(): Boolean {
+            val currentDestination = navController.currentBackStackEntry?.destination
+            return currentDestination == null ||
+                currentDestination.hasRoute<LogRoute>() ||
+                currentDestination.hasRoute<SettingsRoute>() ||
+                currentDestination.hasRoute<MealNotificationsRoute>() ||
+                currentDestination.hasRoute<AiSettingsRoute>()
+        }
+        if (!canOpenLogFoodNow()) {
+            onLogFoodTriggerConsumed()
+            return@LaunchedEffect
+        }
+
+        val today = clock.instant().atZone(zoneId).toLocalDate()
+        val matchedPlanId = if (targetSlot != null && plannedEntryRepository != null) {
+            try {
+                withContext(Dispatchers.IO) {
+                    plannedEntryRepository.getNextPlannedForDateAndSlot(today, targetSlot)?.id
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        } else {
+            null
+        }
+        onLogFoodTriggerConsumed()
+        if (!canOpenLogFoodNow()) return@LaunchedEffect
+
+        if (photoStore != null) {
+            navController.navigate(
+                CaptureRoute(
+                    itemType = ItemType.FOOD,
+                    initialSlot = targetSlot,
+                    plannedEntryId = matchedPlanId,
+                    maxPhotos = EntryRepository.MAX_PHOTOS_PER_ITEM,
+                    returnToEditor = false
+                )
+            ) {
+                popUpTo<LogRoute> { inclusive = false }
+            }
+        } else {
+            navController.navigate(
+                EditorRoute(
+                    entryId = null,
+                    initialItemType = ItemType.FOOD,
+                    initialSlot = targetSlot,
+                    plannedEntryId = matchedPlanId
+                )
+            ) {
+                popUpTo<LogRoute> { inclusive = false }
+            }
         }
     }
 }
