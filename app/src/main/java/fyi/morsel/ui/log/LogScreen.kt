@@ -64,8 +64,9 @@ import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import fyi.morsel.R
-import fyi.morsel.data.Meal
-import fyi.morsel.data.MealPhoto
+import fyi.morsel.data.ItemPhoto
+import fyi.morsel.data.ItemType
+import fyi.morsel.data.LogItem
 import fyi.morsel.data.photo.EncryptedPhotoRequest
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.DayHeaderLabel
@@ -82,9 +83,9 @@ fun LogScreen(
     uiState: LogUiState,
     zoneId: ZoneId,
     imageLoader: ImageLoader?,
-    onAddMeal: () -> Unit,
-    onMealClick: (Long) -> Unit,
-    onDeleteMeal: (Long) -> Unit,
+    onAddItem: () -> Unit,
+    onItemClick: (Long) -> Unit,
+    onDeleteItem: (Long) -> Unit,
     onUndoDelete: () -> Unit,
     onDismissUndo: (Long) -> Unit,
     modifier: Modifier = Modifier
@@ -122,7 +123,7 @@ fun LogScreen(
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         floatingActionButton = {
             ExtendedFloatingActionButton(
-                onClick = onAddMeal,
+                onClick = onAddItem,
                 icon = {
                     Icon(
                         imageVector = Icons.Filled.Add,
@@ -167,15 +168,15 @@ fun LogScreen(
                                 DaySectionHeader(header = section.header)
                             }
                             items(
-                                items = section.meals,
-                                key = { meal -> meal.id }
-                            ) { meal ->
-                                SwipeableMealRow(
-                                    meal = meal,
+                                items = section.items,
+                                key = { item -> item.id }
+                            ) { item ->
+                                SwipeableItemRow(
+                                    item = item,
                                     zoneId = zoneId,
                                     imageLoader = imageLoader,
-                                    onClick = { onMealClick(meal.id) },
-                                    onDelete = { onDeleteMeal(meal.id) },
+                                    onClick = { onItemClick(item.id) },
+                                    onDelete = { onDeleteItem(item.id) },
                                     modifier = Modifier.animateItem()
                                 )
                             }
@@ -248,8 +249,8 @@ private fun DaySectionHeader(header: DayHeaderLabel) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SwipeableMealRow(
-    meal: Meal,
+private fun SwipeableItemRow(
+    item: LogItem,
     zoneId: ZoneId,
     imageLoader: ImageLoader?,
     onClick: () -> Unit,
@@ -303,11 +304,11 @@ private fun SwipeableMealRow(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val firstPhoto = meal.photos.firstOrNull()
+                    val firstPhoto = item.photos.firstOrNull()
                     if (firstPhoto != null) {
-                        MealRowThumbnail(
+                        ItemRowThumbnail(
                             fileName = firstPhoto.fileName,
-                            extraPhotoCount = (meal.photos.size - 1).coerceAtLeast(0),
+                            extraPhotoCount = (item.photos.size - 1).coerceAtLeast(0),
                             imageLoader = imageLoader
                         )
                     }
@@ -317,14 +318,14 @@ private fun SwipeableMealRow(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            text = meal.description,
+                            text = item.description,
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 3,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = DateTimeFormatting.formatShortTime(meal.eatenAt, zoneId),
+                            text = DateTimeFormatting.formatShortTime(item.consumedAt, zoneId),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -340,7 +341,7 @@ private fun SwipeableMealRow(
 }
 
 @Composable
-private fun MealRowThumbnail(fileName: String, extraPhotoCount: Int, imageLoader: ImageLoader?) {
+private fun ItemRowThumbnail(fileName: String, extraPhotoCount: Int, imageLoader: ImageLoader?) {
     val photoDescription = if (extraPhotoCount > 0) {
         pluralStringResource(R.plurals.meal_photo_with_extra_cd, extraPhotoCount, extraPhotoCount)
     } else {
@@ -392,13 +393,15 @@ private fun MealRowThumbnail(fileName: String, extraPhotoCount: Int, imageLoader
 
 private val PreviewNow: Instant = Instant.parse("2026-11-21T18:30:00Z")
 
-private fun previewMeal(id: Long, description: String, eatenAt: Instant, photoCount: Int = 0) = Meal(
+private fun previewItem(id: Long, description: String, consumedAt: Instant, photoCount: Int = 0) = LogItem(
     id = id,
+    uuid = "00000000-0000-4000-8000-%012d".format(id),
+    type = ItemType.FOOD,
     description = description,
-    eatenAt = eatenAt,
-    createdAt = eatenAt,
-    updatedAt = eatenAt,
-    photos = List(photoCount) { index -> MealPhoto(index.toLong(), id, "preview-$id-$index.enc", index, eatenAt) }
+    consumedAt = consumedAt,
+    createdAt = consumedAt,
+    updatedAt = consumedAt,
+    photos = List(photoCount) { index -> ItemPhoto(index.toLong(), id, "preview-$id-$index.enc", index, consumedAt) }
 )
 
 @PreviewLightDark
@@ -410,26 +413,26 @@ private fun LogScreenPreview() {
             uiState = LogUiState(
                 isLoading = false,
                 sections = listOf(
-                    MealDaySection(
+                    ItemDaySection(
                         date = LocalDate.of(2026, 11, 21),
                         header = DayHeaderLabel.Today,
-                        meals = listOf(
-                            previewMeal(3, "Sourdough toast with avocado and eggs", PreviewNow, photoCount = 3),
-                            previewMeal(2, "Oat milk latte", PreviewNow.minusSeconds(3 * 3600))
+                        items = listOf(
+                            previewItem(3, "Sourdough toast with avocado and eggs", PreviewNow, photoCount = 3),
+                            previewItem(2, "Oat milk latte", PreviewNow.minusSeconds(3 * 3600))
                         )
                     ),
-                    MealDaySection(
+                    ItemDaySection(
                         date = olderDay,
                         header = DayHeaderLabel.Date(olderDay, includeYear = false),
-                        meals = listOf(previewMeal(1, "Tonkotsu ramen", PreviewNow.minusSeconds(4 * 24 * 3600), 1))
+                        items = listOf(previewItem(1, "Tonkotsu ramen", PreviewNow.minusSeconds(4 * 24 * 3600), 1))
                     )
                 )
             ),
             zoneId = ZoneOffset.UTC,
             imageLoader = null,
-            onAddMeal = {},
-            onMealClick = {},
-            onDeleteMeal = {},
+            onAddItem = {},
+            onItemClick = {},
+            onDeleteItem = {},
             onUndoDelete = {},
             onDismissUndo = {}
         )
@@ -444,9 +447,9 @@ private fun LogScreenEmptyPreview() {
             uiState = LogUiState(isLoading = false),
             zoneId = ZoneOffset.UTC,
             imageLoader = null,
-            onAddMeal = {},
-            onMealClick = {},
-            onDeleteMeal = {},
+            onAddItem = {},
+            onItemClick = {},
+            onDeleteItem = {},
             onUndoDelete = {},
             onDismissUndo = {}
         )

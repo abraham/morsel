@@ -3,7 +3,7 @@ package fyi.morsel
 import android.content.Context
 import coil3.ImageLoader
 import fyi.morsel.data.EncryptedStorage
-import fyi.morsel.data.MealRepository
+import fyi.morsel.data.ItemRepository
 import fyi.morsel.data.RoomTransactionRunner
 import fyi.morsel.data.db.DatabaseKeyProvider
 import fyi.morsel.data.db.MorselDatabase
@@ -37,9 +37,9 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             databaseInstance ?: MorselDatabase.create(appContext, databaseKeyProvider).also { databaseInstance = it }
         }
 
-    val mealRepository: MealRepository by lazy {
-        MealRepository(
-            mealDao = database.mealDao(),
+    val itemRepository: ItemRepository by lazy {
+        ItemRepository(
+            itemDao = database.itemDao(),
             transactionRunner = RoomTransactionRunner(database),
             clock = clock,
             externalScope = applicationScope

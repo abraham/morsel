@@ -31,7 +31,7 @@ class MainActivity : ComponentActivity() {
                     StorageStatus.Checking -> Surface(modifier = Modifier.fillMaxSize()) {}
 
                     StorageStatus.Ready -> MorselApp(
-                        mealRepository = container.mealRepository,
+                        itemRepository = container.itemRepository,
                         photoStore = container.photoStore,
                         imageLoader = container.imageLoader,
                         clock = container.clock

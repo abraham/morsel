@@ -41,7 +41,7 @@ class EditorScreenTest {
     fun typing_doesNotReRegisterPhotoPickerLauncher() {
         val registry = RecordingActivityResultRegistry()
         val now = Instant.parse("2026-11-21T12:00:00Z")
-        var uiState by mutableStateOf(EditorUiState(isEditMode = false, isLoading = false, eatenAt = now))
+        var uiState by mutableStateOf(EditorUiState(isEditMode = false, isLoading = false, consumedAt = now))
 
         composeRule.setContent {
             CompositionLocalProvider(
@@ -57,7 +57,7 @@ class EditorScreenTest {
                         imageLoader = null,
                         canAddFromCamera = false,
                         onDescriptionChange = { uiState = uiState.copy(description = it) },
-                        onEatenAtChange = {},
+                        onConsumedAtChange = {},
                         onAddFromCamera = {},
                         onAddFromGallery = {},
                         onRemovePhoto = {},

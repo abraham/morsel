@@ -3,12 +3,12 @@ package fyi.morsel.data.db
 import androidx.room.Embedded
 import androidx.room.Relation
 
-data class MealWithPhotos(
+data class ItemWithPhotos(
     @Embedded
-    val meal: MealEntity,
+    val item: ItemEntity,
     @Relation(
         parentColumn = "id",
-        entityColumn = "meal_id"
+        entityColumn = "item_id"
     )
-    val photos: List<MealPhotoEntity>
+    val photos: List<ItemPhotoEntity>
 )

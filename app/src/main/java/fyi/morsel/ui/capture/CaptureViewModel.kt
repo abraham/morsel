@@ -9,7 +9,7 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import fyi.morsel.data.MealRepository
+import fyi.morsel.data.ItemRepository
 import fyi.morsel.data.photo.PhotoStore
 import fyi.morsel.data.photo.fitPhotos
 import kotlinx.coroutines.CancellationException
@@ -21,7 +21,7 @@ import kotlinx.coroutines.launch
 
 data class CaptureUiState(
     val photoFileNames: List<String> = emptyList(),
-    val maxPhotos: Int = MealRepository.MAX_PHOTOS_PER_MEAL,
+    val maxPhotos: Int = ItemRepository.MAX_PHOTOS_PER_ITEM,
     val isProcessing: Boolean = false,
     val hasError: Boolean = false
 ) {
@@ -34,10 +34,10 @@ data class CaptureUiState(
 
 class CaptureViewModel(
     private val photoStore: PhotoStore,
-    maxPhotos: Int = MealRepository.MAX_PHOTOS_PER_MEAL,
+    maxPhotos: Int = ItemRepository.MAX_PHOTOS_PER_ITEM,
     private val savedStateHandle: SavedStateHandle
 ) : ViewModel() {
-    private val cappedMaxPhotos = maxPhotos.coerceIn(1, MealRepository.MAX_PHOTOS_PER_MEAL)
+    private val cappedMaxPhotos = maxPhotos.coerceIn(1, ItemRepository.MAX_PHOTOS_PER_ITEM)
 
     // Captured photos are mirrored into SavedStateHandle so they survive process death, which is
     // common while the external Photo Picker is in the foreground.
@@ -148,7 +148,7 @@ class CaptureViewModel(
 
         fun factory(
             photoStore: PhotoStore,
-            maxPhotos: Int = MealRepository.MAX_PHOTOS_PER_MEAL
+            maxPhotos: Int = ItemRepository.MAX_PHOTOS_PER_ITEM
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 CaptureViewModel(

@@ -7,26 +7,26 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 
 @Entity(
-    tableName = "meal_photos",
+    tableName = "item_photos",
     foreignKeys = [
         ForeignKey(
-            entity = MealEntity::class,
+            entity = ItemEntity::class,
             parentColumns = ["id"],
-            childColumns = ["meal_id"],
+            childColumns = ["item_id"],
             onDelete = ForeignKey.CASCADE
         )
     ],
     indices = [
-        Index(value = ["meal_id"], name = "idx_meal_photos_meal_id"),
+        Index(value = ["item_id"], name = "idx_item_photos_item_id"),
         Index(value = ["file_name"], unique = true),
-        Index(value = ["meal_id", "position"], unique = true)
+        Index(value = ["item_id", "position"], unique = true)
     ]
 )
-data class MealPhotoEntity(
+data class ItemPhotoEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,
-    @ColumnInfo(name = "meal_id")
-    val mealId: Long,
+    @ColumnInfo(name = "item_id")
+    val itemId: Long,
     @ColumnInfo(name = "file_name")
     val fileName: String,
     @ColumnInfo(name = "position")

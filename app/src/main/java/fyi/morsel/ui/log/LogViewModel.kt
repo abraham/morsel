@@ -3,8 +3,8 @@ package fyi.morsel.ui.log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import fyi.morsel.data.Meal
-import fyi.morsel.data.MealRepository
+import fyi.morsel.data.ItemRepository
+import fyi.morsel.data.LogItem
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.DayHeaderLabel
 import java.time.Clock
@@ -18,23 +18,23 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-data class MealDaySection(val date: LocalDate, val header: DayHeaderLabel, val meals: List<Meal>)
+data class ItemDaySection(val date: LocalDate, val header: DayHeaderLabel, val items: List<LogItem>)
 
 private data class TimeContext(val zoneId: ZoneId, val revision: Long)
 
-data class PendingUndoDelete(val eventId: Long, val meal: Meal)
+data class PendingUndoDelete(val eventId: Long, val item: LogItem)
 
 data class LogUiState(
     val isLoading: Boolean = true,
-    val sections: List<MealDaySection> = emptyList(),
+    val sections: List<ItemDaySection> = emptyList(),
     val pendingUndo: PendingUndoDelete? = null
 )
 
 class LogViewModel(
-    private val mealRepository: MealRepository,
+    private val itemRepository: ItemRepository,
     private val clock: Clock = Clock.systemUTC(),
     zoneId: ZoneId = ZoneId.systemDefault(),
-    private val onFinalizeDelete: suspend (Meal) -> Unit = {}
+    private val onFinalizeDelete: suspend (LogItem) -> Unit = {}
 ) : ViewModel() {
     private var nextUndoEventId = 0L
     private val pendingUndo = MutableStateFlow<PendingUndoDelete?>(null)
@@ -43,14 +43,14 @@ class LogViewModel(
     private val timeContext = MutableStateFlow(TimeContext(zoneId, revision = 0))
 
     val uiState: StateFlow<LogUiState> = combine(
-        mealRepository.observeMeals(),
+        itemRepository.observeItems(),
         pendingUndo,
         timeContext
-    ) { meals, undo, time ->
+    ) { items, undo, time ->
         val today = clock.instant().atZone(time.zoneId).toLocalDate()
         LogUiState(
             isLoading = false,
-            sections = groupMealsByDay(meals, today, time.zoneId),
+            sections = groupItemsByDay(items, today, time.zoneId),
             pendingUndo = undo
         )
     }.stateIn(
@@ -64,22 +64,22 @@ class LogViewModel(
         timeContext.update { TimeContext(zoneId, it.revision + 1) }
     }
 
-    fun deleteMeal(mealId: Long) {
+    fun deleteItem(itemId: Long) {
         viewModelScope.launch {
-            val deleted = mealRepository.deleteMeal(mealId) ?: return@launch
+            val deleted = itemRepository.deleteItem(itemId) ?: return@launch
             showUndo(deleted)
         }
     }
 
-    fun onMealDeletedExternally(meal: Meal) {
-        showUndo(meal)
+    fun onItemDeletedExternally(item: LogItem) {
+        showUndo(item)
     }
 
     fun undoDelete() {
         val current = pendingUndo.value ?: return
         pendingUndo.value = null
         viewModelScope.launch {
-            mealRepository.restoreMeal(current.meal)
+            itemRepository.restoreItem(current.item)
         }
     }
 
@@ -87,54 +87,54 @@ class LogViewModel(
         val current = pendingUndo.value
         if (current != null && current.eventId == eventId) {
             pendingUndo.value = null
-            finalizeDelete(current.meal)
+            finalizeDelete(current.item)
         }
     }
 
-    private fun showUndo(meal: Meal) {
+    private fun showUndo(item: LogItem) {
         val superseded = pendingUndo.value
         nextUndoEventId += 1
-        pendingUndo.value = PendingUndoDelete(eventId = nextUndoEventId, meal = meal)
+        pendingUndo.value = PendingUndoDelete(eventId = nextUndoEventId, item = item)
         if (superseded != null) {
-            finalizeDelete(superseded.meal)
+            finalizeDelete(superseded.item)
         }
     }
 
-    private fun finalizeDelete(meal: Meal) {
-        if (meal.photos.isEmpty()) return
+    private fun finalizeDelete(item: LogItem) {
+        if (item.photos.isEmpty()) return
         viewModelScope.launch {
-            onFinalizeDelete(meal)
+            onFinalizeDelete(item)
         }
     }
 
-    private fun groupMealsByDay(meals: List<Meal>, today: LocalDate, zoneId: ZoneId): List<MealDaySection> {
-        if (meals.isEmpty()) return emptyList()
+    private fun groupItemsByDay(items: List<LogItem>, today: LocalDate, zoneId: ZoneId): List<ItemDaySection> {
+        if (items.isEmpty()) return emptyList()
 
-        val grouped = LinkedHashMap<LocalDate, MutableList<Meal>>()
-        for (meal in meals) {
-            val localDate = meal.eatenAt.atZone(zoneId).toLocalDate()
-            grouped.getOrPut(localDate) { ArrayList() }.add(meal)
+        val grouped = LinkedHashMap<LocalDate, MutableList<LogItem>>()
+        for (item in items) {
+            val localDate = item.consumedAt.atZone(zoneId).toLocalDate()
+            grouped.getOrPut(localDate) { ArrayList() }.add(item)
         }
 
-        return grouped.entries.map { (date, dayMeals) ->
-            MealDaySection(
+        return grouped.entries.map { (date, dayItems) ->
+            ItemDaySection(
                 date = date,
                 header = DateTimeFormatting.dayHeader(date = date, today = today),
-                meals = dayMeals
+                items = dayItems
             )
         }
     }
 
     companion object {
         fun factory(
-            mealRepository: MealRepository,
+            itemRepository: ItemRepository,
             clock: Clock = Clock.systemUTC(),
             zoneId: ZoneId = ZoneId.systemDefault(),
-            onFinalizeDelete: suspend (Meal) -> Unit = {}
+            onFinalizeDelete: suspend (LogItem) -> Unit = {}
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T = LogViewModel(
-                mealRepository = mealRepository,
+                itemRepository = itemRepository,
                 clock = clock,
                 zoneId = zoneId,
                 onFinalizeDelete = onFinalizeDelete

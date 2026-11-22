@@ -81,7 +81,7 @@ import androidx.compose.ui.window.DialogProperties
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import fyi.morsel.R
-import fyi.morsel.data.MealRepository
+import fyi.morsel.data.ItemRepository
 import fyi.morsel.data.photo.EncryptedPhotoRequest
 import fyi.morsel.ui.common.DarkSystemBarsEffect
 import fyi.morsel.ui.common.DateTimeFormatting
@@ -103,7 +103,7 @@ fun EditorScreen(
     imageLoader: ImageLoader?,
     canAddFromCamera: Boolean,
     onDescriptionChange: (String) -> Unit,
-    onEatenAtChange: (Instant) -> Unit,
+    onConsumedAtChange: (Instant) -> Unit,
     onAddFromCamera: (Int) -> Unit,
     onAddFromGallery: (List<Uri>) -> Unit,
     onRemovePhoto: (String) -> Unit,
@@ -216,8 +216,8 @@ fun EditorScreen(
             )
         } else {
             val today = clock.instant().atZone(zoneId).toLocalDate()
-            val eatenAtLabel = formatEatenAtChipLabel(uiState.eatenAt, today, zoneId)
-            val eatenAtCd = stringResource(R.string.editor_eaten_at_cd, eatenAtLabel)
+            val consumedAtLabel = formatConsumedAtChipLabel(uiState.consumedAt, today, zoneId)
+            val consumedAtCd = stringResource(R.string.editor_eaten_at_cd, consumedAtLabel)
 
             Column(
                 modifier = Modifier
@@ -280,7 +280,7 @@ fun EditorScreen(
                     )
                     AssistChip(
                         onClick = { showDatePicker = true },
-                        label = { Text(text = eatenAtLabel) },
+                        label = { Text(text = consumedAtLabel) },
                         leadingIcon = {
                             Icon(
                                 painter = painterResource(R.drawable.ic_schedule),
@@ -289,7 +289,7 @@ fun EditorScreen(
                             )
                         },
                         modifier = Modifier.semantics {
-                            contentDescription = eatenAtCd
+                            contentDescription = consumedAtCd
                         }
                     )
                 }
@@ -334,7 +334,7 @@ fun EditorScreen(
 
     if (showDatePicker) {
         val datePickerState = rememberDatePickerState(
-            initialSelectedDateMillis = DateTimeFormatting.toDatePickerUtcMillis(uiState.eatenAt, zoneId)
+            initialSelectedDateMillis = DateTimeFormatting.toDatePickerUtcMillis(uiState.consumedAt, zoneId)
         )
         DatePickerDialog(
             onDismissRequest = { showDatePicker = false },
@@ -361,7 +361,7 @@ fun EditorScreen(
 
     val utcDateMillis = pickedUtcDateMillis
     if (utcDateMillis != null) {
-        val currentZoned = uiState.eatenAt.atZone(zoneId)
+        val currentZoned = uiState.consumedAt.atZone(zoneId)
         val context = LocalContext.current
         val timePickerState = rememberTimePickerState(
             initialHour = currentZoned.hour,
@@ -381,7 +381,7 @@ fun EditorScreen(
                             minute = timePickerState.minute,
                             zoneId = zoneId
                         )
-                        onEatenAtChange(updated)
+                        onConsumedAtChange(updated)
                         pickedUtcDateMillis = null
                     }
                 ) {
@@ -454,7 +454,7 @@ private fun EditorPhotoSection(
             text = stringResource(
                 R.string.editor_photos_label,
                 photoFileNames.size,
-                MealRepository.MAX_PHOTOS_PER_MEAL
+                ItemRepository.MAX_PHOTOS_PER_ITEM
             ),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -563,7 +563,7 @@ private fun EditorPhotoSection(
 }
 
 @Composable
-private fun formatEatenAtChipLabel(instant: Instant, today: java.time.LocalDate, zoneId: ZoneId): String {
+private fun formatConsumedAtChipLabel(instant: Instant, today: java.time.LocalDate, zoneId: ZoneId): String {
     val localDate = instant.atZone(zoneId).toLocalDate()
     val dayText = when (val header = DateTimeFormatting.dayHeader(date = localDate, today = today)) {
         DayHeaderLabel.Today -> stringResource(R.string.day_today)
@@ -578,14 +578,14 @@ private val PreviewNow: Instant = Instant.parse("2026-11-21T18:30:00Z")
 
 @PreviewLightDark
 @Composable
-private fun EditorScreenNewMealPreview() {
+private fun EditorScreenNewItemPreview() {
     MorselTheme(dynamicColor = false) {
         EditorScreen(
             uiState = EditorUiState(
                 isEditMode = false,
                 isLoading = false,
                 description = "Pad thai with tofu",
-                eatenAt = PreviewNow,
+                consumedAt = PreviewNow,
                 hasUnsavedChanges = true
             ),
             clock = Clock.fixed(PreviewNow, ZoneOffset.UTC),
@@ -593,7 +593,7 @@ private fun EditorScreenNewMealPreview() {
             imageLoader = null,
             canAddFromCamera = true,
             onDescriptionChange = {},
-            onEatenAtChange = {},
+            onConsumedAtChange = {},
             onAddFromCamera = {},
             onAddFromGallery = {},
             onRemovePhoto = {},
@@ -613,7 +613,7 @@ private fun EditorScreenEditWithErrorPreview() {
                 isEditMode = true,
                 isLoading = false,
                 description = "Tonkotsu ramen",
-                eatenAt = PreviewNow,
+                consumedAt = PreviewNow,
                 createdAt = PreviewNow,
                 updatedAt = PreviewNow.plusSeconds(600),
                 photoFileNames = listOf("preview-1.enc", "preview-2.enc"),
@@ -625,7 +625,7 @@ private fun EditorScreenEditWithErrorPreview() {
             imageLoader = null,
             canAddFromCamera = true,
             onDescriptionChange = {},
-            onEatenAtChange = {},
+            onConsumedAtChange = {},
             onAddFromCamera = {},
             onAddFromGallery = {},
             onRemovePhoto = {},

@@ -4,7 +4,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import fyi.morsel.data.db.DatabaseKeyProvider
-import fyi.morsel.data.db.MealEntity
+import fyi.morsel.data.db.ItemEntity
 import fyi.morsel.data.db.MorselDatabase
 import fyi.morsel.data.photo.TinkStreamingPhotoCipher
 import java.io.File
@@ -64,7 +64,15 @@ class EncryptedStorageAndroidTest {
     fun lostDatabaseKek_failsClosedUntilUserResets() = runTest {
         storage.check()
         assertEquals(StorageStatus.Ready, storage.status.value)
-        database().mealDao().insertMeal(MealEntity(description = "Lost", eatenAt = 1, createdAt = 1, updatedAt = 1))
+        database().itemDao().insertItem(
+            ItemEntity(
+                uuid = "00000000-0000-4000-8000-000000000001",
+                description = "Lost",
+                consumedAt = 1,
+                createdAt = 1,
+                updatedAt = 1
+            )
+        )
         // As if the app restarted after the Keystore lost the KEK.
         closeDatabase()
 
@@ -77,10 +85,18 @@ class EncryptedStorageAndroidTest {
         storage.reset()
 
         assertEquals(StorageStatus.Ready, storage.status.value)
-        val dao = database().mealDao()
-        assertTrue(dao.observeMealsWithPhotos().first().isEmpty())
-        dao.insertMeal(MealEntity(description = "Fresh start", eatenAt = 1, createdAt = 1, updatedAt = 1))
-        assertEquals(1, dao.observeMealsWithPhotos().first().size)
+        val dao = database().itemDao()
+        assertTrue(dao.observeItemsWithPhotos().first().isEmpty())
+        dao.insertItem(
+            ItemEntity(
+                uuid = "00000000-0000-4000-8000-000000000002",
+                description = "Fresh start",
+                consumedAt = 1,
+                createdAt = 1,
+                updatedAt = 1
+            )
+        )
+        assertEquals(1, dao.observeItemsWithPhotos().first().size)
     }
 
     @Test

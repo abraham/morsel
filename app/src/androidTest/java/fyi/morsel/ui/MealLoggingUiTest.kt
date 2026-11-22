@@ -16,7 +16,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import fyi.morsel.MorselApp
-import fyi.morsel.data.MealRepository
+import fyi.morsel.data.ItemRepository
 import fyi.morsel.data.RoomTransactionRunner
 import fyi.morsel.data.db.MorselDatabase
 import fyi.morsel.ui.theme.MorselTheme
@@ -35,7 +35,7 @@ class MealLoggingUiTest {
     val composeRule = createComposeRule()
 
     private lateinit var database: MorselDatabase
-    private lateinit var repository: MealRepository
+    private lateinit var repository: ItemRepository
     private val fixedClock = Clock.fixed(Instant.parse("2026-11-21T12:00:00Z"), ZoneOffset.UTC)
 
     @Before
@@ -46,8 +46,8 @@ class MealLoggingUiTest {
             ApplicationProvider.getApplicationContext(),
             MorselDatabase::class.java
         ).build()
-        repository = MealRepository(
-            mealDao = database.mealDao(),
+        repository = ItemRepository(
+            itemDao = database.itemDao(),
             transactionRunner = RoomTransactionRunner(database),
             clock = fixedClock
         )
@@ -63,7 +63,7 @@ class MealLoggingUiTest {
         composeRule.setContent {
             MorselTheme(dynamicColor = false) {
                 MorselApp(
-                    mealRepository = repository,
+                    itemRepository = repository,
                     clock = fixedClock,
                     fixedZoneId = ZoneOffset.UTC
                 )
@@ -105,7 +105,7 @@ class MealLoggingUiTest {
     @Test
     fun mealWithMultiplePhotos_displaysPlusCountBadge() {
         kotlinx.coroutines.runBlocking {
-            repository.createMeal(
+            repository.createItem(
                 description = "Dim sum spread",
                 photoFileNames = listOf("a.enc", "b.enc", "c.enc")
             )
@@ -114,7 +114,7 @@ class MealLoggingUiTest {
         composeRule.setContent {
             MorselTheme(dynamicColor = false) {
                 MorselApp(
-                    mealRepository = repository,
+                    itemRepository = repository,
                     clock = fixedClock,
                     fixedZoneId = ZoneOffset.UTC
                 )
