@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -30,6 +31,7 @@ import fyi.morsel.data.ItemType
 import fyi.morsel.data.LogEntry
 import fyi.morsel.data.PlannedEntry
 import fyi.morsel.data.PlannedEntryRepository
+import fyi.morsel.data.PlannedEntryStatus
 import fyi.morsel.data.ai.AiModelCatalog
 import fyi.morsel.data.ai.AiPreferencesStore
 import fyi.morsel.data.ai.GemmaModelDownloader
@@ -52,6 +54,7 @@ import fyi.morsel.ui.common.SystemTimeChangedEffect
 import fyi.morsel.ui.editor.EditorEvent
 import fyi.morsel.ui.editor.EditorScreen
 import fyi.morsel.ui.editor.EditorViewModel
+import fyi.morsel.ui.editor.PlannedEntryBannerUiState
 import fyi.morsel.ui.location.LocationPickerSheet
 import fyi.morsel.ui.location.LocationPickerViewModel
 import fyi.morsel.ui.log.LogScreen
@@ -70,11 +73,13 @@ import fyi.morsel.ui.settings.openExactAlarmSettings
 import java.time.Clock
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
@@ -85,6 +90,7 @@ data object LogRoute
 data class CaptureRoute(
     val itemType: ItemType = ItemType.FOOD,
     val initialSlot: EntrySlot? = null,
+    val plannedEntryId: Long? = null,
     val maxPhotos: Int = EntryRepository.MAX_PHOTOS_PER_ITEM,
     val returnToEditor: Boolean = false,
     val targetItemIndex: Int = 0
@@ -95,6 +101,7 @@ data class EditorRoute(
     val entryId: Long? = null,
     val initialItemType: ItemType = ItemType.FOOD,
     val initialSlot: EntrySlot? = null,
+    val plannedEntryId: Long? = null,
     val initialPhotoFileNames: List<String> = emptyList(),
     val startWithNewItem: Boolean = false
 )
@@ -120,6 +127,7 @@ private const val CAPTURED_PHOTOS_TARGET_INDEX_KEY = "captured_photos_target_ind
 
 internal sealed interface PendingPlanHandoff {
     data class BatchCreated(val batchId: String, val count: Int) : PendingPlanHandoff
+    data class LoggedPlannedEntry(val plannedEntryId: Long) : PendingPlanHandoff
     data class DeletedPlannedEntry(val entry: PlannedEntry) : PendingPlanHandoff
 }
 
@@ -263,6 +271,9 @@ fun MorselApp(
                 when (val handoff = pendingDeleteViewModel.consumePlan()) {
                     is PendingPlanHandoff.BatchCreated -> viewModel.onPlanBatchCreated(handoff.batchId, handoff.count)
 
+                    is PendingPlanHandoff.LoggedPlannedEntry ->
+                        viewModel.onPlannedEntryLoggedExternally(handoff.plannedEntryId)
+
                     is PendingPlanHandoff.DeletedPlannedEntry -> viewModel.onPlannedEntryDeletedExternally(
                         handoff.entry
                     )
@@ -328,6 +339,7 @@ fun MorselApp(
                             CaptureRoute(
                                 itemType = primaryType,
                                 initialSlot = plan.slot,
+                                plannedEntryId = plan.id,
                                 maxPhotos = EntryRepository.MAX_PHOTOS_PER_ITEM,
                                 returnToEditor = false
                             )
@@ -337,7 +349,8 @@ fun MorselApp(
                             EditorRoute(
                                 entryId = null,
                                 initialItemType = primaryType,
-                                initialSlot = plan.slot
+                                initialSlot = plan.slot,
+                                plannedEntryId = plan.id
                             )
                         )
                     }
@@ -439,12 +452,58 @@ fun MorselApp(
                 )
             )
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            val scope = rememberCoroutineScope()
+            var capturePlannedBanner by remember(route.plannedEntryId) {
+                mutableStateOf<PlannedEntryBannerUiState?>(null)
+            }
+            var isLoggingPlannedNow by remember(route.plannedEntryId) { mutableStateOf(false) }
+
+            LaunchedEffect(route.plannedEntryId, plannedEntryRepository) {
+                val targetPlanId = route.plannedEntryId
+                val planRepo = plannedEntryRepository
+                if (targetPlanId == null || planRepo == null || route.returnToEditor) {
+                    capturePlannedBanner = null
+                    return@LaunchedEffect
+                }
+                val loaded = withContext(Dispatchers.IO) { planRepo.getPlannedEntry(targetPlanId) }
+                    ?.takeIf { it.status == PlannedEntryStatus.PLANNED }
+                capturePlannedBanner = loaded?.let { plan ->
+                    PlannedEntryBannerUiState(
+                        plannedEntryId = plan.id,
+                        slot = plan.slot,
+                        itemSummaries = plan.items.sortedBy { it.position }.map { it.description }
+                    )
+                }
+            }
 
             CaptureScreen(
                 uiState = uiState,
                 imageLoader = imageLoader,
                 returnToEditor = route.returnToEditor,
                 itemType = route.itemType,
+                plannedBanner = capturePlannedBanner,
+                onLogPlannedNow = {
+                    val targetPlanId = route.plannedEntryId ?: return@CaptureScreen
+                    val planRepo = plannedEntryRepository ?: return@CaptureScreen
+                    if (isLoggingPlannedNow) return@CaptureScreen
+                    isLoggingPlannedNow = true
+                    scope.launch {
+                        try {
+                            viewModel.discardCapturedPhotos()
+                            withContext(Dispatchers.IO) {
+                                planRepo.logPlannedEntry(plannedEntryId = targetPlanId, zoneId = zoneId)
+                            }
+                            pendingDeleteViewModel.setPendingPlan(
+                                PendingPlanHandoff.LoggedPlannedEntry(plannedEntryId = targetPlanId)
+                            )
+                            navController.popBackStack()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            isLoggingPlannedNow = false
+                        }
+                    }
+                },
                 onCaptureStarted = viewModel::onCaptureStarted,
                 onCapturedJpeg = viewModel::importCapturedJpeg,
                 onCaptureFailed = viewModel::onCaptureFailed,
@@ -458,7 +517,8 @@ fun MorselApp(
                         EditorRoute(
                             entryId = null,
                             initialItemType = route.itemType,
-                            initialSlot = route.initialSlot
+                            initialSlot = route.initialSlot,
+                            plannedEntryId = route.plannedEntryId
                         )
                     ) {
                         popUpTo<CaptureRoute> { inclusive = true }
@@ -477,6 +537,7 @@ fun MorselApp(
                                 entryId = null,
                                 initialItemType = route.itemType,
                                 initialSlot = route.initialSlot,
+                                plannedEntryId = route.plannedEntryId,
                                 initialPhotoFileNames = fileNames
                             )
                         ) {
@@ -506,7 +567,10 @@ fun MorselApp(
                     aiPreferencesStore = aiPreferencesStore,
                     locale = locale,
                     initialPhotoFileNames = route.initialPhotoFileNames,
-                    clock = clock
+                    clock = clock,
+                    plannedEntryId = route.plannedEntryId,
+                    plannedEntryRepository = plannedEntryRepository,
+                    zoneId = zoneId
                 )
             )
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -531,6 +595,13 @@ fun MorselApp(
                     when (event) {
                         EditorEvent.Saved,
                         EditorEvent.NotFound -> navController.popBackStack()
+
+                        is EditorEvent.SavedFromPlan -> {
+                            pendingDeleteViewModel.setPendingPlan(
+                                PendingPlanHandoff.LoggedPlannedEntry(plannedEntryId = event.plannedEntryId)
+                            )
+                            navController.popBackStack()
+                        }
 
                         is EditorEvent.Deleted -> {
                             pendingDeleteViewModel.setPending(event.entry)
@@ -581,7 +652,8 @@ fun MorselApp(
                 onAcceptSuggestedItemType = { index -> viewModel.onAcceptSuggestedItemType(itemIndex = index) },
                 onDismissSuggestedItemType = { index -> viewModel.onDismissSuggestedItemType(itemIndex = index) },
                 onUndoDescriptionReplace = viewModel::undoDescriptionReplace,
-                onDismissDescriptionUndo = viewModel::dismissDescriptionUndo
+                onDismissDescriptionUndo = viewModel::dismissDescriptionUndo,
+                onLogPlannedNow = viewModel::logPlannedEntryNow
             )
 
             if (showLocationPicker) {

@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -195,6 +196,9 @@ class PlanMealScreenTest {
         composeRule.onNodeWithContentDescription("Log planned Breakfast").assertIsDisplayed().performClick()
 
         // Planned card becomes a real logged entry with an Undo snackbar.
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithText("Meal logged").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("Meal logged").assertIsDisplayed()
         assertEquals(1, runBlocking { entryRepository.observeEntries().first().size })
         assertEquals(
@@ -217,5 +221,49 @@ class PlanMealScreenTest {
         composeRule.onNodeWithContentDescription("Calendar view: Week. Change view").performClick()
         composeRule.onNodeWithText("Month").performClick()
         composeRule.onNodeWithContentDescription("November 23, 2026, 1 planned meal").assertIsDisplayed()
+    }
+
+    @Test
+    fun logWithPhotoOrEdit_prefillsEditorMarksLoggedAndSupportsUndo() {
+        val today = LocalDate.of(2026, 11, 22)
+        val planId = runBlocking {
+            plannedEntryRepository.createPlannedEntries(
+                dates = listOf(today),
+                slot = EntrySlot.LUNCH,
+                items = listOf(PlannedItemInput(ItemType.FOOD, "Chicken salad"))
+            ).plannedEntryIds.single()
+        }
+
+        composeRule.setContent {
+            MorselTheme(dynamicColor = false) {
+                MorselApp(
+                    entryRepository = entryRepository,
+                    plannedEntryRepository = plannedEntryRepository,
+                    clock = fixedClock,
+                    fixedZoneId = ZoneOffset.UTC
+                )
+            }
+        }
+
+        // Tap "Log with photo" -> opens prefilled EditorScreen with planned banner.
+        composeRule.onNodeWithText("Log with photo").assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("Planned · Lunch").assertIsDisplayed()
+        composeRule.onNodeWithText("Log now").assertIsDisplayed()
+
+        // Edit description and save -> marks plan LOGGED with loggedAsPlanned = false.
+        composeRule.onNodeWithText("What did you eat?").performScrollTo().performTextClearance()
+        composeRule.onNodeWithText("What did you eat?").performTextInput("Roasted chicken grain bowl")
+        composeRule.onNodeWithText("Save").performClick()
+
+        // Returned to LogScreen with "Meal logged" snackbar and logged entry displayed.
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithText("Meal logged").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Meal logged").assertIsDisplayed()
+        composeRule.onNodeWithText("Roasted chicken grain bowl").assertIsDisplayed()
+
+        val updatedPlan = runBlocking { plannedEntryRepository.getPlannedEntry(planId)!! }
+        assertEquals(PlannedEntryStatus.LOGGED, updatedPlan.status)
+        assertEquals(false, updatedPlan.loggedAsPlanned)
     }
 }

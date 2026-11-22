@@ -316,6 +316,14 @@ class LogViewModel(
         )
     }
 
+    fun onPlannedEntryLoggedExternally(plannedEntryId: Long) {
+        nextUndoEventId += 1
+        pendingPlanUndo.value = PendingPlanUndo.LoggedPlannedEntry(
+            eventId = nextUndoEventId,
+            plannedEntryId = plannedEntryId
+        )
+    }
+
     fun onPlannedEntryDeletedExternally(entry: PlannedEntry) {
         nextUndoEventId += 1
         pendingPlanUndo.value = PendingPlanUndo.DeletedPlannedEntry(
@@ -331,8 +339,14 @@ class LogViewModel(
         viewModelScope.launch {
             when (current) {
                 is PendingPlanUndo.BatchCreated -> repo.deleteBatch(current.batchId)
-                is PendingPlanUndo.LoggedPlannedEntry -> repo.undoLogPlannedEntry(current.plannedEntryId)
+
+                is PendingPlanUndo.LoggedPlannedEntry -> {
+                    val deleted = repo.undoLogPlannedEntry(current.plannedEntryId)
+                    if (deleted != null) finalizeDelete(deleted)
+                }
+
                 is PendingPlanUndo.SkippedPlannedEntry -> repo.unskipPlannedEntry(current.plannedEntryId)
+
                 is PendingPlanUndo.DeletedPlannedEntry -> repo.restorePlannedEntry(current.entry)
             }
         }

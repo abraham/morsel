@@ -354,4 +354,6 @@
         <item quantity="one">%1$d planned meal</item>
         <item quantity="other">%1$d planned meals</item>
     </plurals>
+    <string name="planned_banner_title">Planned · %1$s</string>
+    <string name="planned_banner_log_now">Log now</string>
 </resources>
