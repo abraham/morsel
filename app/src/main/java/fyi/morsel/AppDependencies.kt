@@ -12,6 +12,7 @@ import fyi.morsel.data.ai.MealPlanAiParser
 import fyi.morsel.data.ai.NpuCapability
 import fyi.morsel.data.ai.NpuCapabilityDetector
 import fyi.morsel.data.ai.PhotoAnalyzer
+import fyi.morsel.data.ai.ShoppingListAiOrganizer
 import fyi.morsel.data.ai.UnsupportedReason
 import fyi.morsel.data.location.DeviceLocationProvider
 import fyi.morsel.data.notifications.InMemoryMealReminderStore
@@ -56,6 +57,7 @@ data class AppDependencies(
     val gemmaModelDownloader: GemmaModelDownloader? = null,
     val photoAnalyzer: PhotoAnalyzer? = null,
     val mealPlanAiParser: MealPlanAiParser? = null,
+    val shoppingListAiOrganizer: ShoppingListAiOrganizer? = null,
     val aiDownloadScope: CoroutineScope? = null,
     val clock: Clock = Clock.systemUTC()
 )
