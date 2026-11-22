@@ -8,8 +8,11 @@ import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.withContext
 
 /**
  * Manages the single active, short-lived shopping list stored in SQLCipher-encrypted `morsel.db`.
@@ -20,7 +23,8 @@ class ShoppingListRepository(
     private val shoppingListDao: ShoppingListDao,
     private val transactionRunner: TransactionRunner,
     private val clock: Clock = Clock.systemUTC(),
-    private val ttl: Duration = DEFAULT_TTL
+    private val ttl: Duration = SHOPPING_LIST_TTL,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
     fun observeShoppingList(): Flow<ShoppingListSnapshot> = combine(
         shoppingListDao.observeState(),
@@ -244,19 +248,27 @@ class ShoppingListRepository(
     }
 
     /**
-     * Sweeps the active shopping list if it has been inactive for at least [ttl] (default 14 days).
-     * Returns `true` if an expired list was wiped.
+     * Sweeps the active shopping list if it has been inactive for at least [ttl] (default 14 days),
+     * or if orphaned items exist without a state row. Runs off the main thread on [ioDispatcher].
+     * Returns `true` if rows were wiped.
      */
-    suspend fun sweepExpiredList(): Boolean {
+    suspend fun sweepExpiredList(): Boolean = withContext(ioDispatcher) {
         val cutoffMillis = clock.instant().minus(ttl).toEpochMilli()
-        return transactionRunner.runInTransaction {
+        transactionRunner.runInTransaction {
             val state = shoppingListDao.getState()
-            if (state != null && state.updatedAt < cutoffMillis) {
-                shoppingListDao.deleteAllItems()
-                shoppingListDao.deleteState()
-                true
-            } else {
-                false
+            when {
+                state != null && state.updatedAt <= cutoffMillis -> {
+                    shoppingListDao.deleteAllItems()
+                    shoppingListDao.deleteState()
+                    true
+                }
+
+                state == null && shoppingListDao.countItems() > 0 -> {
+                    shoppingListDao.deleteAllItems()
+                    true
+                }
+
+                else -> false
             }
         }
     }
@@ -294,7 +306,7 @@ class ShoppingListRepository(
     }
 
     companion object {
-        val DEFAULT_TTL: Duration = Duration.ofDays(14)
+        val SHOPPING_LIST_TTL: Duration = Duration.ofDays(14)
     }
 }
 

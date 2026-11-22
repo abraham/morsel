@@ -137,12 +137,12 @@ class ShoppingListRepositoryTest {
 
         // Checking an item refreshes updatedAt, extending TTL another 14 days.
         repository.setItemChecked(applesId, true)
-        clock.advance(Duration.ofDays(10))
+        clock.advance(Duration.ofDays(13).plusHours(23))
         assertFalse(repository.sweepExpiredList())
         assertEquals(1, repository.getShoppingList().items.size)
 
-        // 5 more days (15 days since last update) -> expired and wiped.
-        clock.advance(Duration.ofDays(5))
+        // At exactly 14 days since last update -> expired and wiped.
+        clock.advance(Duration.ofHours(1))
         assertTrue(repository.sweepExpiredList())
         val afterSweep = repository.getShoppingList()
         assertTrue(afterSweep.isEmpty)
