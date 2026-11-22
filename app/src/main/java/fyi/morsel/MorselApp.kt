@@ -315,6 +315,38 @@ fun MorselApp(
                 } else {
                     null
                 },
+                onPlanMealForDate = if (plannedEntryRepository != null) {
+                    { date -> navController.navigate(PlanMealRoute(initialDateIso = date.toString())) }
+                } else {
+                    null
+                },
+                onLogPlannedEntry = viewModel::logPlannedEntry,
+                onLogPlannedWithPhoto = { plan ->
+                    val primaryType = plan.items.firstOrNull()?.type ?: ItemType.FOOD
+                    if (photoStore != null) {
+                        navController.navigate(
+                            CaptureRoute(
+                                itemType = primaryType,
+                                initialSlot = plan.slot,
+                                maxPhotos = EntryRepository.MAX_PHOTOS_PER_ITEM,
+                                returnToEditor = false
+                            )
+                        )
+                    } else {
+                        navController.navigate(
+                            EditorRoute(
+                                entryId = null,
+                                initialItemType = primaryType,
+                                initialSlot = plan.slot
+                            )
+                        )
+                    }
+                },
+                onEditPlannedEntry = { plannedId ->
+                    navController.navigate(PlanMealRoute(plannedEntryId = plannedId))
+                },
+                onSkipPlannedEntry = viewModel::skipPlannedEntry,
+                onDeletePlannedEntry = viewModel::deletePlannedEntry,
                 onUndoPlanAction = viewModel::undoPlanAction,
                 onDismissPlanUndo = viewModel::dismissPlanUndo
             )

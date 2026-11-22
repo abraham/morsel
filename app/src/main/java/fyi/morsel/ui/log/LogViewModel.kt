@@ -13,12 +13,16 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.WeekFields
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -38,6 +42,10 @@ sealed interface PendingPlanUndo {
     val eventId: Long
 
     data class BatchCreated(override val eventId: Long, val batchId: String, val count: Int) : PendingPlanUndo
+
+    data class LoggedPlannedEntry(override val eventId: Long, val plannedEntryId: Long) : PendingPlanUndo
+
+    data class SkippedPlannedEntry(override val eventId: Long, val plannedEntryId: Long) : PendingPlanUndo
 
     data class DeletedPlannedEntry(override val eventId: Long, val entry: PlannedEntry) : PendingPlanUndo
 }
@@ -78,18 +86,26 @@ class LogViewModel(
     // A new value (even with the same zone) re-evaluates "today", e.g. after midnight.
     private val timeContext = MutableStateFlow(TimeContext(zoneId, locale, revision = 0))
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val visiblePlannedEntries = timeContext.flatMapLatest { time ->
+        val today = clock.instant().atZone(time.zoneId).toLocalDate()
+        plannedEntryRepository?.observeVisiblePlannedEntries(today) ?: flowOf(emptyList())
+    }
+
     val uiState: StateFlow<LogUiState> = combine(
-        entryRepository.observeEntries(),
+        combine(entryRepository.observeEntries(), visiblePlannedEntries) { entries, planned ->
+            entries to planned
+        },
         selectedFilter,
         calendarState,
         combine(pendingUndo, pendingPlanUndo) { entryUndo, planUndo -> entryUndo to planUndo },
         timeContext
-    ) { entries, filter, calendar, undos, time ->
+    ) { (entries, plannedEntries), filter, calendar, undos, time ->
         val (undo, planUndo) = undos
         val today = clock.instant().atZone(time.zoneId).toLocalDate()
         val firstDayOfWeek = WeekFields.of(time.locale).firstDayOfWeek
-        val hasFood = entries.any { it.hasFood }
-        val hasDrink = entries.any { it.hasDrink }
+        val hasFood = entries.any { it.hasFood } || plannedEntries.any { it.hasFood }
+        val hasDrink = entries.any { it.hasDrink } || plannedEntries.any { it.hasDrink }
         val filteredEntries = if (filter == null) {
             entries
         } else {
@@ -98,7 +114,15 @@ class LogViewModel(
                 if (matchingItems.isEmpty()) null else entry.copy(items = matchingItems)
             }
         }
-        val includeEmptyToday = filteredEntries.isNotEmpty()
+        val filteredPlanned = if (filter == null) {
+            plannedEntries
+        } else {
+            plannedEntries.mapNotNull { plan ->
+                val matchingItems = plan.items.filter { it.type == filter }
+                if (matchingItems.isEmpty()) null else plan.copy(items = matchingItems)
+            }
+        }
+        val includeEmptyToday = filteredEntries.isNotEmpty() || filteredPlanned.isNotEmpty()
         LogUiState(
             isLoading = false,
             today = today,
@@ -108,24 +132,27 @@ class LogViewModel(
                 entries = filteredEntries,
                 today = today,
                 zoneId = time.zoneId,
-                includeEmptyTodayAnchor = includeEmptyToday
+                includeEmptyTodayAnchor = includeEmptyToday,
+                plannedEntries = filteredPlanned
             ),
             weekSections = CalendarProjector.buildWeekSections(
                 entries = filteredEntries,
                 today = today,
                 zoneId = time.zoneId,
                 firstDayOfWeek = firstDayOfWeek,
-                includeEmptyCurrentWeek = includeEmptyToday
+                includeEmptyCurrentWeek = includeEmptyToday,
+                plannedEntries = filteredPlanned
             ),
             monthSections = CalendarProjector.buildMonthSections(
                 entries = filteredEntries,
                 today = today,
                 zoneId = time.zoneId,
-                firstDayOfWeek = firstDayOfWeek
+                firstDayOfWeek = firstDayOfWeek,
+                plannedEntries = filteredPlanned
             ),
             selectedFilter = filter,
             showTypeFilter = (hasFood && hasDrink) || filter != null,
-            hasAnyItems = entries.isNotEmpty(),
+            hasAnyItems = entries.isNotEmpty() || plannedEntries.isNotEmpty(),
             pendingUndo = undo,
             pendingPlanUndo = planUndo,
             scrollCommand = calendar.scrollCommand
@@ -238,6 +265,48 @@ class LogViewModel(
         }
     }
 
+    fun logPlannedEntry(plannedEntryId: Long) {
+        val repo = plannedEntryRepository ?: return
+        val zone = timeContext.value.zoneId
+        viewModelScope.launch {
+            try {
+                repo.logPlannedEntry(plannedEntryId = plannedEntryId, zoneId = zone)
+                nextUndoEventId += 1
+                pendingPlanUndo.value = PendingPlanUndo.LoggedPlannedEntry(
+                    eventId = nextUndoEventId,
+                    plannedEntryId = plannedEntryId
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: NoSuchElementException) {
+                // Already deleted concurrently.
+            } catch (_: IllegalStateException) {
+                // Already logged or skipped concurrently.
+            }
+        }
+    }
+
+    fun skipPlannedEntry(plannedEntryId: Long) {
+        val repo = plannedEntryRepository ?: return
+        viewModelScope.launch {
+            if (repo.skipPlannedEntry(plannedEntryId)) {
+                nextUndoEventId += 1
+                pendingPlanUndo.value = PendingPlanUndo.SkippedPlannedEntry(
+                    eventId = nextUndoEventId,
+                    plannedEntryId = plannedEntryId
+                )
+            }
+        }
+    }
+
+    fun deletePlannedEntry(plannedEntryId: Long) {
+        val repo = plannedEntryRepository ?: return
+        viewModelScope.launch {
+            val deleted = repo.deletePlannedEntry(plannedEntryId) ?: return@launch
+            onPlannedEntryDeletedExternally(deleted)
+        }
+    }
+
     fun onPlanBatchCreated(batchId: String, count: Int) {
         nextUndoEventId += 1
         pendingPlanUndo.value = PendingPlanUndo.BatchCreated(
@@ -262,6 +331,8 @@ class LogViewModel(
         viewModelScope.launch {
             when (current) {
                 is PendingPlanUndo.BatchCreated -> repo.deleteBatch(current.batchId)
+                is PendingPlanUndo.LoggedPlannedEntry -> repo.undoLogPlannedEntry(current.plannedEntryId)
+                is PendingPlanUndo.SkippedPlannedEntry -> repo.unskipPlannedEntry(current.plannedEntryId)
                 is PendingPlanUndo.DeletedPlannedEntry -> repo.restorePlannedEntry(current.entry)
             }
         }

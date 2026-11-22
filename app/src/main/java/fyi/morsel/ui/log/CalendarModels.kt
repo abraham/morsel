@@ -2,6 +2,7 @@ package fyi.morsel.ui.log
 
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.LogEntry
+import fyi.morsel.data.PlannedEntry
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.DayHeaderLabel
 import java.time.DayOfWeek
@@ -33,12 +34,19 @@ data class CalendarDaySection(
     val date: LocalDate,
     val header: DayHeaderLabel,
     val isToday: Boolean,
+    val isFuture: Boolean = false,
     val showMonthHeader: Boolean,
     val yearMonth: YearMonth,
-    val entries: List<LogEntry>
+    val entries: List<LogEntry>,
+    val plannedEntries: List<PlannedEntry> = emptyList()
 )
 
-data class CalendarWeekDay(val date: LocalDate, val isToday: Boolean, val entries: List<LogEntry>)
+data class CalendarWeekDay(
+    val date: LocalDate,
+    val isToday: Boolean,
+    val entries: List<LogEntry>,
+    val plannedEntries: List<PlannedEntry> = emptyList()
+)
 
 data class CalendarWeekSection(
     val weekStart: LocalDate,
@@ -47,8 +55,16 @@ data class CalendarWeekSection(
     val days: List<CalendarWeekDay>
 )
 
-data class MonthDaySummary(val date: LocalDate, val isToday: Boolean, val foodCount: Int, val drinkCount: Int) {
+data class MonthDaySummary(
+    val date: LocalDate,
+    val isToday: Boolean,
+    val isFuture: Boolean = false,
+    val foodCount: Int,
+    val drinkCount: Int,
+    val plannedCount: Int = 0
+) {
     val totalCount: Int get() = foodCount + drinkCount
+    val hasAnyActivity: Boolean get() = totalCount > 0 || plannedCount > 0
 }
 
 data class CalendarMonthSection(
@@ -78,20 +94,29 @@ object CalendarProjector {
         entries: List<LogEntry>,
         today: LocalDate,
         zoneId: ZoneId,
-        includeEmptyTodayAnchor: Boolean
+        includeEmptyTodayAnchor: Boolean,
+        plannedEntries: List<PlannedEntry> = emptyList()
     ): List<CalendarDaySection> {
-        if (entries.isEmpty()) return emptyList()
+        if (entries.isEmpty() && plannedEntries.isEmpty()) return emptyList()
 
-        val grouped = LinkedHashMap<LocalDate, MutableList<LogEntry>>()
+        val groupedEntries = LinkedHashMap<LocalDate, MutableList<LogEntry>>()
+        val groupedPlanned = LinkedHashMap<LocalDate, MutableList<PlannedEntry>>()
+        val allDates = LinkedHashSet<LocalDate>()
+
         for (entry in entries) {
             val localDate = entry.consumedAt.atZone(zoneId).toLocalDate()
-            grouped.getOrPut(localDate) { ArrayList() }.add(entry)
+            allDates.add(localDate)
+            groupedEntries.getOrPut(localDate) { ArrayList() }.add(entry)
         }
-        if (includeEmptyTodayAnchor && today !in grouped) {
-            grouped[today] = ArrayList()
+        for (plan in plannedEntries) {
+            allDates.add(plan.plannedDate)
+            groupedPlanned.getOrPut(plan.plannedDate) { ArrayList() }.add(plan)
+        }
+        if (includeEmptyTodayAnchor) {
+            allDates.add(today)
         }
 
-        val sortedDates = grouped.keys.sortedDescending()
+        val sortedDates = allDates.sortedDescending()
         return sortedDates.mapIndexed { index, date ->
             val ym = YearMonth.from(date)
             val prevYm = if (index > 0) YearMonth.from(sortedDates[index - 1]) else null
@@ -99,9 +124,11 @@ object CalendarProjector {
                 date = date,
                 header = DateTimeFormatting.dayHeader(date = date, today = today),
                 isToday = date == today,
+                isFuture = date.isAfter(today),
                 showMonthHeader = prevYm != null && ym != prevYm,
                 yearMonth = ym,
-                entries = grouped.getValue(date)
+                entries = groupedEntries[date].orEmpty(),
+                plannedEntries = groupedPlanned[date].orEmpty().sortedWith(PLANNED_IN_DAY_COMPARATOR)
             )
         }
     }
@@ -111,36 +138,51 @@ object CalendarProjector {
         today: LocalDate,
         zoneId: ZoneId,
         firstDayOfWeek: DayOfWeek,
-        includeEmptyCurrentWeek: Boolean
+        includeEmptyCurrentWeek: Boolean,
+        plannedEntries: List<PlannedEntry> = emptyList()
     ): List<CalendarWeekSection> {
-        if (entries.isEmpty()) return emptyList()
+        if (entries.isEmpty() && plannedEntries.isEmpty()) return emptyList()
 
-        val byWeekAndDay = LinkedHashMap<LocalDate, LinkedHashMap<LocalDate, MutableList<LogEntry>>>()
+        val entriesByWeekAndDay = LinkedHashMap<LocalDate, LinkedHashMap<LocalDate, MutableList<LogEntry>>>()
+        val plannedByWeekAndDay = LinkedHashMap<LocalDate, LinkedHashMap<LocalDate, MutableList<PlannedEntry>>>()
+        val weekDays = LinkedHashMap<LocalDate, LinkedHashSet<LocalDate>>()
+
         for (entry in entries) {
             val localDate = entry.consumedAt.atZone(zoneId).toLocalDate()
             val start = weekStart(localDate, firstDayOfWeek)
-            byWeekAndDay
+            weekDays.getOrPut(start) { LinkedHashSet() }.add(localDate)
+            entriesByWeekAndDay
                 .getOrPut(start) { LinkedHashMap() }
                 .getOrPut(localDate) { ArrayList() }
                 .add(entry)
         }
-
-        val currentWeekStart = weekStart(today, firstDayOfWeek)
-        if (includeEmptyCurrentWeek && currentWeekStart !in byWeekAndDay) {
-            byWeekAndDay[currentWeekStart] = linkedMapOf(today to ArrayList())
+        for (plan in plannedEntries) {
+            val localDate = plan.plannedDate
+            val start = weekStart(localDate, firstDayOfWeek)
+            weekDays.getOrPut(start) { LinkedHashSet() }.add(localDate)
+            plannedByWeekAndDay
+                .getOrPut(start) { LinkedHashMap() }
+                .getOrPut(localDate) { ArrayList() }
+                .add(plan)
         }
 
-        return byWeekAndDay.keys
+        val currentWeekStart = weekStart(today, firstDayOfWeek)
+        if (includeEmptyCurrentWeek && currentWeekStart !in weekDays) {
+            weekDays[currentWeekStart] = linkedSetOf(today)
+        }
+
+        return weekDays.keys
             .sortedDescending()
             .map { start ->
-                val dayMap = byWeekAndDay.getValue(start)
-                val days = dayMap.keys
+                val days = weekDays.getValue(start)
                     .sortedDescending()
                     .map { date ->
                         CalendarWeekDay(
                             date = date,
                             isToday = date == today,
-                            entries = dayMap.getValue(date)
+                            entries = entriesByWeekAndDay[start]?.get(date).orEmpty(),
+                            plannedEntries = plannedByWeekAndDay[start]?.get(date).orEmpty()
+                                .sortedWith(PLANNED_IN_DAY_COMPARATOR)
                         )
                     }
                 CalendarWeekSection(
@@ -156,12 +198,14 @@ object CalendarProjector {
         entries: List<LogEntry>,
         today: LocalDate,
         zoneId: ZoneId,
-        firstDayOfWeek: DayOfWeek
+        firstDayOfWeek: DayOfWeek,
+        plannedEntries: List<PlannedEntry> = emptyList()
     ): List<CalendarMonthSection> {
-        if (entries.isEmpty()) return emptyList()
+        if (entries.isEmpty() && plannedEntries.isEmpty()) return emptyList()
 
         val foodCounts = HashMap<LocalDate, Int>()
         val drinkCounts = HashMap<LocalDate, Int>()
+        val plannedCounts = HashMap<LocalDate, Int>()
         var minDate = today
         var maxDate = today
 
@@ -176,6 +220,12 @@ object CalendarProjector {
                 }
             }
         }
+        for (plan in plannedEntries) {
+            val date = plan.plannedDate
+            if (date < minDate) minDate = date
+            if (date > maxDate) maxDate = date
+            plannedCounts[date] = (plannedCounts[date] ?: 0) + 1
+        }
 
         val latestMonth = YearMonth.from(maxDate)
         val earliestMonth = YearMonth.from(minDate)
@@ -189,8 +239,10 @@ object CalendarProjector {
                 MonthDaySummary(
                     date = date,
                     isToday = date == today,
+                    isFuture = date.isAfter(today),
                     foodCount = foodCounts[date] ?: 0,
-                    drinkCount = drinkCounts[date] ?: 0
+                    drinkCount = drinkCounts[date] ?: 0,
+                    plannedCount = plannedCounts[date] ?: 0
                 )
             }
             months.add(
@@ -205,6 +257,12 @@ object CalendarProjector {
         }
         return months
     }
+
+    private val PLANNED_IN_DAY_COMPARATOR: Comparator<PlannedEntry> =
+        compareBy<PlannedEntry> { it.effectiveTime }
+            .thenBy { it.slot.ordinal }
+            .thenBy { it.createdAt }
+            .thenBy { it.id }
 
     fun findDayTargetIndex(daySections: List<CalendarDaySection>, anchorDate: LocalDate): Int {
         if (daySections.isEmpty()) return 0

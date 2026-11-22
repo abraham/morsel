@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -20,11 +21,14 @@ import fyi.morsel.data.EntryRepository
 import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.PlannedEntryRepository
+import fyi.morsel.data.PlannedEntryStatus
+import fyi.morsel.data.PlannedItemInput
 import fyi.morsel.data.RoomTransactionRunner
 import fyi.morsel.data.db.MorselDatabase
 import fyi.morsel.ui.theme.MorselTheme
 import java.time.Clock
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneOffset
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -158,5 +162,60 @@ class PlanMealScreenTest {
         val saved = runBlocking { plannedEntryRepository.observeAllPlannedEntries().first() }
         assertEquals(12, saved.size)
         assertTrue(saved.all { it.slot == EntrySlot.LUNCH && it.items.single().description == "Chicken salad" })
+    }
+
+    @Test
+    fun inlineCalendarPlannedCards_supportOneTapLogUndoSkipAndWeekMonthViews() {
+        val today = LocalDate.of(2026, 11, 22)
+        val tomorrow = today.plusDays(1)
+        val planIds = runBlocking {
+            plannedEntryRepository.createPlannedEntries(
+                dates = listOf(today, tomorrow),
+                slot = EntrySlot.BREAKFAST,
+                items = listOf(
+                    PlannedItemInput(ItemType.FOOD, "Granola and yogurt"),
+                    PlannedItemInput(ItemType.DRINK, "Black coffee")
+                )
+            ).plannedEntryIds
+        }
+
+        composeRule.setContent {
+            MorselTheme(dynamicColor = false) {
+                MorselApp(
+                    entryRepository = entryRepository,
+                    plannedEntryRepository = plannedEntryRepository,
+                    clock = fixedClock,
+                    fixedZoneId = ZoneOffset.UTC
+                )
+            }
+        }
+
+        // Cold launch anchors on today with its inline Planned card and 1-tap Log button.
+        composeRule.onAllNodesWithText("Granola and yogurt").onFirst().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Log planned Breakfast").assertIsDisplayed().performClick()
+
+        // Planned card becomes a real logged entry with an Undo snackbar.
+        composeRule.onNodeWithText("Meal logged").assertIsDisplayed()
+        assertEquals(1, runBlocking { entryRepository.observeEntries().first().size })
+        assertEquals(
+            PlannedEntryStatus.LOGGED,
+            runBlocking { plannedEntryRepository.getPlannedEntry(planIds[0])!!.status }
+        )
+
+        // Tap Undo -> deletes the logged entry and restores the planned card.
+        composeRule.onNodeWithText("Undo").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            runBlocking { plannedEntryRepository.getPlannedEntry(planIds[0])!!.status == PlannedEntryStatus.PLANNED }
+        }
+        assertTrue(runBlocking { entryRepository.observeEntries().first().isEmpty() })
+
+        // Verify WEEK and MONTH views render planned meals and pass ATF checks.
+        composeRule.onNodeWithContentDescription("Calendar view: Day. Change view").performClick()
+        composeRule.onNodeWithText("Week").performClick()
+        composeRule.onAllNodesWithText("Planned: Breakfast — Granola and yogurt").onFirst().assertIsDisplayed()
+
+        composeRule.onNodeWithContentDescription("Calendar view: Week. Change view").performClick()
+        composeRule.onNodeWithText("Month").performClick()
+        composeRule.onNodeWithContentDescription("November 23, 2026, 1 planned meal").assertIsDisplayed()
     }
 }

@@ -334,4 +334,24 @@
         <item quantity="other">Planned %1$d meals</item>
     </plurals>
     <string name="snackbar_planned_meal_removed">Planned meal removed</string>
+    <string name="snackbar_planned_meal_logged">Meal logged</string>
+    <string name="snackbar_planned_meal_skipped">Planned meal skipped</string>
+    <string name="calendar_planned_badge">Planned</string>
+    <string name="calendar_planned_header">%1$s · %2$s</string>
+    <string name="calendar_planned_card_cd">Planned %1$s, %2$s: %3$s</string>
+    <string name="calendar_planned_action_log">Log meal</string>
+    <string name="calendar_planned_action_log_cd">Log planned %1$s</string>
+    <string name="calendar_planned_action_log_now">Log now</string>
+    <string name="calendar_planned_action_log_with_photo">Log with photo</string>
+    <string name="calendar_planned_action_log_with_photo_edit">Log with photo or edit</string>
+    <string name="calendar_planned_action_edit">Edit plan</string>
+    <string name="calendar_planned_action_skip">Skip</string>
+    <string name="calendar_planned_action_delete">Delete planned meal</string>
+    <string name="calendar_future_plan_action">Plan</string>
+    <string name="calendar_future_plan_cd">Plan meal for %1$s</string>
+    <string name="calendar_week_planned_chip">Planned: %1$s — %2$s</string>
+    <plurals name="calendar_planned_count">
+        <item quantity="one">%1$d planned meal</item>
+        <item quantity="other">%1$d planned meals</item>
+    </plurals>
 </resources>

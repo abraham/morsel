@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -29,6 +30,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.DropdownMenu
@@ -40,6 +43,7 @@ import androidx.compose.material3.FloatingActionButtonMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -90,8 +94,10 @@ import fyi.morsel.data.ItemType
 import fyi.morsel.data.LogEntry
 import fyi.morsel.data.LogItem
 import fyi.morsel.data.Origin
+import fyi.morsel.data.PlannedEntry
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.MaxContentWidth
+import fyi.morsel.ui.common.labelRes
 import fyi.morsel.ui.theme.MorselTheme
 import java.time.DayOfWeek
 import java.time.Instant
@@ -127,6 +133,12 @@ fun LogScreen(
     onDismissUndo: (Long) -> Unit,
     modifier: Modifier = Modifier,
     onPlanMeal: (() -> Unit)? = null,
+    onPlanMealForDate: ((LocalDate) -> Unit)? = null,
+    onLogPlannedEntry: (Long) -> Unit = {},
+    onLogPlannedWithPhoto: (PlannedEntry) -> Unit = {},
+    onEditPlannedEntry: (Long) -> Unit = {},
+    onSkipPlannedEntry: (Long) -> Unit = {},
+    onDeletePlannedEntry: (Long) -> Unit = {},
     onUndoPlanAction: () -> Unit = {},
     onDismissPlanUndo: (Long) -> Unit = {}
 ) {
@@ -137,10 +149,13 @@ fun LogScreen(
     val drinkDeletedMessage = stringResource(R.string.snackbar_drink_deleted)
     val entryDeletedMessage = stringResource(R.string.snackbar_entry_deleted)
     val plannedMealRemovedMessage = stringResource(R.string.snackbar_planned_meal_removed)
+    val plannedMealLoggedMessage = stringResource(R.string.snackbar_planned_meal_logged)
+    val plannedMealSkippedMessage = stringResource(R.string.snackbar_planned_meal_skipped)
     val undoLabel = stringResource(R.string.action_undo)
     val openLogMenuCd = stringResource(R.string.action_log_menu_open_cd)
     val closeLogMenuCd = stringResource(R.string.action_log_menu_close_cd)
     var fabMenuExpanded by rememberSaveable { mutableStateOf(false) }
+    var actionSheetPlanId by rememberSaveable { mutableStateOf<Long?>(null) }
 
     val dayListState = rememberLazyListState()
     val weekListState = rememberLazyListState()
@@ -281,6 +296,10 @@ fun LogScreen(
                 pending.count,
                 pending.count
             )
+
+            is PendingPlanUndo.LoggedPlannedEntry -> plannedMealLoggedMessage
+
+            is PendingPlanUndo.SkippedPlannedEntry -> plannedMealSkippedMessage
 
             is PendingPlanUndo.DeletedPlannedEntry -> plannedMealRemovedMessage
         }
@@ -513,6 +532,13 @@ fun LogScreen(
                                             onEntryClick = onEntryClick,
                                             onAddItemToEntry = onAddItemToEntry,
                                             onDeleteEntry = onDeleteEntry,
+                                            onLogPlannedEntry = onLogPlannedEntry,
+                                            onLogPlannedWithPhoto = onLogPlannedWithPhoto,
+                                            onOpenPlannedActions = { plan -> actionSheetPlanId = plan.id },
+                                            onEditPlannedEntry = onEditPlannedEntry,
+                                            onSkipPlannedEntry = onSkipPlannedEntry,
+                                            onDeletePlannedEntry = onDeletePlannedEntry,
+                                            onPlanForDate = onPlanMealForDate,
                                             modifier = Modifier.fillMaxSize()
                                         )
 
@@ -531,6 +557,7 @@ fun LogScreen(
                                             listState = monthListState,
                                             sidePadding = sidePadding,
                                             onOpenDateInDayView = onOpenDateInDayView,
+                                            onPlanForDate = onPlanMealForDate,
                                             modifier = Modifier.fillMaxSize()
                                         )
                                     }
@@ -541,6 +568,111 @@ fun LogScreen(
                 }
             }
         }
+    }
+
+    val activeSheetPlan = remember(actionSheetPlanId, uiState.daySections) {
+        val targetId = actionSheetPlanId ?: return@remember null
+        uiState.daySections.firstNotNullOfOrNull { section ->
+            section.plannedEntries.firstOrNull { it.id == targetId }
+        }
+    }
+    if (activeSheetPlan != null) {
+        PlannedEntryActionSheet(
+            plan = activeSheetPlan,
+            onLogNow = {
+                actionSheetPlanId = null
+                onLogPlannedEntry(activeSheetPlan.id)
+            },
+            onLogWithPhoto = {
+                actionSheetPlanId = null
+                onLogPlannedWithPhoto(activeSheetPlan)
+            },
+            onEdit = {
+                actionSheetPlanId = null
+                onEditPlannedEntry(activeSheetPlan.id)
+            },
+            onSkip = {
+                actionSheetPlanId = null
+                onSkipPlannedEntry(activeSheetPlan.id)
+            },
+            onDelete = {
+                actionSheetPlanId = null
+                onDeletePlannedEntry(activeSheetPlan.id)
+            },
+            onDismiss = { actionSheetPlanId = null }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PlannedEntryActionSheet(
+    plan: PlannedEntry,
+    onLogNow: () -> Unit,
+    onLogWithPhoto: () -> Unit,
+    onEdit: () -> Unit,
+    onSkip: () -> Unit,
+    onDelete: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val slotLabel = stringResource(plan.slot.labelRes())
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 24.dp)
+        ) {
+            Text(
+                text = slotLabel,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+            )
+            PlannedActionSheetRow(
+                label = stringResource(R.string.calendar_planned_action_log_now),
+                icon = { Icon(imageVector = Icons.Filled.Check, contentDescription = null) },
+                onClick = onLogNow
+            )
+            PlannedActionSheetRow(
+                label = stringResource(R.string.calendar_planned_action_log_with_photo_edit),
+                icon = { Icon(painter = painterResource(R.drawable.ic_camera), contentDescription = null) },
+                onClick = onLogWithPhoto
+            )
+            PlannedActionSheetRow(
+                label = stringResource(R.string.calendar_planned_action_edit),
+                icon = { Icon(imageVector = Icons.Filled.Edit, contentDescription = null) },
+                onClick = onEdit
+            )
+            PlannedActionSheetRow(
+                label = stringResource(R.string.calendar_planned_action_skip),
+                icon = { Icon(imageVector = Icons.Filled.Close, contentDescription = null) },
+                onClick = onSkip
+            )
+            PlannedActionSheetRow(
+                label = stringResource(R.string.calendar_planned_action_delete),
+                icon = { Icon(imageVector = Icons.Filled.Delete, contentDescription = null) },
+                onClick = onDelete
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlannedActionSheetRow(label: String, icon: @Composable () -> Unit, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 56.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        icon()
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface
+        )
     }
 }
 
