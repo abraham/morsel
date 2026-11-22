@@ -30,6 +30,7 @@ data class AiSettingsUiState(
     val artifact: GemmaModelArtifact? = null,
     val preferences: AiPreferences = AiPreferences(),
     val downloadState: ModelDownloadState = ModelDownloadState.Idle,
+    val hasInsufficientStorage: Boolean = false,
     val showMeteredConfirmDialog: Boolean = false,
     val showDeleteConfirmDialog: Boolean = false
 )
@@ -38,6 +39,7 @@ private data class AiSettingsLocalState(
     val isLoading: Boolean = true,
     val capability: NpuCapability? = null,
     val artifact: GemmaModelArtifact? = null,
+    val hasInsufficientStorage: Boolean = false,
     val showMeteredConfirmDialog: Boolean = false,
     val showDeleteConfirmDialog: Boolean = false
 )
@@ -65,6 +67,7 @@ class AiSettingsViewModel(
             artifact = local.artifact,
             preferences = prefs,
             downloadState = download,
+            hasInsufficientStorage = local.hasInsufficientStorage && download !is ModelDownloadState.Ready,
             showMeteredConfirmDialog = local.showMeteredConfirmDialog,
             showDeleteConfirmDialog = local.showDeleteConfirmDialog
         )
@@ -79,6 +82,7 @@ class AiSettingsViewModel(
             preferencesStore.getPreferences()
             val capability = npuCapabilityDetector.detect()
             val artifact = (capability as? NpuCapability.Supported)?.let(artifactResolver)
+            var insufficientStorage = false
             if (artifact != null && downloader != null) {
                 val currentState = downloader.state.value
                 val refreshed = if (currentState !is ModelDownloadState.Downloading &&
@@ -87,6 +91,9 @@ class AiSettingsViewModel(
                     downloader.refreshInstalledState(artifact)
                 } else {
                     currentState
+                }
+                if (refreshed !is ModelDownloadState.Ready) {
+                    insufficientStorage = !downloader.hasSufficientFreeSpace(artifact)
                 }
                 // Re-attach polling if DownloadManager is still running a download from a prior session.
                 if (refreshed is ModelDownloadState.Downloading && activeDownloadJob?.isActive != true) {
@@ -100,9 +107,20 @@ class AiSettingsViewModel(
                 it.copy(
                     isLoading = false,
                     capability = capability,
-                    artifact = artifact
+                    artifact = artifact,
+                    hasInsufficientStorage = insufficientStorage
                 )
             }
+        }
+    }
+
+    fun onRefreshStorageAvailability() {
+        val artifact = localState.value.artifact ?: return
+        val activeDownloader = downloader ?: return
+        if (activeDownloader.state.value is ModelDownloadState.Ready) return
+        viewModelScope.launch {
+            val insufficient = !activeDownloader.hasSufficientFreeSpace(artifact)
+            localState.update { it.copy(hasInsufficientStorage = insufficient) }
         }
     }
 
@@ -172,6 +190,8 @@ class AiSettingsViewModel(
         scope.launch {
             onBeforeDeleteModel()
             activeDownloader.deleteModel(artifact)
+            val insufficient = !activeDownloader.hasSufficientFreeSpace(artifact)
+            localState.update { it.copy(hasInsufficientStorage = insufficient) }
         }
     }
 

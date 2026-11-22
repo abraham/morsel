@@ -1,5 +1,10 @@
 package fyi.morsel.data.ai
 
+enum class VisionBackendKind {
+    NPU,
+    GPU
+}
+
 data class GemmaModelArtifact(
     val id: String,
     val displayName: String,
@@ -11,6 +16,7 @@ data class GemmaModelArtifact(
     val sha256Hex: String,
     val minTotalRamBytes: Long = SupportedNpuProfile.DEFAULT_MIN_TOTAL_RAM_BYTES,
     val backendKind: NpuVendor,
+    val visionBackendKind: VisionBackendKind = VisionBackendKind.GPU,
     val maxNumTokens: Int = 1024,
     val maxNumImages: Int = 3
 ) {

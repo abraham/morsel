@@ -151,6 +151,68 @@ class AiSettingsViewModelTest {
         collector.cancel()
     }
 
+    @Test
+    fun proactiveFreeSpaceCheck_flagsInsufficientStorageAndRefreshesWhenFreed() = runTest {
+        val payload = "tiny-gemma".encodeToByteArray()
+        val artifact = GemmaModelArtifact(
+            id = "test-storage-check",
+            displayName = "Gemma 4 E2B (Multimodal)",
+            version = "test",
+            license = "Apache-2.0",
+            downloadUrl = "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/abc/test.litertlm",
+            fileName = "test.litertlm",
+            expectedSizeBytes = payload.size.toLong(),
+            sha256Hex = sha256Hex(payload),
+            backendKind = NpuVendor.GOOGLE_TENSOR
+        )
+        val capability = NpuCapability.Supported(
+            vendor = NpuVendor.GOOGLE_TENSOR,
+            socModel = "Tensor G5",
+            displayName = "Google Tensor G5 NPU",
+            artifactId = artifact.id
+        )
+        var freeBytes = 100L
+        val downloader = GemmaModelDownloader(
+            modelsDirectory = lazyOf(tempFolder.newFolder("ai_models_low")),
+            cacheDirectory = lazyOf(tempFolder.newFolder("ai_cache_low")),
+            preferencesStore = InMemoryAiPreferencesStore(),
+            downloadClient = object : ModelDownloadClient {
+                override fun enqueue(
+                    artifact: GemmaModelArtifact,
+                    destinationRelativePath: String,
+                    allowMetered: Boolean
+                ): Long = 1L
+
+                override fun query(downloadId: Long): SystemDownloadProgress =
+                    SystemDownloadProgress(downloadId, SystemDownloadStatus.NOT_FOUND, 0L, 0L)
+
+                override fun remove(downloadId: Long) = Unit
+            },
+            availableSpaceBytes = { freeBytes },
+            ioDispatcher = mainDispatcherRule.dispatcher,
+            pollIntervalMs = 0L
+        )
+        val viewModel = AiSettingsViewModel(
+            npuCapabilityDetector = object : NpuCapabilityDetector {
+                override suspend fun detect(): NpuCapability = capability
+            },
+            preferencesStore = InMemoryAiPreferencesStore(),
+            downloader = downloader,
+            artifactResolver = { artifact }
+        )
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect {}
+        }
+
+        assertTrue(viewModel.uiState.value.hasInsufficientStorage)
+
+        freeBytes = 10L * 1024L * 1024L * 1024L
+        viewModel.onRefreshStorageAvailability()
+        assertFalse(viewModel.uiState.value.hasInsufficientStorage)
+
+        collector.cancel()
+    }
+
     private fun sha256Hex(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 }

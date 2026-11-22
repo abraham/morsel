@@ -34,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -43,6 +44,9 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import fyi.morsel.R
 import fyi.morsel.data.ai.AiModelCatalog
 import fyi.morsel.data.ai.AiPreferences
@@ -71,9 +75,21 @@ fun AiSettingsScreen(
     onConfirmDeleteModel: () -> Unit,
     onDismissDeleteDialog: () -> Unit,
     onNavigateBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onRefreshStorage: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                onRefreshStorage()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -139,6 +155,7 @@ fun AiSettingsScreen(
                                 artifact = artifact,
                                 preferences = uiState.preferences,
                                 downloadState = uiState.downloadState,
+                                hasInsufficientStorage = uiState.hasInsufficientStorage,
                                 onDownloadClick = onDownloadClick,
                                 onCancelDownload = onCancelDownload,
                                 onWifiOnlyChange = onWifiOnlyChange,
@@ -318,6 +335,7 @@ private fun SupportedModelSection(
     artifact: GemmaModelArtifact,
     preferences: AiPreferences,
     downloadState: ModelDownloadState,
+    hasInsufficientStorage: Boolean,
     onDownloadClick: () -> Unit,
     onCancelDownload: () -> Unit,
     onWifiOnlyChange: (Boolean) -> Unit,
@@ -379,18 +397,25 @@ private fun SupportedModelSection(
         when (downloadState) {
             ModelDownloadState.Idle,
             is ModelDownloadState.Failed -> {
-                if (downloadState is ModelDownloadState.Failed &&
+                val showStorageWarning = hasInsufficientStorage ||
+                    (
+                        downloadState is ModelDownloadState.Failed &&
+                            downloadState.error == ModelDownloadError.INSUFFICIENT_STORAGE
+                        )
+                if (showStorageWarning) {
+                    val required = Formatter.formatShortFileSize(
+                        context,
+                        artifact.expectedSizeBytes + GemmaModelDownloader.FREE_SPACE_HEADROOM_BYTES
+                    )
+                    Text(
+                        text = stringResource(R.string.ai_settings_error_storage, required),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                } else if (downloadState is ModelDownloadState.Failed &&
                     downloadState.error != ModelDownloadError.METERED_NETWORK_BLOCKED
                 ) {
                     val errorText = when (downloadState.error) {
-                        ModelDownloadError.INSUFFICIENT_STORAGE -> {
-                            val required = Formatter.formatShortFileSize(
-                                context,
-                                artifact.expectedSizeBytes + GemmaModelDownloader.FREE_SPACE_HEADROOM_BYTES
-                            )
-                            stringResource(R.string.ai_settings_error_storage, required)
-                        }
-
                         ModelDownloadError.NETWORK_ERROR -> stringResource(R.string.ai_settings_error_network)
 
                         ModelDownloadError.VERIFICATION_FAILED ->
@@ -398,6 +423,7 @@ private fun SupportedModelSection(
 
                         ModelDownloadError.IO_ERROR -> stringResource(R.string.ai_settings_error_io)
 
+                        ModelDownloadError.INSUFFICIENT_STORAGE,
                         ModelDownloadError.METERED_NETWORK_BLOCKED -> ""
                     }
                     Text(

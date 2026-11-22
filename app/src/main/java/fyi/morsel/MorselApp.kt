@@ -550,6 +550,7 @@ fun MorselApp(
                 onRequestDeleteModel = viewModel::onRequestDeleteModel,
                 onConfirmDeleteModel = viewModel::onConfirmDeleteModel,
                 onDismissDeleteDialog = viewModel::onDismissDeleteDialog,
+                onRefreshStorage = viewModel::onRefreshStorageAvailability,
                 onNavigateBack = { navController.popBackStack() }
             )
         }

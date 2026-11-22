@@ -18,12 +18,27 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.core.app.ActivityOptionsCompat
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import fyi.morsel.data.ItemRepository
 import fyi.morsel.data.ItemType
+import fyi.morsel.data.RoomTransactionRunner
+import fyi.morsel.data.ai.AiPreferences
+import fyi.morsel.data.ai.InMemoryAiPreferencesStore
+import fyi.morsel.data.ai.ItemTypeConfidence
+import fyi.morsel.data.ai.PhotoAnalysisResult
+import fyi.morsel.data.ai.PhotoAnalysisSuggestion
+import fyi.morsel.data.ai.PhotoAnalyzer
+import fyi.morsel.data.db.MorselDatabase
 import fyi.morsel.ui.theme.MorselTheme
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.Locale
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Before
@@ -210,6 +225,83 @@ class EditorScreenTest {
         composeRule.onNodeWithContentDescription("Dismiss suggestion").assertIsDisplayed().performClick()
         composeRule.onNodeWithText("Drink").assertIsOn()
         composeRule.onNodeWithText("Looks like food · Switch to Food").assertDoesNotExist()
+    }
+
+    @Test
+    fun editorViewModelWithFakeAnalyzer_autoPrefillsAndCancelsOnUserTyping() {
+        val now = Instant.parse("2026-11-21T12:00:00Z")
+        val clock = Clock.fixed(now, ZoneOffset.UTC)
+        val database = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(),
+            MorselDatabase::class.java
+        ).build()
+        try {
+            val repository = ItemRepository(database.itemDao(), RoomTransactionRunner(database), clock)
+            val gate = CompletableDeferred<PhotoAnalysisResult>()
+            val analyzer = object : PhotoAnalyzer {
+                override suspend fun isAvailable(): Boolean = true
+                override suspend fun analyze(photoFileNames: List<String>, locale: Locale): PhotoAnalysisResult =
+                    gate.await()
+                override fun unload() = Unit
+                override suspend fun unloadAndAwait() = Unit
+            }
+            val viewModel = EditorViewModel(
+                itemId = null,
+                initialItemType = ItemType.FOOD,
+                itemRepository = repository,
+                photoAnalyzer = analyzer,
+                aiPreferencesStore = InMemoryAiPreferencesStore(AiPreferences(autoDescribePhotos = true)),
+                initialPhotoFileNames = listOf("capture.enc"),
+                clock = clock,
+                savedStateHandle = SavedStateHandle()
+            )
+
+            composeRule.setContent {
+                MorselTheme(dynamicColor = false) {
+                    val state by viewModel.uiState.collectAsStateWithLifecycle()
+                    EditorScreen(
+                        uiState = state,
+                        clock = clock,
+                        zoneId = ZoneOffset.UTC,
+                        imageLoader = null,
+                        canAddFromCamera = false,
+                        onItemTypeChange = viewModel::onItemTypeChange,
+                        onDescriptionChange = viewModel::onDescriptionChange,
+                        onConsumedAtChange = viewModel::onConsumedAtChange,
+                        onAddFromCamera = {},
+                        onAddFromGallery = {},
+                        onRemovePhoto = viewModel::onRemovePhoto,
+                        onEditLocation = {},
+                        onRemoveLocation = {},
+                        onSave = viewModel::save,
+                        onDelete = viewModel::delete,
+                        onDiscardAndNavigateBack = {},
+                        onDescribePhotos = viewModel::describePhotos,
+                        onCancelPhotoAnalysis = viewModel::cancelPhotoAnalysis,
+                        onAcceptSuggestedItemType = viewModel::onAcceptSuggestedItemType,
+                        onDismissSuggestedItemType = viewModel::onDismissSuggestedItemType,
+                        onUndoDescriptionReplace = viewModel::undoDescriptionReplace,
+                        onDismissDescriptionUndo = viewModel::dismissDescriptionUndo
+                    )
+                }
+            }
+
+            composeRule.onNodeWithText("Analyzing photo…").assertIsDisplayed()
+
+            // Typing immediately cancels in-flight auto-prefill so user text is preserved.
+            composeRule.onNodeWithText("What did you eat?").performTextInput("Avocado toast")
+            composeRule.onNodeWithText("Analyzing photo…").assertDoesNotExist()
+            gate.complete(
+                PhotoAnalysisResult.Success(
+                    PhotoAnalysisSuggestion("Ignored AI output", ItemType.DRINK, ItemTypeConfidence.HIGH)
+                )
+            )
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("Avocado toast").assertIsDisplayed()
+            composeRule.onNodeWithText("Looks like a drink · Switch to Drink").assertDoesNotExist()
+        } finally {
+            database.close()
+        }
     }
 }
 

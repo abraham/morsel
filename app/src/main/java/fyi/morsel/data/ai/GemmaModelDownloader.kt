@@ -81,6 +81,16 @@ class GemmaModelDownloader(
 
     fun relativePartPathFor(artifact: GemmaModelArtifact): String = "$MODELS_DIR_NAME/${artifact.fileName}.part"
 
+    /** Checks off the main thread whether the target storage volume has enough free space for [artifact]. */
+    suspend fun hasSufficientFreeSpace(artifact: GemmaModelArtifact): Boolean = withContext(ioDispatcher) {
+        val modelsDir = modelsDirectory.value
+        if (!modelsDir.exists()) {
+            modelsDir.mkdirs()
+        }
+        val requiredBytes = artifact.expectedSizeBytes + FREE_SPACE_HEADROOM_BYTES
+        availableSpaceBytes(modelsDir) >= requiredBytes
+    }
+
     /**
      * Checks installed state or re-attaches to an in-flight / completed [android.app.DownloadManager]
      * download that survived process death.

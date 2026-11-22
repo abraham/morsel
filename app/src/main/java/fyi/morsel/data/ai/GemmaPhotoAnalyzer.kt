@@ -52,10 +52,14 @@ class LiteRtLmPhotoInferenceBackend(
             nativeLibraryDir = nativeLibraryDir,
             rootDir = npuLibsRootDirectory.value
         )
+        val visionBackend = when (artifact.visionBackendKind) {
+            VisionBackendKind.NPU -> Backend.NPU(nativeLibraryDir = isolatedNpuDir.absolutePath)
+            VisionBackendKind.GPU -> Backend.GPU()
+        }
         val config = EngineConfig(
             modelPath = modelFile.absolutePath,
             backend = Backend.NPU(nativeLibraryDir = isolatedNpuDir.absolutePath),
-            visionBackend = Backend.GPU(),
+            visionBackend = visionBackend,
             maxNumTokens = artifact.maxNumTokens,
             maxNumImages = artifact.maxNumImages,
             cacheDir = cacheDir.absolutePath
