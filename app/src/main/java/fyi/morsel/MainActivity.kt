@@ -47,6 +47,10 @@ class MainActivity : ComponentActivity() {
                         deviceLocationProvider = container.deviceLocationProvider,
                         mealReminderStore = container.mealReminderStore,
                         mealReminderScheduler = container.mealReminderScheduler,
+                        npuCapabilityDetector = container.npuCapabilityDetector,
+                        aiPreferencesStore = container.aiPreferencesStore,
+                        gemmaModelDownloader = container.gemmaModelDownloader,
+                        aiDownloadScope = container.applicationScope,
                         logFoodTrigger = logFoodReminderTrigger,
                         onLogFoodTriggerConsumed = { logFoodReminderTrigger = 0 },
                         clock = container.clock
