@@ -48,4 +48,32 @@ class AndroidNpuCapabilityDetectorTest {
             )
         }
     }
+
+    @Test
+    fun sharedPreferencesAiStore_persistsOffMainThreadAndClears() = runBlocking {
+        val prefsName = "test_ai_prefs_${UUID.randomUUID()}"
+        try {
+            val first = SharedPreferencesAiPreferencesStore(context, prefsName = prefsName)
+            assertEquals(AiPreferences(), first.getPreferences())
+
+            first.setWifiOnlyDownload(false)
+            first.setAutoDescribePhotos(false)
+            first.setInstalledArtifactId("gemma-4-e2b-it-google-tensor-g5")
+
+            val reloaded = SharedPreferencesAiPreferencesStore(context, prefsName = prefsName)
+            assertEquals(
+                AiPreferences(
+                    wifiOnlyDownload = false,
+                    autoDescribePhotos = false,
+                    installedArtifactId = "gemma-4-e2b-it-google-tensor-g5"
+                ),
+                reloaded.getPreferences()
+            )
+
+            reloaded.clear()
+            assertEquals(AiPreferences(), reloaded.getPreferences())
+        } finally {
+            context.deleteSharedPreferences(prefsName)
+        }
+    }
 }

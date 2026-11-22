@@ -150,6 +150,8 @@ androidComponents {
                     "android.permission.POST_NOTIFICATIONS",
                     "android.permission.RECEIVE_BOOT_COMPLETED",
                     "android.permission.SCHEDULE_EXACT_ALARM",
+                    // Wi-Fi-only metered check before multi-GB Gemma model downloads.
+                    "android.permission.ACCESS_NETWORK_STATE",
                     "fyi.morsel.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
                 )
                 val androidNs = "http://schemas.android.com/apk/res/android"

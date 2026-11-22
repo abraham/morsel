@@ -7,9 +7,13 @@ import fyi.morsel.data.EncryptedStorage
 import fyi.morsel.data.ItemRepository
 import fyi.morsel.data.RoomTransactionRunner
 import fyi.morsel.data.StorageStatus
+import fyi.morsel.data.ai.AiPreferencesStore
 import fyi.morsel.data.ai.AndroidDeviceHardwareInfoProvider
 import fyi.morsel.data.ai.DefaultNpuCapabilityDetector
+import fyi.morsel.data.ai.GemmaModelDownloader
 import fyi.morsel.data.ai.NpuCapabilityDetector
+import fyi.morsel.data.ai.SharedPreferencesAiPreferencesStore
+import fyi.morsel.data.ai.UrlConnectionModelDownloadTransport
 import fyi.morsel.data.db.DatabaseKeyProvider
 import fyi.morsel.data.db.MorselDatabase
 import fyi.morsel.data.location.AndroidDeviceLocationProvider
@@ -135,6 +139,21 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
         DefaultNpuCapabilityDetector(hardwareInfoProvider = hardwareInfoProvider::load)
     }
 
+    val aiPreferencesStore: AiPreferencesStore by lazy {
+        SharedPreferencesAiPreferencesStore(appContext)
+    }
+
+    val gemmaModelDownloader: GemmaModelDownloader by lazy {
+        val versionName = appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName ?: "unknown"
+        GemmaModelDownloader(
+            modelsDirectory = GemmaModelDownloader.modelsDirectory(appContext),
+            cacheDirectory = GemmaModelDownloader.cacheDirectory(appContext),
+            preferencesStore = aiPreferencesStore,
+            transport = UrlConnectionModelDownloadTransport(userAgent = OsmPolicy.userAgent(versionName)),
+            isMeteredNetwork = { GemmaModelDownloader.isActiveNetworkMetered(appContext) }
+        )
+    }
+
     val storage = EncryptedStorage(
         openDatabase = { database.openHelper.writableDatabase },
         loadPhotoKeys = { photoCipher.warmUp() },
@@ -149,7 +168,10 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             photoKeysetSource.destroy()
             photoCipher.reset()
             photosDirectory.value.deleteRecursively()
-            runBlocking { mealReminderScheduler.cancelAllAndClear() }
+            runBlocking {
+                mealReminderScheduler.cancelAllAndClear()
+                gemmaModelDownloader.clearAll()
+            }
         }
     )
 
