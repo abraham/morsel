@@ -1,6 +1,6 @@
 package fyi.morsel.data.osm
 
-import fyi.morsel.data.ItemLocation
+import fyi.morsel.data.EntryLocation
 import fyi.morsel.data.LocationSource
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -31,7 +31,7 @@ data class OsmCoordinate(val latitude: Double, val longitude: Double) {
     fun displayLabel(): String =
         "${formatDegrees(latitude, DISPLAY_DECIMALS)}, ${formatDegrees(longitude, DISPLAY_DECIMALS)}"
 
-    fun toPinLocation(label: String? = null): ItemLocation = ItemLocation(
+    fun toPinLocation(label: String? = null): EntryLocation = EntryLocation(
         label = label?.trim()?.takeIf { it.isNotEmpty() } ?: displayLabel(),
         latitude = latitude,
         longitude = longitude,

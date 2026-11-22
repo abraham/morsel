@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -20,8 +21,11 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import fyi.morsel.MorselApp
-import fyi.morsel.data.ItemRepository
+import fyi.morsel.data.EntryRepository
+import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.ItemType
+import fyi.morsel.data.NewItemInput
+import fyi.morsel.data.Origin
 import fyi.morsel.data.OsmElementType
 import fyi.morsel.data.RoomTransactionRunner
 import fyi.morsel.data.db.MorselDatabase
@@ -52,7 +56,7 @@ class MealLoggingUiTest {
     val composeRule = createComposeRule()
 
     private lateinit var database: MorselDatabase
-    private lateinit var repository: ItemRepository
+    private lateinit var repository: EntryRepository
     private val fixedClock = Clock.fixed(Instant.parse("2026-11-21T12:00:00Z"), ZoneOffset.UTC)
 
     @Before
@@ -63,8 +67,8 @@ class MealLoggingUiTest {
             ApplicationProvider.getApplicationContext(),
             MorselDatabase::class.java
         ).build()
-        repository = ItemRepository(
-            itemDao = database.itemDao(),
+        repository = EntryRepository(
+            entryDao = database.entryDao(),
             transactionRunner = RoomTransactionRunner(database),
             clock = fixedClock
         )
@@ -80,7 +84,7 @@ class MealLoggingUiTest {
         composeRule.setContent {
             MorselTheme(dynamicColor = false) {
                 MorselApp(
-                    itemRepository = repository,
+                    entryRepository = repository,
                     clock = fixedClock,
                     fixedZoneId = ZoneOffset.UTC
                 )
@@ -125,7 +129,7 @@ class MealLoggingUiTest {
         composeRule.setContent {
             MorselTheme(dynamicColor = false) {
                 MorselApp(
-                    itemRepository = repository,
+                    entryRepository = repository,
                     clock = fixedClock,
                     fixedZoneId = ZoneOffset.UTC
                 )
@@ -171,16 +175,20 @@ class MealLoggingUiTest {
     @Test
     fun mealWithMultiplePhotos_displaysPlusCountBadge() {
         kotlinx.coroutines.runBlocking {
-            repository.createItem(
-                description = "Dim sum spread",
-                photoFileNames = listOf("a.enc", "b.enc", "c.enc")
+            repository.createEntry(
+                items = listOf(
+                    NewItemInput(
+                        description = "Dim sum spread",
+                        photoFileNames = listOf("a.enc", "b.enc", "c.enc")
+                    )
+                )
             )
         }
 
         composeRule.setContent {
             MorselTheme(dynamicColor = false) {
                 MorselApp(
-                    itemRepository = repository,
+                    entryRepository = repository,
                     clock = fixedClock,
                     fixedZoneId = ZoneOffset.UTC
                 )
@@ -226,7 +234,7 @@ class MealLoggingUiTest {
         composeRule.setContent {
             MorselTheme(dynamicColor = false) {
                 MorselApp(
-                    itemRepository = repository,
+                    entryRepository = repository,
                     geocodingClient = geocoder,
                     clock = fixedClock,
                     fixedZoneId = ZoneOffset.UTC
@@ -239,61 +247,101 @@ class MealLoggingUiTest {
         composeRule.onNodeWithContentDescription("Log food or drink").performClick()
         composeRule.onNodeWithText("Log food", useUnmergedTree = true).performClick()
         composeRule.onNodeWithText("What did you eat?").performTextInput("Cortado")
-        composeRule.onNodeWithText("Add location").performClick()
+        composeRule.onNodeWithText("Add location").performScrollTo().performClick()
         awaitDisplayed("Search places or type a name")
         composeRule.onNodeWithText("Search places or type a name").performTextInput("ritual")
         composeRule.onNodeWithContentDescription("Search OpenStreetMap").performClick()
         composeRule.onNodeWithText("© OpenStreetMap contributors").assertIsDisplayed()
         composeRule.onNodeWithText("Ritual Coffee Roasters").performClick()
         awaitGone("Search places or type a name")
-        composeRule.onNodeWithText("Valencia Street, San Francisco").assertIsDisplayed()
+        composeRule.onNodeWithText("Valencia Street, San Francisco").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Save").performClick()
 
         awaitGone("What did you eat?")
         composeRule.onNodeWithText("Ritual Coffee Roasters", substring = true).assertIsDisplayed()
-        val saved = runBlocking { repository.observeItems().first().single().location!! }
-        assertEquals(cafe.toItemLocation(), saved)
+        val saved = runBlocking { repository.observeEntries().first().single().location!! }
+        assertEquals(cafe.toEntryLocation(), saved)
 
         // Change it to a typed place name, then remove it.
         composeRule.onNodeWithText("Cortado").performClick()
-        composeRule.onNodeWithText("Ritual Coffee Roasters").performClick()
+        composeRule.onNodeWithText("Ritual Coffee Roasters").performScrollTo().performClick()
         awaitDisplayed("Change location")
         composeRule.onNodeWithText("Search places or type a name").performTextInput("Home")
         composeRule.onNodeWithText("Use “Home”").performClick()
         awaitGone("Search places or type a name")
-        composeRule.onNodeWithText("Home").assertIsDisplayed()
+        composeRule.onNodeWithText("Home").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Remove location").performClick()
-        composeRule.onNodeWithText("Add location").assertIsDisplayed()
+        composeRule.onNodeWithText("Add location").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Save").performClick()
 
         awaitGone("What did you eat?")
-        assertNull(runBlocking { repository.observeItems().first().single().location })
+        assertNull(runBlocking { repository.observeEntries().first().single().location })
+    }
+
+    @Test
+    fun multiItemSlottedEntryWithMixedOrigins_displaysAndSupportsAddItemFromHome() {
+        composeRule.setContent {
+            MorselTheme(dynamicColor = false) {
+                MorselApp(
+                    entryRepository = repository,
+                    clock = fixedClock,
+                    fixedZoneId = ZoneOffset.UTC
+                )
+            }
+        }
+        awaitDisplayed("Nothing logged yet")
+
+        composeRule.onNodeWithContentDescription("Log food or drink").performClick()
+        composeRule.onNodeWithText("Log food", useUnmergedTree = true).performClick()
+        composeRule.onNodeWithText("What did you eat?").performTextInput("Granola and yogurt")
+        composeRule.onNodeWithText("Home made").performScrollTo().performClick()
+        composeRule.onNodeWithText("Breakfast").performScrollTo().performClick()
+        composeRule.onNodeWithText("Save").performClick()
+
+        awaitGone("What did you eat?")
+        composeRule.onNodeWithText("Breakfast", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Granola and yogurt").assertIsDisplayed()
+        composeRule.onNodeWithText("Home made").assertIsDisplayed()
+
+        // Tap "Add item" on the Breakfast card to append a takeout drink into the same entry.
+        composeRule.onNodeWithText("Add item").performClick()
+        composeRule.onNodeWithText("Item 2").performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithText("Drink")[1].performScrollTo().performClick()
+        composeRule.onNodeWithText("What did you drink?").performScrollTo().performTextInput("Cold brew")
+        composeRule.onAllNodesWithText("Takeout")[1].performScrollTo().performClick()
+        composeRule.onNodeWithText("Save").performClick()
+
+        awaitGone("Item 2")
+        composeRule.onNodeWithText("Granola and yogurt").assertIsDisplayed()
+        composeRule.onNodeWithText("Cold brew").assertIsDisplayed()
+        composeRule.onNodeWithText("Takeout").assertIsDisplayed()
+
+        val savedEntry = runBlocking { repository.observeEntries().first().single() }
+        assertEquals(EntrySlot.BREAKFAST, savedEntry.slot)
+        assertEquals(listOf(Origin.HOMEMADE, Origin.TAKEOUT), savedEntry.items.map { it.origin })
     }
 
     @Test
     fun pinchZoomTransitionsBetweenDayWeekAndMonthAndDoesNotDeleteItems() {
         runBlocking {
-            repository.createItem(
-                type = ItemType.FOOD,
-                description = "Avocado toast",
-                consumedAt = Instant.parse("2026-11-21T10:00:00Z")
+            repository.createEntry(
+                consumedAt = Instant.parse("2026-11-21T10:00:00Z"),
+                items = listOf(NewItemInput(type = ItemType.FOOD, description = "Avocado toast"))
             )
-            repository.createItem(
-                type = ItemType.DRINK,
-                description = "Oat milk latte",
-                consumedAt = Instant.parse("2026-11-21T11:00:00Z")
+            repository.createEntry(
+                consumedAt = Instant.parse("2026-11-21T11:00:00Z"),
+                items = listOf(NewItemInput(type = ItemType.DRINK, description = "Oat milk latte"))
             )
-            repository.createItem(
-                type = ItemType.FOOD,
-                description = "October ramen",
-                consumedAt = Instant.parse("2026-10-15T18:00:00Z")
+            repository.createEntry(
+                consumedAt = Instant.parse("2026-10-15T18:00:00Z"),
+                items = listOf(NewItemInput(type = ItemType.FOOD, description = "October ramen"))
             )
         }
 
         composeRule.setContent {
             MorselTheme(dynamicColor = false) {
                 MorselApp(
-                    itemRepository = repository,
+                    entryRepository = repository,
                     clock = fixedClock,
                     fixedZoneId = ZoneOffset.UTC
                 )
@@ -375,22 +423,20 @@ class MealLoggingUiTest {
     @Test
     fun topBarZoomSelectorMonthDayTapAndWeekChipEditFlow() {
         runBlocking {
-            repository.createItem(
-                type = ItemType.FOOD,
-                description = "Today salad",
-                consumedAt = Instant.parse("2026-11-21T11:30:00Z")
+            repository.createEntry(
+                consumedAt = Instant.parse("2026-11-21T11:30:00Z"),
+                items = listOf(NewItemInput(type = ItemType.FOOD, description = "Today salad"))
             )
-            repository.createItem(
-                type = ItemType.DRINK,
-                description = "Earlier matcha",
-                consumedAt = Instant.parse("2026-11-18T09:00:00Z")
+            repository.createEntry(
+                consumedAt = Instant.parse("2026-11-18T09:00:00Z"),
+                items = listOf(NewItemInput(type = ItemType.DRINK, description = "Earlier matcha"))
             )
         }
 
         composeRule.setContent {
             MorselTheme(dynamicColor = false) {
                 MorselApp(
-                    itemRepository = repository,
+                    entryRepository = repository,
                     clock = fixedClock,
                     fixedZoneId = ZoneOffset.UTC
                 )
@@ -424,7 +470,7 @@ class MealLoggingUiTest {
         composeRule.setContent {
             MorselTheme(dynamicColor = false) {
                 MorselApp(
-                    itemRepository = repository,
+                    entryRepository = repository,
                     clock = fixedClock,
                     fixedZoneId = ZoneOffset.UTC
                 )

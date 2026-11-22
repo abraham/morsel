@@ -236,4 +236,27 @@
     <string name="editor_ai_suggest_drink">Looks like a drink · Switch to Drink</string>
     <string name="editor_ai_suggest_food">Looks like food · Switch to Food</string>
     <string name="editor_ai_dismiss_suggestion_cd">Dismiss suggestion</string>
+    <string name="entry_slot_breakfast">Breakfast</string>
+    <string name="entry_slot_morning_snack">Morning snack</string>
+    <string name="entry_slot_lunch">Lunch</string>
+    <string name="entry_slot_afternoon_snack">Afternoon snack</string>
+    <string name="entry_slot_dinner">Dinner</string>
+    <string name="origin_homemade">Home made</string>
+    <string name="origin_pre_made">Pre-made</string>
+    <string name="origin_takeout">Takeout</string>
+    <string name="origin_dining_out">Dining out</string>
+    <string name="editor_slot_label">Meal slot (optional)</string>
+    <string name="editor_origin_label">Origin (optional)</string>
+    <string name="editor_time_label">Consumed at</string>
+    <string name="editor_time_cd">Change consumed time: %1$s</string>
+    <string name="editor_title_new_entry">Log entry</string>
+    <string name="editor_title_edit_entry">Edit entry</string>
+    <string name="editor_item_header">Item %1$d</string>
+    <string name="action_add_item">Add item</string>
+    <string name="action_add_another_item">Add another item</string>
+    <string name="action_remove_item_cd">Remove item</string>
+    <string name="action_delete_entry">Delete entry</string>
+    <string name="snackbar_entry_deleted">Entry deleted</string>
+    <string name="editor_save_error_entry">Could not save entry. Please try again.</string>
+    <string name="editor_delete_error_entry">Could not delete entry. Please try again.</string>
 </resources>

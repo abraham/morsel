@@ -1,7 +1,7 @@
 package fyi.morsel.ui.log
 
 import fyi.morsel.data.ItemType
-import fyi.morsel.data.LogItem
+import fyi.morsel.data.LogEntry
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.DayHeaderLabel
 import java.time.DayOfWeek
@@ -35,10 +35,10 @@ data class CalendarDaySection(
     val isToday: Boolean,
     val showMonthHeader: Boolean,
     val yearMonth: YearMonth,
-    val items: List<LogItem>
+    val entries: List<LogEntry>
 )
 
-data class CalendarWeekDay(val date: LocalDate, val isToday: Boolean, val items: List<LogItem>)
+data class CalendarWeekDay(val date: LocalDate, val isToday: Boolean, val entries: List<LogEntry>)
 
 data class CalendarWeekSection(
     val weekStart: LocalDate,
@@ -75,17 +75,17 @@ object CalendarProjector {
     }
 
     fun buildDaySections(
-        items: List<LogItem>,
+        entries: List<LogEntry>,
         today: LocalDate,
         zoneId: ZoneId,
         includeEmptyTodayAnchor: Boolean
     ): List<CalendarDaySection> {
-        if (items.isEmpty()) return emptyList()
+        if (entries.isEmpty()) return emptyList()
 
-        val grouped = LinkedHashMap<LocalDate, MutableList<LogItem>>()
-        for (item in items) {
-            val localDate = item.consumedAt.atZone(zoneId).toLocalDate()
-            grouped.getOrPut(localDate) { ArrayList() }.add(item)
+        val grouped = LinkedHashMap<LocalDate, MutableList<LogEntry>>()
+        for (entry in entries) {
+            val localDate = entry.consumedAt.atZone(zoneId).toLocalDate()
+            grouped.getOrPut(localDate) { ArrayList() }.add(entry)
         }
         if (includeEmptyTodayAnchor && today !in grouped) {
             grouped[today] = ArrayList()
@@ -101,28 +101,28 @@ object CalendarProjector {
                 isToday = date == today,
                 showMonthHeader = prevYm != null && ym != prevYm,
                 yearMonth = ym,
-                items = grouped.getValue(date)
+                entries = grouped.getValue(date)
             )
         }
     }
 
     fun buildWeekSections(
-        items: List<LogItem>,
+        entries: List<LogEntry>,
         today: LocalDate,
         zoneId: ZoneId,
         firstDayOfWeek: DayOfWeek,
         includeEmptyCurrentWeek: Boolean
     ): List<CalendarWeekSection> {
-        if (items.isEmpty()) return emptyList()
+        if (entries.isEmpty()) return emptyList()
 
-        val byWeekAndDay = LinkedHashMap<LocalDate, LinkedHashMap<LocalDate, MutableList<LogItem>>>()
-        for (item in items) {
-            val localDate = item.consumedAt.atZone(zoneId).toLocalDate()
+        val byWeekAndDay = LinkedHashMap<LocalDate, LinkedHashMap<LocalDate, MutableList<LogEntry>>>()
+        for (entry in entries) {
+            val localDate = entry.consumedAt.atZone(zoneId).toLocalDate()
             val start = weekStart(localDate, firstDayOfWeek)
             byWeekAndDay
                 .getOrPut(start) { LinkedHashMap() }
                 .getOrPut(localDate) { ArrayList() }
-                .add(item)
+                .add(entry)
         }
 
         val currentWeekStart = weekStart(today, firstDayOfWeek)
@@ -140,7 +140,7 @@ object CalendarProjector {
                         CalendarWeekDay(
                             date = date,
                             isToday = date == today,
-                            items = dayMap.getValue(date)
+                            entries = dayMap.getValue(date)
                         )
                     }
                 CalendarWeekSection(
@@ -153,25 +153,27 @@ object CalendarProjector {
     }
 
     fun buildMonthSections(
-        items: List<LogItem>,
+        entries: List<LogEntry>,
         today: LocalDate,
         zoneId: ZoneId,
         firstDayOfWeek: DayOfWeek
     ): List<CalendarMonthSection> {
-        if (items.isEmpty()) return emptyList()
+        if (entries.isEmpty()) return emptyList()
 
         val foodCounts = HashMap<LocalDate, Int>()
         val drinkCounts = HashMap<LocalDate, Int>()
         var minDate = today
         var maxDate = today
 
-        for (item in items) {
-            val date = item.consumedAt.atZone(zoneId).toLocalDate()
+        for (entry in entries) {
+            val date = entry.consumedAt.atZone(zoneId).toLocalDate()
             if (date < minDate) minDate = date
             if (date > maxDate) maxDate = date
-            when (item.type) {
-                ItemType.FOOD -> foodCounts[date] = (foodCounts[date] ?: 0) + 1
-                ItemType.DRINK -> drinkCounts[date] = (drinkCounts[date] ?: 0) + 1
+            for (item in entry.items) {
+                when (item.type) {
+                    ItemType.FOOD -> foodCounts[date] = (foodCounts[date] ?: 0) + 1
+                    ItemType.DRINK -> drinkCounts[date] = (drinkCounts[date] ?: 0) + 1
+                }
             }
         }
 

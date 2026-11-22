@@ -62,10 +62,10 @@ import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import fyi.morsel.R
-import fyi.morsel.data.ItemLocation
+import fyi.morsel.data.EntryLocation
 import fyi.morsel.data.LocationSource
 import fyi.morsel.data.osm.OsmPolicy
-import fyi.morsel.data.toItemLocation
+import fyi.morsel.data.toEntryLocation
 import fyi.morsel.ui.common.IncognitoTextInput
 import fyi.morsel.ui.common.openAppSettings
 import kotlinx.coroutines.launch
@@ -79,8 +79,8 @@ fun LocationPickerSheet(
     onSearch: () -> Unit,
     onUseCurrentLocation: () -> Unit,
     onLocationPermissionDenied: (permanently: Boolean) -> Unit,
-    onToggleSaved: (ItemLocation) -> Unit,
-    onSelect: (ItemLocation) -> Unit,
+    onToggleSaved: (EntryLocation) -> Unit,
+    onSelect: (EntryLocation) -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -122,14 +122,14 @@ private fun LocationPickerContent(
     onSearch: () -> Unit,
     onUseCurrentLocation: () -> Unit,
     onLocationPermissionDenied: (Boolean) -> Unit,
-    onToggleSaved: (ItemLocation) -> Unit,
-    onSelect: (ItemLocation) -> Unit
+    onToggleSaved: (EntryLocation) -> Unit,
+    onSelect: (EntryLocation) -> Unit
 ) {
     val typedName = uiState.query.trim()
     val manualLocation = if (typedName.isEmpty()) {
         null
     } else {
-        ItemLocation(
+        EntryLocation(
             label = typedName,
             source = LocationSource.MANUAL
         )
@@ -234,7 +234,7 @@ private fun LocationPickerContent(
                         }
                     }
                     items(search.places, key = { "result_${it.osmType}_${it.osmId}" }) { place ->
-                        val location = place.toItemLocation()
+                        val location = place.toEntryLocation()
                         PlaceRow(
                             title = place.label,
                             subtitle = place.address,
@@ -257,7 +257,7 @@ private fun LocationPickerContent(
                     SectionHeader(text = stringResource(R.string.location_picker_section_saved))
                 }
                 items(uiState.savedPlaces, key = { "saved_${it.id}" }) { place ->
-                    val location = place.toItemLocation()
+                    val location = place.toEntryLocation()
                     PlaceRow(
                         title = place.label,
                         subtitle = place.address,
@@ -293,7 +293,7 @@ private fun CurrentLocationRow(
     state: CurrentLocationState,
     onUseCurrentLocation: () -> Unit,
     onLocationPermissionDenied: (Boolean) -> Unit,
-    onSelect: (ItemLocation) -> Unit
+    onSelect: (EntryLocation) -> Unit
 ) {
     val context = LocalContext.current
     val activity = LocalActivity.current
@@ -334,7 +334,7 @@ private fun CurrentLocationRow(
                 else -> stringResource(R.string.location_picker_current_location_found)
             },
             leading = locationIcon,
-            onClick = { onSelect(state.toItemLocation()) }
+            onClick = { onSelect(state.toEntryLocation()) }
         )
         return
     }

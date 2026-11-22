@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -33,6 +34,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -66,10 +68,12 @@ import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import fyi.morsel.R
 import fyi.morsel.data.ItemType
+import fyi.morsel.data.LogEntry
 import fyi.morsel.data.LogItem
 import fyi.morsel.data.photo.EncryptedPhotoRequest
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.DayHeaderLabel
+import fyi.morsel.ui.common.labelRes
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -86,8 +90,9 @@ internal fun DayCalendarList(
     zoneId: ZoneId,
     imageLoader: ImageLoader?,
     isPinching: Boolean,
-    onItemClick: (Long) -> Unit,
-    onDeleteItem: (Long) -> Unit,
+    onEntryClick: (Long) -> Unit,
+    onAddItemToEntry: (Long) -> Unit,
+    onDeleteEntry: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
@@ -106,8 +111,9 @@ internal fun DayCalendarList(
                 zoneId = zoneId,
                 imageLoader = imageLoader,
                 isPinching = isPinching,
-                onItemClick = onItemClick,
-                onDeleteItem = onDeleteItem,
+                onEntryClick = onEntryClick,
+                onAddItemToEntry = onAddItemToEntry,
+                onDeleteEntry = onDeleteEntry,
                 modifier = Modifier.animateItem()
             )
         }
@@ -122,8 +128,9 @@ private fun DayScheduleBlock(
     zoneId: ZoneId,
     imageLoader: ImageLoader?,
     isPinching: Boolean,
-    onItemClick: (Long) -> Unit,
-    onDeleteItem: (Long) -> Unit,
+    onEntryClick: (Long) -> Unit,
+    onAddItemToEntry: (Long) -> Unit,
+    onDeleteEntry: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var monthHeaderHeightPx by remember { mutableIntStateOf(0) }
@@ -150,7 +157,7 @@ private fun DayScheduleBlock(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.Top
         ) {
-            // Pins the date gutter to the top of the viewport while a tall multi-item day scrolls past.
+            // Pins the date gutter to the top of the viewport while a tall multi-entry day scrolls past.
             DayDateGutter(
                 section = section,
                 modifier = Modifier
@@ -168,7 +175,7 @@ private fun DayScheduleBlock(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (section.items.isEmpty() && section.isToday) {
+                if (section.entries.isEmpty() && section.isToday) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
@@ -182,14 +189,16 @@ private fun DayScheduleBlock(
                         )
                     }
                 } else {
-                    section.items.forEach { item ->
-                        SwipeableDayItemCard(
-                            item = item,
+                    section.entries.forEach { entry ->
+                        SwipeableDayEntryCard(
+                            entry = entry,
+                            isToday = section.isToday,
                             zoneId = zoneId,
                             imageLoader = imageLoader,
                             swipeEnabled = !isPinching,
-                            onClick = { onItemClick(item.id) },
-                            onDelete = { onDeleteItem(item.id) }
+                            onClick = { onEntryClick(entry.id) },
+                            onAddItem = { onAddItemToEntry(entry.id) },
+                            onDelete = { onDeleteEntry(entry.id) }
                         )
                     }
                 }
@@ -287,30 +296,39 @@ private fun DayDateGutter(section: CalendarDaySection, modifier: Modifier = Modi
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SwipeableDayItemCard(
-    item: LogItem,
+private fun SwipeableDayEntryCard(
+    entry: LogEntry,
+    isToday: Boolean,
     zoneId: ZoneId,
     imageLoader: ImageLoader?,
     swipeEnabled: Boolean,
     onClick: () -> Unit,
+    onAddItem: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val dismissState = rememberSwipeToDismissBoxState()
+    val singleItem = entry.items.singleOrNull()
     val deleteLabel = stringResource(
-        when (item.type) {
-            ItemType.FOOD -> R.string.action_delete
-            ItemType.DRINK -> R.string.action_delete_drink
+        when {
+            singleItem != null && entry.slot == null -> when (singleItem.type) {
+                ItemType.FOOD -> R.string.action_delete
+                ItemType.DRINK -> R.string.action_delete_drink
+            }
+
+            else -> R.string.action_delete_entry
         }
     )
-    val accentColor = when (item.type) {
-        ItemType.FOOD -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
-        ItemType.DRINK -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.42f)
+    val addItemLabel = stringResource(R.string.action_add_item)
+    val accentColor = when {
+        singleItem != null && singleItem.type == ItemType.DRINK && entry.slot == null ->
+            MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.42f)
+
+        entry.hasFood -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
+
+        else -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.42f)
     }
-    val iconTint = when (item.type) {
-        ItemType.FOOD -> MaterialTheme.colorScheme.primary
-        ItemType.DRINK -> MaterialTheme.colorScheme.tertiary
-    }
+    val formattedTime = DateTimeFormatting.formatShortTime(entry.consumedAt, zoneId)
 
     SwipeToDismissBox(
         state = dismissState,
@@ -344,79 +362,273 @@ private fun SwipeableDayItemCard(
             tonalElevation = 1.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
+            if (entry.slot == null && singleItem != null) {
+                SingleItemEntryContent(
+                    entry = entry,
+                    item = singleItem,
+                    formattedTime = formattedTime,
+                    accentColor = accentColor,
+                    deleteLabel = deleteLabel,
+                    imageLoader = imageLoader,
+                    onClick = onClick,
+                    onDelete = onDelete
+                )
+            } else {
+                StructuredEntryContent(
+                    entry = entry,
+                    isToday = isToday,
+                    formattedTime = formattedTime,
+                    accentColor = accentColor,
+                    deleteLabel = deleteLabel,
+                    addItemLabel = addItemLabel,
+                    imageLoader = imageLoader,
+                    onClick = onClick,
+                    onAddItem = onAddItem,
+                    onDelete = onDelete
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SingleItemEntryContent(
+    entry: LogEntry,
+    item: LogItem,
+    formattedTime: String,
+    accentColor: Color,
+    deleteLabel: String,
+    imageLoader: ImageLoader?,
+    onClick: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val iconTint = when (item.type) {
+        ItemType.FOOD -> MaterialTheme.colorScheme.primary
+        ItemType.DRINK -> MaterialTheme.colorScheme.tertiary
+    }
+    val originLabel = item.origin?.let { stringResource(it.labelRes()) }
+    val metadataText = buildList {
+        add(formattedTime)
+        if (originLabel != null) add(originLabel)
+        entry.location?.let { add(it.label) }
+    }.joinToString(separator = " · ")
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(accentColor)
+            .defaultMinSize(minHeight = 60.dp)
+            .semantics {
+                customActions = listOf(
+                    CustomAccessibilityAction(deleteLabel) {
+                        onDelete()
+                        true
+                    }
+                )
+            }
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        val firstPhoto = item.photos.firstOrNull()
+        if (firstPhoto != null) {
+            ItemRowThumbnail(
+                itemType = item.type,
+                fileName = firstPhoto.fileName,
+                extraPhotoCount = (item.photos.size - 1).coerceAtLeast(0),
+                imageLoader = imageLoader
+            )
+        }
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = item.description,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(accentColor)
-                    .defaultMinSize(minHeight = 60.dp)
-                    .semantics {
-                        customActions = listOf(
-                            CustomAccessibilityAction(deleteLabel) {
-                                onDelete()
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    painter = painterResource(
+                        when (item.type) {
+                            ItemType.FOOD -> R.drawable.ic_food
+                            ItemType.DRINK -> R.drawable.ic_drink
+                        }
+                    ),
+                    contentDescription = stringResource(
+                        when (item.type) {
+                            ItemType.FOOD -> R.string.item_type_food
+                            ItemType.DRINK -> R.string.item_type_drink
+                        }
+                    ),
+                    tint = iconTint,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = metadataText,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StructuredEntryContent(
+    entry: LogEntry,
+    isToday: Boolean,
+    formattedTime: String,
+    accentColor: Color,
+    deleteLabel: String,
+    addItemLabel: String,
+    imageLoader: ImageLoader?,
+    onClick: () -> Unit,
+    onAddItem: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val slotLabel = entry.slot?.let { stringResource(it.labelRes()) }
+    val headerText = buildList {
+        if (slotLabel != null) add(slotLabel)
+        add(formattedTime)
+        entry.location?.let { add(it.label) }
+    }.joinToString(separator = " · ")
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(accentColor)
+            .semantics {
+                customActions = buildList {
+                    add(
+                        CustomAccessibilityAction(deleteLabel) {
+                            onDelete()
+                            true
+                        }
+                    )
+                    if (isToday) {
+                        add(
+                            CustomAccessibilityAction(addItemLabel) {
+                                onAddItem()
                                 true
                             }
                         )
                     }
-                    .clickable(onClick = onClick)
-                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                }
+            }
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = headerText,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        entry.items.forEachIndexed { index, item ->
+            if (index > 0) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f))
+            }
+            EntryChildItemRow(item = item, imageLoader = imageLoader)
+        }
+
+        if (isToday) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(
+                    onClick = onAddItem,
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(text = addItemLabel, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EntryChildItemRow(item: LogItem, imageLoader: ImageLoader?) {
+    val iconTint = when (item.type) {
+        ItemType.FOOD -> MaterialTheme.colorScheme.primary
+        ItemType.DRINK -> MaterialTheme.colorScheme.tertiary
+    }
+    val originLabel = item.origin?.let { stringResource(it.labelRes()) }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        val firstPhoto = item.photos.firstOrNull()
+        if (firstPhoto != null) {
+            ItemRowThumbnail(
+                itemType = item.type,
+                fileName = firstPhoto.fileName,
+                extraPhotoCount = (item.photos.size - 1).coerceAtLeast(0),
+                imageLoader = imageLoader
+            )
+        }
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = item.description,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val firstPhoto = item.photos.firstOrNull()
-                if (firstPhoto != null) {
-                    ItemRowThumbnail(
-                        itemType = item.type,
-                        fileName = firstPhoto.fileName,
-                        extraPhotoCount = (item.photos.size - 1).coerceAtLeast(0),
-                        imageLoader = imageLoader
-                    )
-                }
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
+                Icon(
+                    painter = painterResource(
+                        when (item.type) {
+                            ItemType.FOOD -> R.drawable.ic_food
+                            ItemType.DRINK -> R.drawable.ic_drink
+                        }
+                    ),
+                    contentDescription = stringResource(
+                        when (item.type) {
+                            ItemType.FOOD -> R.string.item_type_food
+                            ItemType.DRINK -> R.string.item_type_drink
+                        }
+                    ),
+                    tint = iconTint,
+                    modifier = Modifier.size(14.dp)
+                )
+                if (originLabel != null) {
                     Text(
-                        text = item.description,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 3,
+                        text = originLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            painter = painterResource(
-                                when (item.type) {
-                                    ItemType.FOOD -> R.drawable.ic_food
-                                    ItemType.DRINK -> R.drawable.ic_drink
-                                }
-                            ),
-                            contentDescription = stringResource(
-                                when (item.type) {
-                                    ItemType.FOOD -> R.string.item_type_food
-                                    ItemType.DRINK -> R.string.item_type_drink
-                                }
-                            ),
-                            tint = iconTint,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = item.location?.let { location ->
-                                stringResource(
-                                    R.string.date_time_joined,
-                                    DateTimeFormatting.formatShortTime(item.consumedAt, zoneId),
-                                    location.label
-                                )
-                            } ?: DateTimeFormatting.formatShortTime(item.consumedAt, zoneId),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
                 }
             }
         }
@@ -489,7 +701,7 @@ internal fun WeekCalendarList(
     today: LocalDate,
     listState: LazyListState,
     sidePadding: Dp,
-    onItemClick: (Long) -> Unit,
+    onEntryClick: (Long) -> Unit,
     onOpenDateInDayView: (LocalDate) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -505,7 +717,7 @@ internal fun WeekCalendarList(
             WeekSectionCard(
                 section = section,
                 currentYear = today.year,
-                onItemClick = onItemClick,
+                onEntryClick = onEntryClick,
                 onOpenDateInDayView = onOpenDateInDayView,
                 modifier = Modifier.animateItem()
             )
@@ -518,7 +730,7 @@ internal fun WeekCalendarList(
 private fun WeekSectionCard(
     section: CalendarWeekSection,
     currentYear: Int,
-    onItemClick: (Long) -> Unit,
+    onEntryClick: (Long) -> Unit,
     onOpenDateInDayView: (LocalDate) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -549,7 +761,7 @@ private fun WeekSectionCard(
         section.days.forEach { day ->
             WeekDayRow(
                 day = day,
-                onItemClick = onItemClick,
+                onEntryClick = onEntryClick,
                 onOpenDateInDayView = onOpenDateInDayView
             )
         }
@@ -563,7 +775,7 @@ private fun WeekSectionCard(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun WeekDayRow(day: CalendarWeekDay, onItemClick: (Long) -> Unit, onOpenDateInDayView: (LocalDate) -> Unit) {
+private fun WeekDayRow(day: CalendarWeekDay, onEntryClick: (Long) -> Unit, onOpenDateInDayView: (LocalDate) -> Unit) {
     val locale = LocalLocale.current.platformLocale
     val openDayCd = stringResource(
         R.string.calendar_week_open_day_cd,
@@ -619,7 +831,8 @@ private fun WeekDayRow(day: CalendarWeekDay, onItemClick: (Long) -> Unit, onOpen
             }
         }
 
-        if (day.items.isEmpty() && day.isToday) {
+        val dayItems = day.entries.flatMap { entry -> entry.items.map { item -> entry.id to item } }
+        if (dayItems.isEmpty() && day.isToday) {
             Text(
                 text = stringResource(R.string.calendar_empty_today),
                 style = MaterialTheme.typography.bodyMedium,
@@ -629,15 +842,15 @@ private fun WeekDayRow(day: CalendarWeekDay, onItemClick: (Long) -> Unit, onOpen
                     .padding(vertical = 12.dp)
             )
         } else {
-            val visibleItems = day.items.take(MAX_WEEK_CHIPS_PER_DAY)
-            val overflowCount = (day.items.size - visibleItems.size).coerceAtLeast(0)
+            val visibleItems = dayItems.take(MAX_WEEK_CHIPS_PER_DAY)
+            val overflowCount = (dayItems.size - visibleItems.size).coerceAtLeast(0)
             FlowRow(
                 modifier = Modifier.weight(1f),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                visibleItems.forEach { item ->
-                    WeekItemChip(item = item, onClick = { onItemClick(item.id) })
+                visibleItems.forEach { (entryId, item) ->
+                    WeekItemChip(item = item, onClick = { onEntryClick(entryId) })
                 }
                 if (overflowCount > 0) {
                     Surface(

@@ -8,7 +8,8 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import fyi.morsel.data.EncryptionTestFixture
-import fyi.morsel.data.ItemRepository
+import fyi.morsel.data.EntryRepository
+import fyi.morsel.data.NewItemInput
 import fyi.morsel.data.RoomTransactionRunner
 import fyi.morsel.data.crypto.KeyEncryptionKeys
 import fyi.morsel.data.crypto.UnrecoverableKeyException
@@ -168,14 +169,133 @@ class MorselDatabaseTest {
     }
 
     @Test
+    fun migrate2To3_wrapsItemsIntoEntriesPreservingLocationsPhotosAndDrafts() {
+        val migrationDbName = "migration-2-to-3-${UUID.randomUUID()}.db"
+        try {
+            migrationHelper.createDatabase(migrationDbName, 2).apply {
+                execSQL(
+                    "INSERT INTO items (id, uuid, type, description, consumed_at, location_label, location_address, " +
+                        "location_latitude, location_longitude, location_osm_type, location_osm_id, location_source, " +
+                        "created_at, updated_at) VALUES " +
+                        "(10, '00000000-0000-4000-8000-000000000010', 'FOOD', 'Avocado toast', 1000, 'Tartine', " +
+                        "'Mission', 37.76, -122.42, 'NODE', 99, 'OSM_SEARCH', 1001, 1002)"
+                )
+                execSQL(
+                    "INSERT INTO items (id, uuid, type, description, consumed_at, created_at, updated_at) " +
+                        "VALUES (11, '00000000-0000-4000-8000-000000000011', 'DRINK', 'Water', 2000, 2001, 2002)"
+                )
+                execSQL(
+                    "INSERT INTO item_photos (id, item_id, file_name, position, created_at) " +
+                        "VALUES (1, 10, 'toast-0.enc', 0, 1001)"
+                )
+                execSQL(
+                    "INSERT INTO item_drafts (id, item_id, type, description, consumed_at, initial_consumed_at, " +
+                        "location_label, location_source, updated_at) " +
+                        "VALUES ('draft-1', 11, 'DRINK', 'Sparkling water', 2100, 2000, 'Home', 'MANUAL', 2200)"
+                )
+                close()
+            }
+
+            val migrated = migrationHelper.runMigrationsAndValidate(
+                migrationDbName,
+                3,
+                true,
+                MorselDatabase.MIGRATION_2_3
+            )
+
+            migrated.query(
+                "SELECT id, uuid, slot, consumed_at, location_label, location_address, location_osm_id, " +
+                    "created_at, updated_at FROM entries ORDER BY id ASC"
+            ).use { cursor ->
+                assertEquals(2, cursor.count)
+                assertTrue(cursor.moveToFirst())
+                assertEquals(10L, cursor.getLong(0))
+                assertEquals(4, UUID.fromString(cursor.getString(1)).version())
+                assertTrue(cursor.isNull(2))
+                assertEquals(1000L, cursor.getLong(3))
+                assertEquals("Tartine", cursor.getString(4))
+                assertEquals("Mission", cursor.getString(5))
+                assertEquals(99L, cursor.getLong(6))
+                assertEquals(1001L, cursor.getLong(7))
+                assertEquals(1002L, cursor.getLong(8))
+
+                assertTrue(cursor.moveToNext())
+                assertEquals(11L, cursor.getLong(0))
+                assertEquals(4, UUID.fromString(cursor.getString(1)).version())
+                assertTrue(cursor.isNull(2))
+                assertEquals(2000L, cursor.getLong(3))
+                assertTrue(cursor.isNull(4))
+            }
+
+            migrated.query(
+                "SELECT id, uuid, entry_id, position, type, origin, description FROM items ORDER BY id ASC"
+            ).use { cursor ->
+                assertEquals(2, cursor.count)
+                assertTrue(cursor.moveToFirst())
+                assertEquals(10L, cursor.getLong(0))
+                assertEquals("00000000-0000-4000-8000-000000000010", cursor.getString(1))
+                assertEquals(10L, cursor.getLong(2))
+                assertEquals(0, cursor.getInt(3))
+                assertEquals("FOOD", cursor.getString(4))
+                assertTrue(cursor.isNull(5))
+                assertEquals("Avocado toast", cursor.getString(6))
+
+                assertTrue(cursor.moveToNext())
+                assertEquals(11L, cursor.getLong(0))
+                assertEquals(11L, cursor.getLong(2))
+                assertEquals("DRINK", cursor.getString(4))
+                assertTrue(cursor.isNull(5))
+                assertEquals("Water", cursor.getString(6))
+            }
+
+            migrated.query("SELECT item_id, file_name, position FROM item_photos").use { cursor ->
+                assertEquals(1, cursor.count)
+                assertTrue(cursor.moveToFirst())
+                assertEquals(10L, cursor.getLong(0))
+                assertEquals("toast-0.enc", cursor.getString(1))
+                assertEquals(0, cursor.getInt(2))
+            }
+
+            migrated.query(
+                "SELECT id, entry_id, slot, location_label, updated_at FROM entry_drafts"
+            ).use { cursor ->
+                assertEquals(1, cursor.count)
+                assertTrue(cursor.moveToFirst())
+                assertEquals("draft-1", cursor.getString(0))
+                assertEquals(11L, cursor.getLong(1))
+                assertTrue(cursor.isNull(2))
+                assertEquals("Home", cursor.getString(3))
+                assertEquals(2200L, cursor.getLong(4))
+            }
+
+            migrated.query(
+                "SELECT draft_id, item_id, position, type, origin, description FROM entry_draft_items"
+            ).use { cursor ->
+                assertEquals(1, cursor.count)
+                assertTrue(cursor.moveToFirst())
+                assertEquals("draft-1", cursor.getString(0))
+                assertEquals(11L, cursor.getLong(1))
+                assertEquals(0, cursor.getInt(2))
+                assertEquals("DRINK", cursor.getString(3))
+                assertTrue(cursor.isNull(4))
+                assertEquals("Sparkling water", cursor.getString(5))
+            }
+
+            migrated.close()
+        } finally {
+            context.deleteDatabase(migrationDbName)
+        }
+    }
+
+    @Test
     fun databaseFileOnDisk_isEncryptedAndNotPlainSqlite() = runTest {
         val db = database!!
-        val repository = ItemRepository(
-            itemDao = db.itemDao(),
+        val repository = EntryRepository(
+            entryDao = db.entryDao(),
             transactionRunner = RoomTransactionRunner(db),
             clock = Clock.fixed(Instant.parse("2026-11-21T12:00:00Z"), ZoneOffset.UTC)
         )
-        repository.createItem(description = "Encrypted burrito bowl")
+        repository.createEntry(items = listOf(NewItemInput(description = "Encrypted burrito bowl")))
 
         val dbFile = context.getDatabasePath(dbName)
         assertTrue(dbFile.exists())
@@ -192,23 +312,41 @@ class MorselDatabaseTest {
     @Test
     fun daoQueries_enforceCascadeDeleteAndReopenWithSameKey() = runTest {
         val db = database!!
-        val dao = db.itemDao()
+        val dao = db.entryDao()
         val now = 1_795_200_000_000L
 
-        val olderItemId = dao.insertItem(
-            ItemEntity(
+        val olderEntryId = dao.insertEntry(
+            EntryEntity(
                 uuid = "00000000-0000-4000-8000-000000000001",
-                description = "Coffee",
                 consumedAt = now - 60_000L,
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+        dao.insertItem(
+            ItemEntity(
+                uuid = "00000000-0000-4000-9000-000000000001",
+                entryId = olderEntryId,
+                position = 0,
+                description = "Coffee",
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+        val newerEntryId = dao.insertEntry(
+            EntryEntity(
+                uuid = "00000000-0000-4000-8000-000000000002",
+                consumedAt = now,
                 createdAt = now,
                 updatedAt = now
             )
         )
         val newerItemId = dao.insertItem(
             ItemEntity(
-                uuid = "00000000-0000-4000-8000-000000000002",
+                uuid = "00000000-0000-4000-9000-000000000002",
+                entryId = newerEntryId,
+                position = 0,
                 description = "Pasta",
-                consumedAt = now,
                 createdAt = now,
                 updatedAt = now
             )
@@ -220,22 +358,22 @@ class MorselDatabaseTest {
             )
         )
 
-        val items = dao.observeItemsWithPhotos().first()
-        assertEquals(listOf(newerItemId, olderItemId), items.map { it.item.id })
-        assertEquals(2, items.first().photos.size)
+        val entries = dao.observeEntriesWithItemsAndPhotos().first()
+        assertEquals(listOf(newerEntryId, olderEntryId), entries.map { it.entry.id })
+        assertEquals(2, entries.first().items.single().photos.size)
 
         // Close and reopen to verify key persistence and decryption across sessions.
         db.close()
         val reopened = MorselDatabase.create(context, keyProvider, databaseName = dbName)
         database = reopened
 
-        val reopenedItem = reopened.itemDao().getItemWithPhotos(newerItemId)!!
-        assertEquals("Pasta", reopenedItem.item.description)
-        assertEquals(2, reopenedItem.photos.size)
+        val reopenedEntry = reopened.entryDao().getEntryWithItemsAndPhotos(newerEntryId)!!
+        assertEquals("Pasta", reopenedEntry.items.single().item.description)
+        assertEquals(2, reopenedEntry.items.single().photos.size)
 
-        // Deleting parent item cascades to item_photos.
-        reopened.itemDao().deleteItemById(newerItemId)
-        assertTrue(reopened.itemDao().getAllPhotoFileNames().isEmpty())
+        // Deleting parent entry cascades to child items and item_photos.
+        reopened.entryDao().deleteEntryById(newerEntryId)
+        assertTrue(reopened.entryDao().getAllPhotoFileNames().isEmpty())
     }
 
     @Test
@@ -252,7 +390,7 @@ class MorselDatabaseTest {
         assertTrue(keyWrapper.callsOnMainThread.isEmpty())
         assertFalse(keyFile.exists())
 
-        database!!.itemDao().getAllPhotoFileNames()
+        database!!.entryDao().getAllPhotoFileNames()
 
         assertTrue(keyFile.exists())
         assertEquals(listOf(false), keyWrapper.callsOnMainThread)
@@ -264,14 +402,14 @@ class MorselDatabaseTest {
         // refreshes after a write) races with closing the helper underneath it.
         val helper = database!!.openHelper
         helper.writableDatabase.execSQL(
-            "INSERT INTO items (uuid, type, description, consumed_at, created_at, updated_at) " +
-                "VALUES ('00000000-0000-4000-8000-000000000001', 'FOOD', 'Rekey', 1, 1, 1)"
+            "INSERT INTO entries (uuid, consumed_at, created_at, updated_at) " +
+                "VALUES ('00000000-0000-4000-8000-000000000001', 1, 1, 1)"
         )
 
         // Every new SQLCipher connection is keyed from the same passphrase buffer, so reopening
         // fails with "file is not a database" if the buffer was left wiped by the first connection.
         helper.close()
-        val count = helper.writableDatabase.query("SELECT COUNT(*) FROM items").use { cursor ->
+        val count = helper.writableDatabase.query("SELECT COUNT(*) FROM entries").use { cursor ->
             cursor.moveToFirst()
             cursor.getInt(0)
         }
@@ -282,8 +420,8 @@ class MorselDatabaseTest {
     fun everyConnection_usesRawKeyModeAndAntiLeakagePragmas() {
         val helper = database!!.openHelper
         helper.writableDatabase.execSQL(
-            "INSERT INTO items (uuid, type, description, consumed_at, created_at, updated_at) " +
-                "VALUES ('00000000-0000-4000-8000-000000000001', 'FOOD', 'Raw', 1, 1, 1)"
+            "INSERT INTO entries (uuid, consumed_at, created_at, updated_at) " +
+                "VALUES ('00000000-0000-4000-8000-000000000001', 1, 1, 1)"
         )
         assertConnectionPragmas()
         // Pragmas are per connection, so they must be reapplied when the connection is reopened.
@@ -303,10 +441,9 @@ class MorselDatabaseTest {
 
     @Test
     fun missingKek_failsClosedWithoutDeletingDataOrMintingKeys() = runTest {
-        database!!.itemDao().insertItem(
-            ItemEntity(
+        database!!.entryDao().insertEntry(
+            EntryEntity(
                 uuid = "00000000-0000-4000-8000-000000000001",
-                description = "Kept",
                 consumedAt = 1,
                 createdAt = 1,
                 updatedAt = 1
@@ -331,8 +468,8 @@ class MorselDatabaseTest {
         val db = database!!
         val helper = db.openHelper
         helper.writableDatabase.execSQL(
-            "INSERT INTO items (uuid, type, description, consumed_at, created_at, updated_at) " +
-                "VALUES ('00000000-0000-4000-8000-000000000001', 'FOOD', 'Rotated', 1, 1, 1)"
+            "INSERT INTO entries (uuid, consumed_at, created_at, updated_at) " +
+                "VALUES ('00000000-0000-4000-8000-000000000001', 1, 1, 1)"
         )
         val oldKey = keyProvider.getOrCreateKey()
 
@@ -345,7 +482,7 @@ class MorselDatabaseTest {
         helper.close()
         assertEquals(
             1,
-            helper.writableDatabase.query("SELECT COUNT(*) FROM items").use {
+            helper.writableDatabase.query("SELECT COUNT(*) FROM entries").use {
                 it.moveToFirst()
                 it.getInt(0)
             }
@@ -356,15 +493,14 @@ class MorselDatabaseTest {
 
         // A fresh instance (next app launch) opens with the rotated key too.
         database = MorselDatabase.create(context, fixture.databaseKeyProvider(), databaseName = dbName)
-        assertEquals(1, database!!.itemDao().observeItemsWithPhotos().first().size)
+        assertEquals(1, database!!.entryDao().observeEntriesWithItemsAndPhotos().first().size)
     }
 
     @Test
     fun interruptedRotationBeforeRekey_isAbandonedOnNextOpen() = runTest {
-        database!!.itemDao().insertItem(
-            ItemEntity(
+        database!!.entryDao().insertEntry(
+            EntryEntity(
                 uuid = "00000000-0000-4000-8000-000000000001",
-                description = "Safe",
                 consumedAt = 1,
                 createdAt = 1,
                 updatedAt = 1
@@ -377,17 +513,16 @@ class MorselDatabaseTest {
         keyProvider.beginRotation().fill(0)
         database = MorselDatabase.create(context, fixture.databaseKeyProvider(), databaseName = dbName)
 
-        assertEquals(1, database!!.itemDao().observeItemsWithPhotos().first().size)
+        assertEquals(1, database!!.entryDao().observeEntriesWithItemsAndPhotos().first().size)
         assertFalse(fixture.pendingDatabaseKeyFile.exists())
         assertArrayEquals(committedKey, keyProvider.getOrCreateKey())
     }
 
     @Test
     fun interruptedRotationAfterRekey_isCommittedOnNextOpen() = runTest {
-        database!!.itemDao().insertItem(
-            ItemEntity(
+        database!!.entryDao().insertEntry(
+            EntryEntity(
                 uuid = "00000000-0000-4000-8000-000000000001",
-                description = "Safe",
                 consumedAt = 1,
                 createdAt = 1,
                 updatedAt = 1
@@ -408,17 +543,16 @@ class MorselDatabaseTest {
         ).use { it.changePassword(rawKeySpec(pendingKey)) }
         database = MorselDatabase.create(context, fixture.databaseKeyProvider(), databaseName = dbName)
 
-        assertEquals(1, database!!.itemDao().observeItemsWithPhotos().first().size)
+        assertEquals(1, database!!.entryDao().observeEntriesWithItemsAndPhotos().first().size)
         assertFalse(fixture.pendingDatabaseKeyFile.exists())
         assertArrayEquals(pendingKey, keyProvider.getOrCreateKey())
     }
 
     @Test
     fun unreadablePendingKey_isOnlyDiscardedOnceCommittedKeyOpensDatabase() = runTest {
-        database!!.itemDao().insertItem(
-            ItemEntity(
+        database!!.entryDao().insertEntry(
+            EntryEntity(
                 uuid = "00000000-0000-4000-8000-000000000001",
-                description = "Safe",
                 consumedAt = 1,
                 createdAt = 1,
                 updatedAt = 1
@@ -429,7 +563,7 @@ class MorselDatabaseTest {
 
         database = MorselDatabase.create(context, fixture.databaseKeyProvider(), databaseName = dbName)
 
-        assertEquals(1, database!!.itemDao().observeItemsWithPhotos().first().size)
+        assertEquals(1, database!!.entryDao().observeEntriesWithItemsAndPhotos().first().size)
         assertFalse(fixture.pendingDatabaseKeyFile.exists())
     }
 
@@ -467,13 +601,22 @@ class MorselDatabaseTest {
 
     @Test(expected = SQLiteConstraintException::class)
     fun itemPhotos_enforceUniqueItemIdAndPosition() = runTest {
-        val dao = database!!.itemDao()
+        val dao = database!!.entryDao()
         val now = 1_795_200_000_000L
+        val entryId = dao.insertEntry(
+            EntryEntity(
+                uuid = "00000000-0000-4000-8000-000000000001",
+                consumedAt = now,
+                createdAt = now,
+                updatedAt = now
+            )
+        )
         val itemId = dao.insertItem(
             ItemEntity(
-                uuid = "00000000-0000-4000-8000-000000000001",
+                uuid = "00000000-0000-4000-9000-000000000001",
+                entryId = entryId,
+                position = 0,
                 description = "Soup",
-                consumedAt = now,
                 createdAt = now,
                 updatedAt = now
             )

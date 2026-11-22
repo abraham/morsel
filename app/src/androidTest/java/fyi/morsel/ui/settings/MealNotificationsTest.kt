@@ -25,8 +25,10 @@ import com.google.android.apps.common.testing.accessibility.framework.checks.Tou
 import com.google.android.apps.common.testing.accessibility.framework.integrations.espresso.AccessibilityValidator
 import com.google.android.apps.common.testing.accessibility.framework.uielement.ViewHierarchyElement
 import fyi.morsel.MorselApp
-import fyi.morsel.data.ItemRepository
+import fyi.morsel.data.EntryRepository
+import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.ItemType
+import fyi.morsel.data.NewItemInput
 import fyi.morsel.data.RoomTransactionRunner
 import fyi.morsel.data.db.MorselDatabase
 import fyi.morsel.data.notifications.InMemoryMealReminderStore
@@ -62,7 +64,7 @@ class MealNotificationsTest {
 
     private lateinit var context: Context
     private lateinit var database: MorselDatabase
-    private lateinit var repository: ItemRepository
+    private lateinit var repository: EntryRepository
     private val fixedClock = Clock.fixed(Instant.parse("2026-11-21T12:00:00Z"), ZoneOffset.UTC)
 
     @Before
@@ -89,7 +91,7 @@ class MealNotificationsTest {
         composeRule.enableAccessibilityChecks(validator)
         context = ApplicationProvider.getApplicationContext()
         database = Room.inMemoryDatabaseBuilder(context, MorselDatabase::class.java).build()
-        repository = ItemRepository(database.itemDao(), RoomTransactionRunner(database), fixedClock)
+        repository = EntryRepository(database.entryDao(), RoomTransactionRunner(database), fixedClock)
     }
 
     @After
@@ -142,10 +144,9 @@ class MealNotificationsTest {
 
     @Test
     fun databaseHasFoodConsumedBetween_filtersByFoodTypeAndBounds() = runBlocking {
-        repository.createItem(
-            type = ItemType.DRINK,
-            description = "Water",
-            consumedAt = Instant.parse("2026-11-21T11:30:00Z")
+        repository.createEntry(
+            consumedAt = Instant.parse("2026-11-21T11:30:00Z"),
+            items = listOf(NewItemInput(type = ItemType.DRINK, description = "Water"))
         )
         assertFalse(
             repository.hasFoodConsumedBetween(
@@ -154,10 +155,9 @@ class MealNotificationsTest {
             )
         )
 
-        repository.createItem(
-            type = ItemType.FOOD,
-            description = "Sandwich",
-            consumedAt = Instant.parse("2026-11-21T11:30:00Z")
+        repository.createEntry(
+            consumedAt = Instant.parse("2026-11-21T11:30:00Z"),
+            items = listOf(NewItemInput(type = ItemType.FOOD, description = "Sandwich"))
         )
         assertTrue(
             repository.hasFoodConsumedBetween(
@@ -173,7 +173,7 @@ class MealNotificationsTest {
         composeRule.setContent {
             MorselTheme(dynamicColor = false) {
                 MorselApp(
-                    itemRepository = repository,
+                    entryRepository = repository,
                     mealReminderStore = store,
                     clock = fixedClock,
                     fixedZoneId = ZoneOffset.UTC
@@ -213,8 +213,9 @@ class MealNotificationsTest {
         composeRule.setContent {
             MorselTheme(dynamicColor = false) {
                 MorselApp(
-                    itemRepository = repository,
+                    entryRepository = repository,
                     logFoodTrigger = trigger,
+                    logFoodSlot = EntrySlot.BREAKFAST,
                     onLogFoodTriggerConsumed = {
                         consumedCount += 1
                         trigger = 0

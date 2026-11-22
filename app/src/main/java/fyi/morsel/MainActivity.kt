@@ -10,17 +10,21 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.StorageStatus
 import fyi.morsel.data.notifications.MealReminderNotifications
+import fyi.morsel.data.notifications.MealReminderSlot
 import fyi.morsel.ui.recovery.StorageRecoveryScreen
 import fyi.morsel.ui.theme.MorselTheme
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private var logFoodReminderTrigger by mutableIntStateOf(0)
+    private var logFoodReminderSlot by mutableStateOf<EntrySlot?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,7 +44,7 @@ class MainActivity : ComponentActivity() {
                     StorageStatus.Checking -> Surface(modifier = Modifier.fillMaxSize()) {}
 
                     StorageStatus.Ready -> MorselApp(
-                        itemRepository = container.itemRepository,
+                        entryRepository = container.entryRepository,
                         photoStore = container.photoStore,
                         imageLoader = container.imageLoader,
                         geocodingClient = container.osmGeocodingClient,
@@ -53,7 +57,11 @@ class MainActivity : ComponentActivity() {
                         photoAnalyzer = container.photoAnalyzer,
                         aiDownloadScope = container.applicationScope,
                         logFoodTrigger = logFoodReminderTrigger,
-                        onLogFoodTriggerConsumed = { logFoodReminderTrigger = 0 },
+                        logFoodSlot = logFoodReminderSlot,
+                        onLogFoodTriggerConsumed = {
+                            logFoodReminderTrigger = 0
+                            logFoodReminderSlot = null
+                        },
                         clock = container.clock
                     )
 
@@ -61,6 +69,7 @@ class MainActivity : ComponentActivity() {
                         // Never bypass storage recovery via a notification deep link.
                         if (logFoodReminderTrigger != 0) {
                             logFoodReminderTrigger = 0
+                            logFoodReminderSlot = null
                         }
                         StorageRecoveryScreen(
                             unrecoverable = current.unrecoverable,
@@ -82,6 +91,10 @@ class MainActivity : ComponentActivity() {
 
     private fun consumeReminderIntent(launchIntent: Intent?) {
         if (launchIntent?.action != MealReminderNotifications.ACTION_LOG_FOOD_REMINDER) return
+        val reminderSlot = MealReminderSlot.fromId(
+            launchIntent.getStringExtra(MealReminderNotifications.EXTRA_SLOT_ID)
+        )
+        logFoodReminderSlot = reminderSlot?.toEntrySlot()
         logFoodReminderTrigger += 1
         // Clear the action so activity recreation does not re-open the camera repeatedly.
         setIntent(Intent(launchIntent).apply { action = null })

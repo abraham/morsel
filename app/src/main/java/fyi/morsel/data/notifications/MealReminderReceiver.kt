@@ -57,7 +57,7 @@ class MealReminderReceiver : BroadcastReceiver() {
             return false
         }
         val (windowStart, windowEnd) = MealReminderCalculator.suppressionWindowFor(container.clock.instant())
-        return container.itemRepository.hasFoodConsumedBetween(windowStart, windowEnd)
+        return container.entryRepository.hasFoodConsumedBetween(windowStart, windowEnd)
     }
 
     companion object {

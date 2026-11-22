@@ -1,9 +1,10 @@
 package fyi.morsel.data.notifications
 
-import fyi.morsel.data.FakeItemDao
-import fyi.morsel.data.ItemRepository
+import fyi.morsel.data.EntryRepository
+import fyi.morsel.data.FakeEntryDao
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.MutableClock
+import fyi.morsel.data.NewItemInput
 import fyi.morsel.data.RecordingTransactionRunner
 import java.time.Instant
 import java.time.LocalTime
@@ -56,7 +57,7 @@ class MealReminderSchedulerTest {
         // 11:00 local; Lunch is scheduled for 12:00 local (suppression window: 10:30..12:15).
         val now = ZonedDateTime.of(2026, 11, 21, 11, 0, 0, 0, chicago).toInstant()
         val clock = MutableClock(now, chicago)
-        val repository = ItemRepository(FakeItemDao(), RecordingTransactionRunner(), clock, externalScope = this)
+        val repository = EntryRepository(FakeEntryDao(), RecordingTransactionRunner(), clock, externalScope = this)
         val store = InMemoryMealReminderStore()
         store.setEnabled(MealReminderSlot.LUNCH, true)
         val alarmClient = FakeMealAlarmClient()
@@ -72,32 +73,29 @@ class MealReminderSchedulerTest {
         val tomorrowLunch = ZonedDateTime.of(2026, 11, 22, 12, 0, 0, 0, chicago).toInstant().toEpochMilli()
 
         // Logging only a drink inside the window does not suppress lunch.
-        repository.createItem(
-            type = ItemType.DRINK,
-            description = "Sparkling water",
-            consumedAt = ZonedDateTime.of(2026, 11, 21, 11, 15, 0, 0, chicago).toInstant()
+        repository.createEntry(
+            consumedAt = ZonedDateTime.of(2026, 11, 21, 11, 15, 0, 0, chicago).toInstant(),
+            items = listOf(NewItemInput(type = ItemType.DRINK, description = "Sparkling water"))
         )
         // Logging food more than 90 minutes before lunch (10:15) also does not suppress lunch.
-        repository.createItem(
-            type = ItemType.FOOD,
-            description = "Early snack",
-            consumedAt = ZonedDateTime.of(2026, 11, 21, 10, 15, 0, 0, chicago).toInstant()
+        repository.createEntry(
+            consumedAt = ZonedDateTime.of(2026, 11, 21, 10, 15, 0, 0, chicago).toInstant(),
+            items = listOf(NewItemInput(type = ItemType.FOOD, description = "Early snack"))
         )
         scheduler.rescheduleAll()
         assertEquals(todayLunch, alarmClient.inexactAlarms[MealReminderSlot.LUNCH])
 
         // Logging food within 90 minutes before lunch (11:10) advances today's lunch alarm to tomorrow.
-        val lunchId = repository.createItem(
-            type = ItemType.FOOD,
-            description = "Early sandwich",
-            consumedAt = ZonedDateTime.of(2026, 11, 21, 11, 10, 0, 0, chicago).toInstant()
+        val lunchId = repository.createEntry(
+            consumedAt = ZonedDateTime.of(2026, 11, 21, 11, 10, 0, 0, chicago).toInstant(),
+            items = listOf(NewItemInput(type = ItemType.FOOD, description = "Early sandwich"))
         )
         scheduler.rescheduleAll()
         assertEquals(tomorrowLunch, alarmClient.inexactAlarms[MealReminderSlot.LUNCH])
         assertTrue(MealReminderSlot.LUNCH in alarmClient.cancelledNotifications)
 
-        // Deleting that food item while today's lunch is still ahead re-arms today's alarm.
-        repository.deleteItem(lunchId)
+        // Deleting that food entry while today's lunch is still ahead re-arms today's alarm.
+        repository.deleteEntry(lunchId)
         scheduler.rescheduleAll()
         assertEquals(todayLunch, alarmClient.inexactAlarms[MealReminderSlot.LUNCH])
     }

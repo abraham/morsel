@@ -1,6 +1,6 @@
 package fyi.morsel.data.osm
 
-import fyi.morsel.data.ItemLocation
+import fyi.morsel.data.EntryLocation
 import fyi.morsel.data.LocationSource
 import fyi.morsel.data.OsmElementType
 import java.util.Locale
@@ -18,8 +18,8 @@ data class OsmPlace(
         require(osmId > 0L) { "OSM id must be positive (got $osmId)" }
     }
 
-    /** Snapshot for an item; [source] is [LocationSource.OSM_MAP_PIN] when this came from reverse geocoding a pin. */
-    fun toItemLocation(source: LocationSource = LocationSource.OSM_SEARCH): ItemLocation = ItemLocation(
+    /** Snapshot for an entry; [source] is [LocationSource.OSM_MAP_PIN] when this came from reverse geocoding a pin. */
+    fun toEntryLocation(source: LocationSource = LocationSource.OSM_SEARCH): EntryLocation = EntryLocation(
         label = label,
         address = address,
         latitude = coordinate.latitude,

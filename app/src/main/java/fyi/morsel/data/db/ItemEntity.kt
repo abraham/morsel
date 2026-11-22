@@ -2,16 +2,27 @@ package fyi.morsel.data.db
 
 import androidx.room.ColumnInfo
 import androidx.room.Entity
+import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import fyi.morsel.data.ItemType
 
 @Entity(
     tableName = "items",
+    foreignKeys = [
+        ForeignKey(
+            entity = EntryEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["entry_id"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
     indices = [
         Index(value = ["uuid"], name = "idx_items_uuid", unique = true),
-        Index(value = ["consumed_at"], name = "idx_items_consumed_at"),
-        Index(value = ["type", "consumed_at"], name = "idx_items_type_consumed_at")
+        Index(value = ["entry_id"], name = "idx_items_entry_id"),
+        Index(value = ["entry_id", "position"], name = "index_items_entry_id_position", unique = true),
+        Index(value = ["type", "entry_id"], name = "idx_items_type_entry_id"),
+        Index(value = ["origin", "entry_id"], name = "idx_items_origin_entry_id")
     ]
 )
 data class ItemEntity(
@@ -19,26 +30,16 @@ data class ItemEntity(
     val id: Long = 0,
     @ColumnInfo(name = "uuid")
     val uuid: String,
+    @ColumnInfo(name = "entry_id")
+    val entryId: Long,
+    @ColumnInfo(name = "position")
+    val position: Int,
     @ColumnInfo(name = "type", defaultValue = "'FOOD'")
     val type: String = ItemType.FOOD.name,
+    @ColumnInfo(name = "origin")
+    val origin: String? = null,
     @ColumnInfo(name = "description")
     val description: String,
-    @ColumnInfo(name = "consumed_at")
-    val consumedAt: Long,
-    @ColumnInfo(name = "location_label")
-    val locationLabel: String? = null,
-    @ColumnInfo(name = "location_address")
-    val locationAddress: String? = null,
-    @ColumnInfo(name = "location_latitude")
-    val locationLatitude: Double? = null,
-    @ColumnInfo(name = "location_longitude")
-    val locationLongitude: Double? = null,
-    @ColumnInfo(name = "location_osm_type")
-    val locationOsmType: String? = null,
-    @ColumnInfo(name = "location_osm_id")
-    val locationOsmId: Long? = null,
-    @ColumnInfo(name = "location_source")
-    val locationSource: String? = null,
     @ColumnInfo(name = "created_at")
     val createdAt: Long,
     @ColumnInfo(name = "updated_at")

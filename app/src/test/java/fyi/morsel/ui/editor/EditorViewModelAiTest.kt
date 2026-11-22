@@ -1,10 +1,11 @@
 package fyi.morsel.ui.editor
 
 import androidx.lifecycle.SavedStateHandle
-import fyi.morsel.data.FakeItemDao
-import fyi.morsel.data.ItemRepository
+import fyi.morsel.data.EntryRepository
+import fyi.morsel.data.FakeEntryDao
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.MutableClock
+import fyi.morsel.data.NewItemInput
 import fyi.morsel.data.RecordingTransactionRunner
 import fyi.morsel.data.ai.AiPreferences
 import fyi.morsel.data.ai.InMemoryAiPreferencesStore
@@ -35,13 +36,13 @@ class EditorViewModelAiTest {
     val mainDispatcherRule = MainDispatcherRule()
 
     private lateinit var clock: MutableClock
-    private lateinit var repository: ItemRepository
+    private lateinit var repository: EntryRepository
 
     @Before
     fun setUp() {
         clock = MutableClock(Instant.parse("2026-11-21T18:00:00Z"))
-        repository = ItemRepository(
-            FakeItemDao(),
+        repository = EntryRepository(
+            FakeEntryDao(),
             RecordingTransactionRunner(),
             clock,
             externalScope = CoroutineScope(SupervisorJob() + mainDispatcherRule.dispatcher)
@@ -63,9 +64,9 @@ class EditorViewModelAiTest {
             }
         )
         val viewModel = EditorViewModel(
-            itemId = null,
+            entryId = null,
             initialItemType = ItemType.FOOD,
-            itemRepository = repository,
+            entryRepository = repository,
             photoAnalyzer = analyzer,
             aiPreferencesStore = InMemoryAiPreferencesStore(AiPreferences(autoDescribePhotos = true)),
             initialPhotoFileNames = listOf("latte.enc"),
@@ -74,17 +75,18 @@ class EditorViewModelAiTest {
         )
 
         val state = viewModel.uiState.value
-        assertEquals("Iced matcha latte", state.description)
-        assertEquals(ItemType.FOOD, state.itemType)
-        assertEquals(ItemType.DRINK, state.suggestedItemType)
+        val item = state.primaryItem
+        assertEquals("Iced matcha latte", item.description)
+        assertEquals(ItemType.FOOD, item.itemType)
+        assertEquals(ItemType.DRINK, item.suggestedItemType)
         assertNull(state.pendingDescriptionUndo)
-        assertTrue(state.canAnalyzePhotos)
+        assertTrue(item.canAnalyzePhotos)
         assertEquals(1, analyzer.callCount)
 
         // Accepting the chip switches to DRINK and dismisses the suggestion.
         viewModel.onAcceptSuggestedItemType()
-        assertEquals(ItemType.DRINK, viewModel.uiState.value.itemType)
-        assertNull(viewModel.uiState.value.suggestedItemType)
+        assertEquals(ItemType.DRINK, viewModel.uiState.value.primaryItem.itemType)
+        assertNull(viewModel.uiState.value.primaryItem.suggestedItemType)
     }
 
     @Test
@@ -92,8 +94,8 @@ class EditorViewModelAiTest {
         val gate = CompletableDeferred<PhotoAnalysisResult>()
         val analyzer = FakePhotoAnalyzer(available = true, handler = { gate.await() })
         val viewModel = EditorViewModel(
-            itemId = null,
-            itemRepository = repository,
+            entryId = null,
+            entryRepository = repository,
             photoAnalyzer = analyzer,
             aiPreferencesStore = InMemoryAiPreferencesStore(AiPreferences(autoDescribePhotos = true)),
             initialPhotoFileNames = listOf("meal.enc"),
@@ -101,10 +103,10 @@ class EditorViewModelAiTest {
             savedStateHandle = SavedStateHandle()
         )
 
-        assertTrue(viewModel.uiState.value.isAnalyzingPhotos)
+        assertTrue(viewModel.uiState.value.primaryItem.isAnalyzingPhotos)
 
         viewModel.onDescriptionChange("Homemade ramen")
-        assertFalse(viewModel.uiState.value.isAnalyzingPhotos)
+        assertFalse(viewModel.uiState.value.primaryItem.isAnalyzingPhotos)
 
         // Completing the deferred afterwards must never overwrite what the user typed.
         gate.complete(
@@ -112,7 +114,7 @@ class EditorViewModelAiTest {
                 PhotoAnalysisSuggestion("Should be ignored", ItemType.FOOD, ItemTypeConfidence.HIGH)
             )
         )
-        assertEquals("Homemade ramen", viewModel.uiState.value.description)
+        assertEquals("Homemade ramen", viewModel.uiState.value.primaryItem.description)
     }
 
     @Test
@@ -128,8 +130,8 @@ class EditorViewModelAiTest {
 
         // Auto-describe disabled -> does not auto-run, but manual button stays available.
         val disabledAutoVm = EditorViewModel(
-            itemId = null,
-            itemRepository = repository,
+            entryId = null,
+            entryRepository = repository,
             photoAnalyzer = analyzer,
             aiPreferencesStore = InMemoryAiPreferencesStore(AiPreferences(autoDescribePhotos = false)),
             initialPhotoFileNames = listOf("tea.enc"),
@@ -137,27 +139,29 @@ class EditorViewModelAiTest {
             savedStateHandle = SavedStateHandle()
         )
         assertEquals(0, analyzer.callCount)
-        assertTrue(disabledAutoVm.uiState.value.canAnalyzePhotos)
+        assertTrue(disabledAutoVm.uiState.value.primaryItem.canAnalyzePhotos)
 
         // Manual run populates description, and MEDIUM confidence mismatch does NOT show suggestion chip.
         disabledAutoVm.describePhotos()
         assertEquals(1, analyzer.callCount)
-        assertEquals("Green tea", disabledAutoVm.uiState.value.description)
-        assertNull(disabledAutoVm.uiState.value.suggestedItemType)
+        assertEquals("Green tea", disabledAutoVm.uiState.value.primaryItem.description)
+        assertNull(disabledAutoVm.uiState.value.primaryItem.suggestedItemType)
 
-        // Edit mode never auto-runs even when autoDescribePhotos is true.
-        val itemId = repository.createItem(description = "Existing salad", photoFileNames = listOf("salad.enc"))
+        // Edit mode never auto-runs on existing items even when autoDescribePhotos is true.
+        val entryId = repository.createEntry(
+            items = listOf(NewItemInput(description = "Existing salad", photoFileNames = listOf("salad.enc")))
+        )
         val editVm = EditorViewModel(
-            itemId = itemId,
-            itemRepository = repository,
+            entryId = entryId,
+            entryRepository = repository,
             photoAnalyzer = analyzer,
             aiPreferencesStore = InMemoryAiPreferencesStore(AiPreferences(autoDescribePhotos = true)),
             clock = clock,
             savedStateHandle = SavedStateHandle()
         )
         assertEquals(1, analyzer.callCount)
-        assertEquals("Existing salad", editVm.uiState.value.description)
-        assertTrue(editVm.uiState.value.canAnalyzePhotos)
+        assertEquals("Existing salad", editVm.uiState.value.primaryItem.description)
+        assertTrue(editVm.uiState.value.primaryItem.canAnalyzePhotos)
     }
 
     @Test
@@ -167,8 +171,8 @@ class EditorViewModelAiTest {
         )
         val analyzer = FakePhotoAnalyzer(available = true, handler = { nextResult })
         val viewModel = EditorViewModel(
-            itemId = null,
-            itemRepository = repository,
+            entryId = null,
+            entryRepository = repository,
             photoAnalyzer = analyzer,
             aiPreferencesStore = InMemoryAiPreferencesStore(AiPreferences(autoDescribePhotos = false)),
             initialPhotoFileNames = listOf("salad.enc"),
@@ -179,25 +183,25 @@ class EditorViewModelAiTest {
         viewModel.onDescriptionChange("Lunch")
         viewModel.describePhotos()
 
-        assertEquals("Caesar salad with croutons", viewModel.uiState.value.description)
+        assertEquals("Caesar salad with croutons", viewModel.uiState.value.primaryItem.description)
         assertNotNull(viewModel.uiState.value.pendingDescriptionUndo)
         assertEquals("Lunch", viewModel.uiState.value.pendingDescriptionUndo?.previousDescription)
 
         viewModel.undoDescriptionReplace()
-        assertEquals("Lunch", viewModel.uiState.value.description)
+        assertEquals("Lunch", viewModel.uiState.value.primaryItem.description)
         assertNull(viewModel.uiState.value.pendingDescriptionUndo)
 
         // Manual NoFoodDetected surfaces an inline error without clobbering existing text.
         nextResult = PhotoAnalysisResult.NoFoodDetected
         viewModel.describePhotos()
-        assertEquals("Lunch", viewModel.uiState.value.description)
-        assertEquals(PhotoAnalysisError.NoFoodDetected, viewModel.uiState.value.photoAnalysisError)
+        assertEquals("Lunch", viewModel.uiState.value.primaryItem.description)
+        assertEquals(PhotoAnalysisError.NoFoodDetected, viewModel.uiState.value.primaryItem.photoAnalysisError)
 
         // Manual failure surfaces Failed error while preserving text.
         nextResult = PhotoAnalysisResult.Failed
         viewModel.describePhotos()
-        assertEquals("Lunch", viewModel.uiState.value.description)
-        assertEquals(PhotoAnalysisError.Failed, viewModel.uiState.value.photoAnalysisError)
+        assertEquals("Lunch", viewModel.uiState.value.primaryItem.description)
+        assertEquals(PhotoAnalysisError.Failed, viewModel.uiState.value.primaryItem.photoAnalysisError)
     }
 
     private class FakePhotoAnalyzer(

@@ -5,8 +5,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import fyi.morsel.data.ItemLocation
-import fyi.morsel.data.ItemRepository
+import fyi.morsel.data.EntryLocation
+import fyi.morsel.data.EntryRepository
 import fyi.morsel.data.LocationSource
 import fyi.morsel.data.PlaceKey
 import fyi.morsel.data.SavedPlace
@@ -60,8 +60,8 @@ sealed interface CurrentLocationState {
         val nearbyPlace: OsmPlace?,
         val isLookingUp: Boolean
     ) : CurrentLocationState {
-        fun toItemLocation(): ItemLocation = nearbyPlace?.toItemLocation(LocationSource.CURRENT_LOCATION)
-            ?: ItemLocation(
+        fun toEntryLocation(): EntryLocation = nearbyPlace?.toEntryLocation(LocationSource.CURRENT_LOCATION)
+            ?: EntryLocation(
                 label = coordinate.displayLabel(),
                 latitude = coordinate.latitude,
                 longitude = coordinate.longitude,
@@ -85,23 +85,23 @@ data class LocationPickerUiState(
     val currentLocation: CurrentLocationState = CurrentLocationState.Idle,
     val savedPlaces: List<SavedPlace> = emptyList(),
     /** Recently used locations that aren't already saved places. */
-    val recentLocations: List<ItemLocation> = emptyList(),
+    val recentLocations: List<EntryLocation> = emptyList(),
     val savedKeys: Set<PlaceKey> = emptySet()
 ) {
-    fun isSaved(location: ItemLocation): Boolean = location.placeKey() in savedKeys
+    fun isSaved(location: EntryLocation): Boolean = location.placeKey() in savedKeys
 }
 
 /**
  * Backs the location picker. The search query and any device fix only live in memory: nothing here is
- * written to disk until the user picks a place for an item or saves one.
+ * written to disk until the user picks a place for an entry or saves one.
  */
 class LocationPickerViewModel(
-    private val itemRepository: ItemRepository,
+    private val entryRepository: EntryRepository,
     private val geocodingClient: OsmGeocodingClient?,
     private val deviceLocationProvider: DeviceLocationProvider?
 ) : ViewModel() {
     private val query = MutableStateFlow("")
-    private val recentLocations = MutableStateFlow<List<ItemLocation>>(emptyList())
+    private val recentLocations = MutableStateFlow<List<EntryLocation>>(emptyList())
     private val search = MutableStateFlow<PlaceSearchState>(PlaceSearchState.Idle)
     private val currentLocation = MutableStateFlow<CurrentLocationState>(CurrentLocationState.Idle)
     private var searchJob: Job? = null
@@ -116,7 +116,7 @@ class LocationPickerViewModel(
         query,
         search,
         currentLocation,
-        itemRepository.observeSavedPlaces(),
+        entryRepository.observeSavedPlaces(),
         recentLocations
     ) { query, search, current, saved, recent ->
         val savedKeys = saved.mapTo(HashSet()) { it.placeKey() }
@@ -133,7 +133,7 @@ class LocationPickerViewModel(
     init {
         viewModelScope.launch {
             recentLocations.value = try {
-                itemRepository.getRecentLocations()
+                entryRepository.getRecentLocations()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -207,15 +207,15 @@ class LocationPickerViewModel(
     }
 
     /** Saves [location] as a reusable place, or removes the saved place it matches. */
-    fun toggleSaved(location: ItemLocation) {
+    fun toggleSaved(location: EntryLocation) {
         viewModelScope.launch {
             try {
                 val key = location.placeKey()
-                val match = itemRepository.observeSavedPlaces().first().firstOrNull { it.placeKey() == key }
+                val match = entryRepository.observeSavedPlaces().first().firstOrNull { it.placeKey() == key }
                 if (match != null) {
-                    itemRepository.deleteSavedPlace(match.id)
+                    entryRepository.deleteSavedPlace(match.id)
                 } else {
-                    itemRepository.savePlace(
+                    entryRepository.savePlace(
                         label = location.label,
                         address = location.address,
                         latitude = location.latitude,
@@ -248,11 +248,11 @@ class LocationPickerViewModel(
         private const val STOP_TIMEOUT_MILLIS = 5_000L
 
         fun factory(
-            itemRepository: ItemRepository,
+            entryRepository: EntryRepository,
             geocodingClient: OsmGeocodingClient?,
             deviceLocationProvider: DeviceLocationProvider?
         ): ViewModelProvider.Factory = viewModelFactory {
-            initializer { LocationPickerViewModel(itemRepository, geocodingClient, deviceLocationProvider) }
+            initializer { LocationPickerViewModel(entryRepository, geocodingClient, deviceLocationProvider) }
         }
     }
 }

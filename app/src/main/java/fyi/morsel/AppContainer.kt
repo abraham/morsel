@@ -4,7 +4,7 @@ import android.content.Context
 import android.util.Log
 import coil3.ImageLoader
 import fyi.morsel.data.EncryptedStorage
-import fyi.morsel.data.ItemRepository
+import fyi.morsel.data.EntryRepository
 import fyi.morsel.data.RoomTransactionRunner
 import fyi.morsel.data.StorageStatus
 import fyi.morsel.data.ai.AiPreferencesStore
@@ -76,7 +76,7 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             alarmClient = AndroidMealAlarmClient(appContext),
             hasFoodConsumedBetween = { start, end ->
                 if (storage.status.value == StorageStatus.Ready) {
-                    itemRepository.hasFoodConsumedBetween(start, end)
+                    entryRepository.hasFoodConsumedBetween(start, end)
                 } else {
                     null
                 }
@@ -85,9 +85,9 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
         )
     }
 
-    val itemRepository: ItemRepository by lazy {
-        ItemRepository(
-            itemDao = database.itemDao(),
+    val entryRepository: EntryRepository by lazy {
+        EntryRepository(
+            entryDao = database.entryDao(),
             transactionRunner = RoomTransactionRunner(database),
             clock = clock,
             externalScope = applicationScope,
