@@ -42,6 +42,8 @@ class EntryRepository(
 
     suspend fun getEntry(entryId: Long): LogEntry? = entryDao.getEntryWithItemsAndPhotos(entryId)?.toDomain()
 
+    fun observeHasAnyEntries(): Flow<Boolean> = entryDao.observeHasAnyEntries()
+
     suspend fun hasFoodConsumedBetween(startInclusive: Instant, endInclusive: Instant): Boolean =
         entryDao.hasFoodConsumedBetween(startInclusive.toEpochMilli(), endInclusive.toEpochMilli())
 

@@ -90,6 +90,7 @@ class SignalsViewModelTest {
         advanceUntilIdle()
 
         assertFalse(viewModel.uiState.value.isLoading)
+        assertTrue(viewModel.uiState.value.hasAnyEntriesEver)
         assertEquals(30, viewModel.uiState.value.preferences.selectedWindowDays)
         assertEquals(2, viewModel.uiState.value.snapshot!!.loggingRhythm!!.activeDays)
 

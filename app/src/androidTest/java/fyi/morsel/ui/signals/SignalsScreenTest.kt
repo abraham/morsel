@@ -160,8 +160,12 @@ class SignalsScreenTest {
         // Verify all 6 cards render in the 30-day window.
         val listNode = composeRule.onNode(hasScrollToNodeAction())
         composeRule.onNodeWithText("Meal timing consistency").assertIsDisplayed()
+        listNode.performScrollToNode(hasText("Based on 12 meals"))
+        composeRule.onNodeWithText("Based on 12 meals").assertIsDisplayed()
         listNode.performScrollToNode(hasText("Daily eating window"))
         composeRule.onNodeWithText("Daily eating window").assertIsDisplayed()
+        listNode.performScrollToNode(hasText("Based on 4 days with 2+ food entries"))
+        composeRule.onNodeWithText("Based on 4 days with 2+ food entries").assertIsDisplayed()
         listNode.performScrollToNode(hasText("Logging rhythm"))
         composeRule.onNodeWithText("Logging rhythm").assertIsDisplayed()
         composeRule.onNodeWithText("4 of 30 days logged (13%)").assertIsDisplayed()
@@ -171,8 +175,12 @@ class SignalsScreenTest {
         composeRule.onNodeWithText("Places & dining habits").assertIsDisplayed()
         listNode.performScrollToNode(hasText("Logging habits"))
         composeRule.onNodeWithText("Logging habits").assertIsDisplayed()
-        composeRule.onNodeWithText("Reminders:", substring = true).assertIsDisplayed()
+        listNode.performScrollToNode(hasText("Type suggestions: accepted 1 · dismissed 0"))
+        composeRule.onNodeWithText("Edits: 1 · Deletes: 1 (undone: 1)").assertIsDisplayed()
+        composeRule.onNodeWithText("Reminders: sent 1", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("On-device AI:", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Unchanged: 1 · Edited: 0 · Cleared: 0 · Cancelled: 1").assertIsDisplayed()
+        composeRule.onNodeWithText("Type suggestions: accepted 1 · dismissed 0").assertIsDisplayed()
 
         // Scroll back to top and switch window 30d -> 7d -> 90d.
         listNode.performScrollToNode(hasText("7 days"))
@@ -305,6 +313,31 @@ class SignalsScreenTest {
             )
         }
         signalEventRepository.recordEvent(
+            SignalEventDraft.entryEdited(
+                primaryItemType = ItemType.FOOD,
+                slot = EntrySlot.DINNER,
+                itemCount = 1,
+                consumedAtChanged = false,
+                occurredAt = fixedNow.minusSeconds(360)
+            )
+        )
+        signalEventRepository.recordEvent(
+            SignalEventDraft.entryDeleted(
+                primaryItemType = ItemType.FOOD,
+                slot = EntrySlot.DINNER,
+                itemCount = 1,
+                occurredAt = fixedNow.minusSeconds(350)
+            )
+        )
+        signalEventRepository.recordEvent(
+            SignalEventDraft.entryDeleteUndone(
+                primaryItemType = ItemType.FOOD,
+                slot = EntrySlot.DINNER,
+                itemCount = 1,
+                occurredAt = fixedNow.minusSeconds(340)
+            )
+        )
+        signalEventRepository.recordEvent(
             SignalEventDraft.reminderFired(
                 MealReminderSlot.DINNER,
                 exactAlarm = true,
@@ -330,6 +363,21 @@ class SignalsScreenTest {
                 slot = EntrySlot.DINNER,
                 autoPrefill = true,
                 occurredAt = fixedNow.minusSeconds(120)
+            )
+        )
+        signalEventRepository.recordEvent(
+            SignalEventDraft.aiPrefillCancelled(
+                itemType = ItemType.FOOD,
+                elapsedMs = 400L,
+                cancelledByTyping = true,
+                occurredAt = fixedNow.minusSeconds(110)
+            )
+        )
+        signalEventRepository.recordEvent(
+            SignalEventDraft.aiTypeSuggestionOutcome(
+                itemType = ItemType.DRINK,
+                accepted = true,
+                occurredAt = fixedNow.minusSeconds(100)
             )
         )
     }

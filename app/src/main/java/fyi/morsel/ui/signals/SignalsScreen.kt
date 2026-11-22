@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -159,6 +160,8 @@ fun SignalsScreen(uiState: SignalsUiState, callbacks: SignalsCallbacks, modifier
                             .widthIn(max = MaxContentWidth)
                     )
                     EmptySignalsState(
+                        hasAnyEntriesEver = uiState.hasAnyEntriesEver,
+                        windowDays = uiState.preferences.selectedWindowDays,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
@@ -321,20 +324,34 @@ private fun WindowRangeSelector(
 }
 
 @Composable
-private fun EmptySignalsState(modifier: Modifier = Modifier) {
+private fun EmptySignalsState(hasAnyEntriesEver: Boolean, windowDays: Int, modifier: Modifier = Modifier) {
+    val title = if (hasAnyEntriesEver) {
+        stringResource(
+            R.string.signals_empty_window_title,
+            pluralStringResource(R.plurals.signals_days_count, windowDays, windowDays)
+        )
+    } else {
+        stringResource(R.string.signals_empty_title)
+    }
+    val body = if (hasAnyEntriesEver) {
+        stringResource(R.string.signals_empty_window_body)
+    } else {
+        stringResource(R.string.signals_empty_body)
+    }
+
     Column(
         modifier = modifier.padding(horizontal = 24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
-            text = stringResource(R.string.signals_empty_title),
+            text = title,
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center
         )
         Text(
-            text = stringResource(R.string.signals_empty_body),
+            text = body,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center

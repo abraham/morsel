@@ -202,6 +202,16 @@ internal fun MealTimingConsistencyCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+
+        val totalMealSamples = signal.slots.sumOf { it.sampleDays }
+        Text(
+            text = stringResource(
+                R.string.signals_meal_timing_sample_size,
+                pluralStringResource(R.plurals.signals_meals_count, totalMealSamples, totalMealSamples)
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
@@ -263,6 +273,14 @@ internal fun DailyEatingWindowCard(
                 signal.foodActiveDays
             ),
             style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = stringResource(
+                R.string.signals_eating_window_sample_size,
+                pluralStringResource(R.plurals.signals_days_count, signal.qualifyingDays, signal.qualifyingDays)
+            ),
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
@@ -561,7 +579,12 @@ internal fun LoggingHabitsCard(
                 text = stringResource(
                     R.string.signals_habits_timeliness,
                     SignalsFormatting.formatDurationMinutes(timeliness.medianLogDelayMinutes),
-                    timeliness.inTheMomentPercent
+                    timeliness.inTheMomentPercent,
+                    pluralStringResource(
+                        R.plurals.signals_entries_count,
+                        timeliness.sampleCount,
+                        timeliness.sampleCount
+                    )
                 ),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurface
@@ -586,6 +609,7 @@ internal fun LoggingHabitsCard(
                 text = stringResource(
                     R.string.signals_habits_edit_undo,
                     editUndo.editedCount,
+                    editUndo.deletedCount,
                     editUndo.deleteUndoneCount
                 ),
                 style = MaterialTheme.typography.bodyMedium,
@@ -598,6 +622,7 @@ internal fun LoggingHabitsCard(
             Text(
                 text = stringResource(
                     R.string.signals_habits_reminders,
+                    reminders?.remindersFired ?: 0,
                     reminders?.remindersTapped ?: 0,
                     reminders?.loggedFromReminder ?: 0,
                     reminders?.remindersAutoSuppressed ?: 0
@@ -636,6 +661,30 @@ internal fun LoggingHabitsCard(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            if (ai.acceptedUnchangedCount + ai.editedCount + ai.clearedCount + ai.cancelledCount > 0) {
+                Text(
+                    text = stringResource(
+                        R.string.signals_habits_ai_breakdown,
+                        ai.acceptedUnchangedCount,
+                        ai.editedCount,
+                        ai.clearedCount,
+                        ai.cancelledCount
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (ai.typeSuggestionsAccepted + ai.typeSuggestionsDismissed > 0) {
+                Text(
+                    text = stringResource(
+                        R.string.signals_habits_ai_type_suggestions,
+                        ai.typeSuggestionsAccepted,
+                        ai.typeSuggestionsDismissed
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }

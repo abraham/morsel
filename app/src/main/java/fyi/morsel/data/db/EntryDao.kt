@@ -29,6 +29,9 @@ interface EntryDao {
     @Query("SELECT * FROM entries WHERE id = :entryId")
     suspend fun getEntryWithItemsAndPhotos(entryId: Long): EntryWithItemsAndPhotos?
 
+    @Query("SELECT EXISTS(SELECT 1 FROM entries)")
+    fun observeHasAnyEntries(): Flow<Boolean>
+
     @Query(
         "SELECT EXISTS(" +
             "SELECT 1 FROM items i " +

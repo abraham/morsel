@@ -39,6 +39,7 @@ data class SignalsUiState(
     val isLoading: Boolean = true,
     val preferences: SignalsPreferences = SignalsPreferences(),
     val snapshot: SignalsSnapshot? = null,
+    val hasAnyEntriesEver: Boolean = false,
     val isClearingActions: Boolean = false
 )
 
@@ -77,6 +78,7 @@ class SignalsViewModel(
             startInclusive = bounds.entryStartInclusive,
             endInclusive = bounds.entryEndInclusive
         )
+        val hasAnyEntriesEverFlow = entryRepository.observeHasAnyEntries()
         val eventsFlow = signalEventRepository?.observeEventsBetween(
             startInclusive = bounds.eventStartInclusive,
             endInclusive = bounds.eventEndInclusive
@@ -84,12 +86,12 @@ class SignalsViewModel(
         val savedPlacesFlow = savedPlaceRepository?.observeSavedPlaces() ?: flowOf(emptyList())
 
         combine(
-            entriesFlow,
+            combine(entriesFlow, hasAnyEntriesEverFlow) { entries, hasAnyEver -> entries to hasAnyEver },
             eventsFlow,
             savedPlacesFlow,
             mealReminderStore.schedule,
             isClearingActions
-        ) { entries, events, savedPlaces, reminderSchedule, clearing ->
+        ) { (entries, hasAnyEver), events, savedPlaces, reminderSchedule, clearing ->
             val snapshot = SignalsCalculator.calculate(
                 entries = entries,
                 events = events,
@@ -103,6 +105,7 @@ class SignalsViewModel(
                 isLoading = false,
                 preferences = prefs,
                 snapshot = snapshot,
+                hasAnyEntriesEver = hasAnyEver,
                 isClearingActions = clearing
             )
         }.flowOn(computationDispatcher)

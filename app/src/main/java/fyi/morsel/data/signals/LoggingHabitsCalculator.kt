@@ -51,7 +51,7 @@ internal object LoggingHabitsCalculator {
         val editedCount = eventsInWindow.count { it.eventType == SignalEventType.ENTRY_EDITED }
         val deletedCount = eventsInWindow.count { it.eventType == SignalEventType.ENTRY_DELETED }
         val deleteUndoneCount = eventsInWindow.count { it.eventType == SignalEventType.ENTRY_DELETE_UNDONE }
-        val editUndo = if (editedCount + deleteUndoneCount > 0) {
+        val editUndo = if (editedCount + deletedCount + deleteUndoneCount > 0) {
             EditUndoSummary(
                 editedCount = editedCount,
                 deletedCount = deletedCount,
@@ -77,14 +77,19 @@ internal object LoggingHabitsCalculator {
         }
 
         val aiGeneratedEvents = eventsInWindow.filter { it.eventType == SignalEventType.AI_PREFILL_GENERATED }
-        val aiAssist = if (aiGeneratedEvents.isNotEmpty()) {
-            val outcomeEvents = eventsInWindow.filter { it.eventType == SignalEventType.AI_PREFILL_OUTCOME }
+        val outcomeEvents = eventsInWindow.filter { it.eventType == SignalEventType.AI_PREFILL_OUTCOME }
+        val aiCancelled = eventsInWindow.count { it.eventType == SignalEventType.AI_PREFILL_CANCELLED }
+        val typeSuggestions = eventsInWindow.filter { it.eventType == SignalEventType.AI_TYPE_SUGGESTION_OUTCOME }
+        val aiAssist = if (aiGeneratedEvents.isNotEmpty() ||
+            outcomeEvents.isNotEmpty() ||
+            aiCancelled > 0 ||
+            typeSuggestions.isNotEmpty()
+        ) {
             val acceptedUnchanged = outcomeEvents.count {
                 it.aiPrefillOutcome == AiPrefillOutcome.AI_ACCEPTED_UNCHANGED
             }
             val aiEdited = outcomeEvents.count { it.aiPrefillOutcome == AiPrefillOutcome.AI_EDITED }
             val aiCleared = outcomeEvents.count { it.aiPrefillOutcome == AiPrefillOutcome.AI_CLEARED }
-            val aiCancelled = eventsInWindow.count { it.eventType == SignalEventType.AI_PREFILL_CANCELLED }
             val totalOutcomes = acceptedUnchanged + aiEdited + aiCleared
             val keptPercent = if (totalOutcomes > 0) {
                 ((acceptedUnchanged + aiEdited) * 100.0 / totalOutcomes).roundToInt().coerceIn(0, 100)
@@ -92,7 +97,6 @@ internal object LoggingHabitsCalculator {
                 null
             }
             val latencies = aiGeneratedEvents.mapNotNull { it.durationMs }.sorted()
-            val typeSuggestions = eventsInWindow.filter { it.eventType == SignalEventType.AI_TYPE_SUGGESTION_OUTCOME }
             AiAssistSummary(
                 prefillsGenerated = aiGeneratedEvents.size,
                 acceptedUnchangedCount = acceptedUnchanged,
