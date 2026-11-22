@@ -229,7 +229,9 @@ class GemmaPhotoAnalyzerTest {
         override suspend fun generate(
             systemInstruction: String,
             userPrompt: String,
-            imageJpegs: List<ByteArray>
+            imageJpegs: List<ByteArray>,
+            maxOutputTokens: Int,
+            temperature: Double
         ): String {
             onGenerate(imageJpegs.size)
             return responseProvider()

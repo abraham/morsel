@@ -13,6 +13,7 @@
     <string name="item_type_drink">Drink</string>
     <string name="action_log_food">Log food</string>
     <string name="action_log_drink">Log drink</string>
+    <string name="action_plan_meal">Plan meal</string>
     <string name="action_log_menu_open_cd">Log food or drink</string>
     <string name="action_log_menu_close_cd">Close log menu</string>
     <string name="action_save">Save</string>
@@ -241,6 +242,26 @@
     <string name="entry_slot_lunch">Lunch</string>
     <string name="entry_slot_afternoon_snack">Afternoon snack</string>
     <string name="entry_slot_dinner">Dinner</string>
+    <plurals name="entry_slot_count_breakfast">
+        <item quantity="one">%1$d breakfast</item>
+        <item quantity="other">%1$d breakfasts</item>
+    </plurals>
+    <plurals name="entry_slot_count_morning_snack">
+        <item quantity="one">%1$d morning snack</item>
+        <item quantity="other">%1$d morning snacks</item>
+    </plurals>
+    <plurals name="entry_slot_count_lunch">
+        <item quantity="one">%1$d lunch</item>
+        <item quantity="other">%1$d lunches</item>
+    </plurals>
+    <plurals name="entry_slot_count_afternoon_snack">
+        <item quantity="one">%1$d afternoon snack</item>
+        <item quantity="other">%1$d afternoon snacks</item>
+    </plurals>
+    <plurals name="entry_slot_count_dinner">
+        <item quantity="one">%1$d dinner</item>
+        <item quantity="other">%1$d dinners</item>
+    </plurals>
     <string name="origin_homemade">Home made</string>
     <string name="origin_pre_made">Pre-made</string>
     <string name="origin_takeout">Takeout</string>
@@ -259,4 +280,83 @@
     <string name="snackbar_entry_deleted">Entry deleted</string>
     <string name="editor_save_error_entry">Could not save entry. Please try again.</string>
     <string name="editor_delete_error_entry">Could not delete entry. Please try again.</string>
+    <string name="plan_meal_title_new">Plan meal</string>
+    <string name="plan_meal_title_edit">Edit planned meal</string>
+    <string name="plan_meal_save_count">Save (%1$d)</string>
+    <string name="plan_meal_delete_cd">Delete planned meal</string>
+    <string name="plan_meal_quick_input_label">Quick input (optional)</string>
+    <string name="plan_meal_quick_input_placeholder">e.g. Granola and yogurt for breakfast next 7 days</string>
+    <string name="plan_meal_quick_input_apply_cd">Apply quick input</string>
+    <string name="plan_meal_quick_input_parsed">Parsed: %1$s · %2$s</string>
+    <string name="plan_meal_quick_input_applied">Applied to form</string>
+    <string name="plan_meal_description_label">What are you planning to eat?</string>
+    <string name="plan_meal_description_label_drink">What are you planning to drink?</string>
+    <string name="plan_meal_description_placeholder">Granola, frozen blueberries, and greek yogurt…</string>
+    <string name="plan_meal_description_placeholder_drink">Black coffee, matcha latte…</string>
+    <plurals name="plan_meal_description_too_long">
+        <item quantity="one">Must be %1$d character or fewer</item>
+        <item quantity="other">Must be %1$d characters or fewer</item>
+    </plurals>
+    <string name="plan_meal_reuse_recent_label">Reuse recent</string>
+    <string name="plan_meal_slot_label">Meal</string>
+    <string name="plan_meal_time_label">Time (optional)</string>
+    <string name="plan_meal_time_default_value">%1$s (default)</string>
+    <string name="plan_meal_time_cd">Change planned time: %1$s</string>
+    <string name="plan_meal_time_picker_title">Select planned time</string>
+    <string name="plan_meal_time_reset_cd">Reset to default slot time</string>
+    <string name="plan_meal_when_label">When</string>
+    <string name="plan_meal_mode_span">Span</string>
+    <string name="plan_meal_mode_weekdays">Weekdays</string>
+    <string name="plan_meal_mode_single_day">Single day</string>
+    <string name="plan_meal_preset_today">Today</string>
+    <string name="plan_meal_preset_tomorrow">Tomorrow</string>
+    <string name="plan_meal_preset_next_3_days">Next 3 days</string>
+    <string name="plan_meal_preset_next_7_days">Next 7 days</string>
+    <string name="plan_meal_preset_mon_fri">Mon–Fri</string>
+    <string name="plan_meal_start_date_label">Start date</string>
+    <string name="plan_meal_date_label">Date</string>
+    <string name="plan_meal_date_cd">Change date: %1$s</string>
+    <string name="plan_meal_days_label">Days</string>
+    <string name="plan_meal_days_decrement_cd">Decrease number of days</string>
+    <string name="plan_meal_days_increment_cd">Increase number of days</string>
+    <string name="plan_meal_duration_label">For</string>
+    <plurals name="plan_meal_weeks_option">
+        <item quantity="one">%1$d week</item>
+        <item quantity="other">%1$d weeks</item>
+    </plurals>
+    <string name="plan_meal_preview_single_date">%1$s · %2$s</string>
+    <string name="plan_meal_preview_date_range">%1$s · %2$s – %3$s</string>
+    <string name="plan_meal_preview_select_days">Select at least one day to schedule this meal.</string>
+    <string name="plan_meal_save_error">Could not save planned meal. Please try again.</string>
+    <string name="plan_meal_delete_error">Could not delete planned meal. Please try again.</string>
+    <plurals name="snackbar_meals_planned">
+        <item quantity="one">Meal planned</item>
+        <item quantity="other">Planned %1$d meals</item>
+    </plurals>
+    <string name="snackbar_planned_meal_removed">Planned meal removed</string>
+    <string name="snackbar_planned_meal_logged">Meal logged</string>
+    <string name="snackbar_planned_meal_skipped">Planned meal skipped</string>
+    <string name="calendar_planned_badge">Planned</string>
+    <string name="calendar_planned_header">%1$s · %2$s</string>
+    <string name="calendar_planned_card_cd">Planned %1$s, %2$s: %3$s</string>
+    <string name="calendar_planned_action_log">Log meal</string>
+    <string name="calendar_planned_action_log_cd">Log planned %1$s</string>
+    <string name="calendar_planned_action_log_now">Log now</string>
+    <string name="calendar_planned_action_log_with_photo">Log with photo</string>
+    <string name="calendar_planned_action_log_with_photo_edit">Log with photo or edit</string>
+    <string name="calendar_planned_action_edit">Edit plan</string>
+    <string name="calendar_planned_action_skip">Skip</string>
+    <string name="calendar_planned_action_delete">Delete planned meal</string>
+    <string name="calendar_future_plan_action">Plan</string>
+    <string name="calendar_future_plan_cd">Plan meal for %1$s</string>
+    <string name="calendar_week_planned_chip">Planned: %1$s — %2$s</string>
+    <plurals name="calendar_planned_count">
+        <item quantity="one">%1$d planned meal</item>
+        <item quantity="other">%1$d planned meals</item>
+    </plurals>
+    <string name="planned_banner_title">Planned · %1$s</string>
+    <string name="planned_banner_log_now">Log now</string>
+    <string name="plan_meal_parse_with_gemma">Parse with Gemma</string>
+    <string name="plan_meal_parsing_with_gemma">Parsing with Gemma…</string>
+    <string name="plan_meal_gemma_parse_error">Couldn’t parse that with Gemma. Try rephrasing or fill in the fields below.</string>
 </resources>

@@ -10,6 +10,7 @@ import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.SamplerConfig
 import com.google.ai.edge.litertlm.ThinkingConfig
 import java.io.File
+import java.time.LocalDateTime
 import java.util.Locale
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CancellationException
@@ -32,9 +33,20 @@ import kotlinx.coroutines.withContext
  * and cancellation can be tested on JVM without physical NPU hardware.
  */
 interface PhotoInferenceEngine {
-    suspend fun generate(systemInstruction: String, userPrompt: String, imageJpegs: List<ByteArray>): String
+    suspend fun generate(
+        systemInstruction: String,
+        userPrompt: String,
+        imageJpegs: List<ByteArray>,
+        maxOutputTokens: Int = DEFAULT_MAX_OUTPUT_TOKENS,
+        temperature: Double = DEFAULT_TEMPERATURE
+    ): String
 
     fun close()
+
+    companion object {
+        const val DEFAULT_MAX_OUTPUT_TOKENS = 128
+        const val DEFAULT_TEMPERATURE = 0.2
+    }
 }
 
 interface PhotoInferenceBackend {
@@ -76,16 +88,18 @@ class LiteRtLmPhotoInferenceBackend(
         override suspend fun generate(
             systemInstruction: String,
             userPrompt: String,
-            imageJpegs: List<ByteArray>
+            imageJpegs: List<ByteArray>,
+            maxOutputTokens: Int,
+            temperature: Double
         ): String {
             val conversationConfig = ConversationConfig(
                 systemInstruction = Contents.of(systemInstruction),
                 samplerConfig = SamplerConfig(
                     topK = SAMPLER_TOP_K,
                     topP = SAMPLER_TOP_P,
-                    temperature = SAMPLER_TEMPERATURE
+                    temperature = temperature
                 ),
-                maxOutputToken = MAX_OUTPUT_TOKENS,
+                maxOutputToken = maxOutputTokens,
                 thinkingConfig = ThinkingConfig(enableThinking = false)
             )
 
@@ -126,8 +140,6 @@ class LiteRtLmPhotoInferenceBackend(
     private companion object {
         const val SAMPLER_TOP_K = 20
         const val SAMPLER_TOP_P = 0.9
-        const val SAMPLER_TEMPERATURE = 0.2
-        const val MAX_OUTPUT_TOKENS = 128
     }
 }
 
@@ -149,7 +161,8 @@ class GemmaPhotoAnalyzer(
     private val idleUnloadTimeoutMs: Long = DEFAULT_IDLE_UNLOAD_TIMEOUT_MS,
     engineDispatcher: CoroutineDispatcher? = null,
     private val logWarning: (String, Throwable) -> Unit = { message, e -> Log.w(TAG, message, e) }
-) : PhotoAnalyzer {
+) : PhotoAnalyzer,
+    MealPlanAiParser {
     private val ownedExecutor = if (engineDispatcher == null) Executors.newSingleThreadExecutor() else null
     private val dispatcher: CoroutineDispatcher = engineDispatcher ?: ownedExecutor!!.asCoroutineDispatcher()
     private val lifecycleScope = CoroutineScope(SupervisorJob() + dispatcher)
@@ -205,6 +218,38 @@ class GemmaPhotoAnalyzer(
             }
         } finally {
             preparedImages.forEach { it.fill(0) }
+        }
+    }
+
+    override suspend fun parse(input: String, now: LocalDateTime): MealPlanAiParseResult {
+        if (input.isBlank()) return MealPlanAiParseResult.Failed
+        val (artifact, modelFile) = resolveReadyArtifact() ?: return MealPlanAiParseResult.Unavailable
+
+        return withContext(dispatcher) {
+            mutex.withLock {
+                idleUnloadJob?.cancel()
+                idleUnloadJob = null
+
+                val engine = ensureEngineLocked(artifact, modelFile)
+                    ?: return@withLock MealPlanAiParseResult.Failed
+                try {
+                    val rawOutput = engine.generate(
+                        systemInstruction = MealPlanAiPrompt.systemInstruction(now),
+                        userPrompt = MealPlanAiPrompt.userPrompt(input),
+                        imageJpegs = emptyList(),
+                        maxOutputTokens = MealPlanAiPrompt.MAX_OUTPUT_TOKENS,
+                        temperature = MealPlanAiPrompt.TEMPERATURE
+                    )
+                    MealPlanAiResponseParser.parse(rawOutput, today = now.toLocalDate())
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logWarning("On-device meal plan parsing failed", e)
+                    MealPlanAiParseResult.Failed
+                } finally {
+                    scheduleIdleUnloadLocked()
+                }
+            }
         }
     }
 

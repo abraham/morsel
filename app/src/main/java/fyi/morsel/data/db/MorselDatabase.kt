@@ -16,13 +16,17 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         ItemPhotoEntity::class,
         EntryDraftEntity::class,
         EntryDraftItemEntity::class,
-        SavedPlaceEntity::class
+        SavedPlaceEntity::class,
+        PlannedEntryEntity::class,
+        PlannedEntryItemEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 abstract class MorselDatabase : RoomDatabase() {
     abstract fun entryDao(): EntryDao
+
+    abstract fun plannedEntryDao(): PlannedEntryDao
 
     private var keying: SqlCipherKeying? = null
 
@@ -409,6 +413,64 @@ abstract class MorselDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `planned_entries` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `uuid` TEXT NOT NULL,
+                        `batch_id` TEXT,
+                        `planned_date` TEXT NOT NULL,
+                        `slot` TEXT NOT NULL,
+                        `planned_time` TEXT,
+                        `status` TEXT NOT NULL DEFAULT 'PLANNED',
+                        `logged_entry_id` INTEGER,
+                        `logged_as_planned` INTEGER,
+                        `created_at` INTEGER NOT NULL,
+                        `updated_at` INTEGER NOT NULL,
+                        FOREIGN KEY(`logged_entry_id`) REFERENCES `entries`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `idx_planned_entries_uuid` ON `planned_entries` (`uuid`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `idx_planned_entries_date_status` " +
+                        "ON `planned_entries` (`planned_date`, `status`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `idx_planned_entries_batch_id` ON `planned_entries` (`batch_id`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `idx_planned_entries_logged_entry_id` " +
+                        "ON `planned_entries` (`logged_entry_id`)"
+                )
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `planned_entry_items` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `planned_entry_id` INTEGER NOT NULL,
+                        `position` INTEGER NOT NULL,
+                        `type` TEXT NOT NULL DEFAULT 'FOOD',
+                        `description` TEXT NOT NULL,
+                        FOREIGN KEY(`planned_entry_id`) REFERENCES `planned_entries`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `idx_planned_entry_items_entry_id` " +
+                        "ON `planned_entry_items` (`planned_entry_id`)"
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_planned_entry_items_planned_entry_id_position` " +
+                        "ON `planned_entry_items` (`planned_entry_id`, `position`)"
+                )
+            }
+        }
+
         fun create(
             context: Context,
             keyProvider: DatabaseKeyProvider,
@@ -426,7 +488,7 @@ abstract class MorselDatabase : RoomDatabase() {
 
             return Room.databaseBuilder(appContext, MorselDatabase::class.java, databaseName)
                 .openHelperFactory(factory)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 // No -wal/-shm sidecar files left lingering next to the database.
                 .setJournalMode(JournalMode.TRUNCATE)
                 .addCallback(TruncateJournalCallback)

@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -71,6 +72,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.app.ActivityCompat
@@ -84,7 +86,9 @@ import fyi.morsel.R
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.photo.EncryptedPhotoRequest
 import fyi.morsel.ui.common.DarkSystemBarsEffect
+import fyi.morsel.ui.common.labelRes
 import fyi.morsel.ui.common.openAppSettings
+import fyi.morsel.ui.editor.PlannedEntryBannerUiState
 import java.util.concurrent.Executor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
@@ -103,7 +107,9 @@ fun CaptureScreen(
     onNext: (List<String>) -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
-    itemType: ItemType = ItemType.FOOD
+    itemType: ItemType = ItemType.FOOD,
+    plannedBanner: PlannedEntryBannerUiState? = null,
+    onLogPlannedNow: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val activity = LocalActivity.current
@@ -194,72 +200,128 @@ fun CaptureScreen(
             )
         }
 
-        // Top overlay: Close, photo counter, Skip / Next
-        Row(
+        // Top overlay: Close, photo counter, Skip / Next, plus optional planned-meal banner.
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 8.dp)
                 .align(Alignment.TopCenter),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            IconButton(
-                onClick = onCancel,
-                colors = IconButtonDefaults.iconButtonColors(
-                    containerColor = Color.Black.copy(alpha = 0.45f),
-                    contentColor = Color.White
-                )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.Filled.Close,
-                    contentDescription = stringResource(R.string.capture_close_cd)
-                )
-            }
-
-            val counterCd = pluralStringResource(
-                R.plurals.capture_counter_cd,
-                uiState.maxPhotos,
-                uiState.photoFileNames.size,
-                uiState.maxPhotos
-            )
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = Color.Black.copy(alpha = 0.55f),
-                modifier = Modifier.semantics {
-                    contentDescription = counterCd
-                    liveRegion = LiveRegionMode.Polite
-                }
-            ) {
-                Text(
-                    text = stringResource(
-                        R.string.capture_counter,
-                        uiState.photoFileNames.size,
-                        uiState.maxPhotos
-                    ),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color.White,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                )
-            }
-
-            if (uiState.photoFileNames.isEmpty() && !returnToEditor) {
-                TextButton(onClick = onSkip) {
-                    Text(
-                        text = stringResource(R.string.capture_skip_photo),
-                        color = Color.White
+                IconButton(
+                    onClick = onCancel,
+                    colors = IconButtonDefaults.iconButtonColors(
+                        containerColor = Color.Black.copy(alpha = 0.45f),
+                        contentColor = Color.White
+                    )
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = stringResource(R.string.capture_close_cd)
                     )
                 }
-            } else {
-                Button(
-                    onClick = { onNext(uiState.photoFileNames) },
-                    enabled = uiState.photoFileNames.isNotEmpty() && !uiState.isProcessing
+
+                val counterCd = pluralStringResource(
+                    R.plurals.capture_counter_cd,
+                    uiState.maxPhotos,
+                    uiState.photoFileNames.size,
+                    uiState.maxPhotos
+                )
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = Color.Black.copy(alpha = 0.55f),
+                    modifier = Modifier.semantics {
+                        contentDescription = counterCd
+                        liveRegion = LiveRegionMode.Polite
+                    }
                 ) {
                     Text(
                         text = stringResource(
-                            if (returnToEditor) R.string.capture_done else R.string.action_next
-                        )
+                            R.string.capture_counter,
+                            uiState.photoFileNames.size,
+                            uiState.maxPhotos
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                     )
+                }
+
+                if (uiState.photoFileNames.isEmpty() && !returnToEditor) {
+                    TextButton(onClick = onSkip) {
+                        Text(
+                            text = stringResource(R.string.capture_skip_photo),
+                            color = Color.White
+                        )
+                    }
+                } else {
+                    Button(
+                        onClick = { onNext(uiState.photoFileNames) },
+                        enabled = uiState.photoFileNames.isNotEmpty() && !uiState.isProcessing
+                    ) {
+                        Text(
+                            text = stringResource(
+                                if (returnToEditor) R.string.capture_done else R.string.action_next
+                            )
+                        )
+                    }
+                }
+            }
+
+            if (plannedBanner != null && !returnToEditor) {
+                val slotLabel = stringResource(plannedBanner.slot.labelRes())
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color.Black.copy(alpha = 0.72f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.planned_banner_title, slotLabel),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = plannedBanner.itemSummaries.joinToString(separator = " · "),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.85f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        TextButton(
+                            onClick = onLogPlannedNow,
+                            enabled = !uiState.isProcessing,
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.planned_banner_log_now),
+                                color = Color.White
+                            )
+                        }
+                    }
                 }
             }
         }

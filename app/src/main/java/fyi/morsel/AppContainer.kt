@@ -5,6 +5,7 @@ import android.util.Log
 import coil3.ImageLoader
 import fyi.morsel.data.EncryptedStorage
 import fyi.morsel.data.EntryRepository
+import fyi.morsel.data.PlannedEntryRepository
 import fyi.morsel.data.RoomTransactionRunner
 import fyi.morsel.data.StorageStatus
 import fyi.morsel.data.ai.AiPreferencesStore
@@ -15,6 +16,7 @@ import fyi.morsel.data.ai.DefaultNpuCapabilityDetector
 import fyi.morsel.data.ai.GemmaModelDownloader
 import fyi.morsel.data.ai.GemmaPhotoAnalyzer
 import fyi.morsel.data.ai.LiteRtLmPhotoInferenceBackend
+import fyi.morsel.data.ai.MealPlanAiParser
 import fyi.morsel.data.ai.NpuCapabilityDetector
 import fyi.morsel.data.ai.NpuRuntimeLibraryDirectory
 import fyi.morsel.data.ai.PhotoAnalyzer
@@ -105,6 +107,15 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
         )
     }
 
+    val plannedEntryRepository: PlannedEntryRepository by lazy {
+        PlannedEntryRepository(
+            plannedEntryDao = database.plannedEntryDao(),
+            entryRepository = entryRepository,
+            transactionRunner = RoomTransactionRunner(database),
+            clock = clock
+        )
+    }
+
     private val photoKeysetSource: WrappedPhotoKeysetSource by lazy {
         WrappedPhotoKeysetSource.create(appContext, photosDirectory)
     }
@@ -160,7 +171,7 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
 
     private val npuLibsRootDirectory = NpuRuntimeLibraryDirectory.rootDirectory(appContext)
 
-    val photoAnalyzer: PhotoAnalyzer by lazy {
+    private val gemmaInferenceOwner: GemmaPhotoAnalyzer by lazy {
         GemmaPhotoAnalyzer(
             npuCapabilityDetector = npuCapabilityDetector,
             downloader = gemmaModelDownloader,
@@ -172,6 +183,12 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             )
         )
     }
+
+    val photoAnalyzer: PhotoAnalyzer
+        get() = gemmaInferenceOwner
+
+    val mealPlanAiParser: MealPlanAiParser
+        get() = gemmaInferenceOwner
 
     val storage = EncryptedStorage(
         openDatabase = { database.openHelper.writableDatabase },

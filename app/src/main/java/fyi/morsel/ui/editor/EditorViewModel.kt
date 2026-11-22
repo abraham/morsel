@@ -17,6 +17,8 @@ import fyi.morsel.data.ItemType
 import fyi.morsel.data.LogEntry
 import fyi.morsel.data.NewItemInput
 import fyi.morsel.data.Origin
+import fyi.morsel.data.PlannedEntryRepository
+import fyi.morsel.data.PlannedEntryStatus
 import fyi.morsel.data.UpdateItemInput
 import fyi.morsel.data.ai.AiPreferencesStore
 import fyi.morsel.data.ai.ItemTypeConfidence
@@ -26,6 +28,8 @@ import fyi.morsel.data.photo.PhotoStore
 import fyi.morsel.data.photo.fitPhotos
 import java.time.Clock
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import java.util.UUID
@@ -49,6 +53,8 @@ enum class PhotoAnalysisError {
 }
 
 data class DescriptionUndoEvent(val eventId: Long, val itemIndex: Int, val previousDescription: String)
+
+data class PlannedEntryBannerUiState(val plannedEntryId: Long, val slot: EntrySlot, val itemSummaries: List<String>)
 
 data class EditorItemUiState(
     val localId: Int,
@@ -78,6 +84,7 @@ data class EditorUiState(
     val createdAt: Instant? = null,
     val updatedAt: Instant? = null,
     val items: List<EditorItemUiState> = listOf(EditorItemUiState(localId = 0)),
+    val plannedBanner: PlannedEntryBannerUiState? = null,
     val hasUnsavedChanges: Boolean = false,
     val actionError: EditorActionError? = null,
     val pendingDescriptionUndo: DescriptionUndoEvent? = null
@@ -108,6 +115,7 @@ enum class EditorActionError {
 
 sealed interface EditorEvent {
     data object Saved : EditorEvent
+    data class SavedFromPlan(val plannedEntryId: Long) : EditorEvent
     data class Deleted(val entry: LogEntry) : EditorEvent
     data object NotFound : EditorEvent
 }
@@ -132,7 +140,10 @@ class EditorViewModel(
     private val locale: Locale = Locale.getDefault(),
     initialPhotoFileNames: List<String> = emptyList(),
     private val clock: Clock = Clock.systemUTC(),
-    private val savedStateHandle: SavedStateHandle
+    private val savedStateHandle: SavedStateHandle,
+    private val plannedEntryId: Long? = null,
+    private val plannedEntryRepository: PlannedEntryRepository? = null,
+    private val zoneId: ZoneId = ZoneId.systemDefault()
 ) : ViewModel() {
     // Unsaved edits must survive process death, which is common while the external Photo Picker is in the
     // foreground. SavedStateHandle bundles pass through system_server unencrypted, so they only hold an
@@ -142,6 +153,7 @@ class EditorViewModel(
     private val draftId: String = savedStateHandle.get<String>(KEY_DRAFT_ID)
         ?: UUID.randomUUID().toString().also { savedStateHandle[KEY_DRAFT_ID] = it }
 
+    private var activePlannedEntryId: Long? = null
     private var nextLocalItemId = 0
     private var baselineSlot: EntrySlot? = initialSlot
     private var initialConsumedAt: Instant = clock.instant().truncatedTo(ChronoUnit.MILLIS)
@@ -172,8 +184,10 @@ class EditorViewModel(
     // Photos returned from the camera while loadEntry/restoreDraft is still in flight.
     private val pendingCameraAdditions = mutableListOf<Pair<Int, List<String>>>()
 
+    private val shouldLoadPlannedEntry = entryId == null && plannedEntryId != null && plannedEntryRepository != null
+
     private val _uiState = MutableStateFlow(
-        if (entryId == null && !isRestoredSession) {
+        if (entryId == null && !isRestoredSession && !shouldLoadPlannedEntry) {
             val firstItem = EditorItemUiState(
                 localId = nextLocalItemId++,
                 itemType = initialItemType,
@@ -240,6 +254,8 @@ class EditorViewModel(
     init {
         if (entryId != null) {
             loadEntry(entryId)
+        } else if (shouldLoadPlannedEntry && plannedEntryId != null) {
+            loadPlannedEntry(plannedEntryId)
         } else if (isRestoredSession) {
             restoreNewEntryDraft()
         }
@@ -794,8 +810,29 @@ class EditorViewModel(
         _uiState.update { it.copy(isSaving = true, actionError = null) }
         viewModelScope.launch {
             try {
+                var loggedFromPlanId: Long? = null
                 val removedPhotoFileNames = draftMutex.withLock {
-                    val removed = if (entryId == null) {
+                    val planId = activePlannedEntryId
+                    val planRepo = plannedEntryRepository
+                    val removed = if (entryId == null && planId != null && planRepo != null) {
+                        planRepo.logPlannedEntryFromEditor(
+                            plannedEntryId = planId,
+                            slot = state.slot,
+                            consumedAt = state.consumedAt,
+                            location = state.location,
+                            items = state.items.map { item ->
+                                NewItemInput(
+                                    type = item.itemType,
+                                    origin = item.origin,
+                                    description = item.description,
+                                    photoFileNames = item.photoFileNames
+                                )
+                            },
+                            discardDraftId = draftId
+                        )
+                        loggedFromPlanId = planId
+                        emptyList()
+                    } else if (entryId == null) {
                         entryRepository.createEntry(
                             slot = state.slot,
                             consumedAt = state.consumedAt,
@@ -837,7 +874,47 @@ class EditorViewModel(
                 }
                 uncommittedPhotoFileNames.clear()
                 savedStateHandle[KEY_DRAFT_UNCOMMITTED_PHOTOS] = ArrayList<String>()
-                _events.send(EditorEvent.Saved)
+                val savedPlanId = loggedFromPlanId
+                if (savedPlanId != null) {
+                    _events.send(EditorEvent.SavedFromPlan(savedPlanId))
+                } else {
+                    _events.send(EditorEvent.Saved)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _uiState.update { it.copy(actionError = EditorActionError.SaveFailed) }
+            } finally {
+                _uiState.update { it.copy(isSaving = false) }
+            }
+        }
+    }
+
+    /** Logs the linked planned entry immediately as planned, discarding any unsaved editor draft or photos. */
+    fun logPlannedEntryNow() {
+        val planId = activePlannedEntryId ?: return
+        val planRepo = plannedEntryRepository ?: return
+        if (_uiState.value.isSaving || _uiState.value.isLoading) return
+
+        cancelAllPhotoAnalyses()
+        _uiState.update { it.copy(isSaving = true, actionError = null) }
+        viewModelScope.launch {
+            try {
+                draftMutex.withLock {
+                    planRepo.logPlannedEntry(
+                        plannedEntryId = planId,
+                        zoneId = zoneId,
+                        discardDraftId = draftId
+                    )
+                    draftClosed = true
+                }
+                val toDelete = uncommittedPhotoFileNames.toList()
+                uncommittedPhotoFileNames.clear()
+                savedStateHandle[KEY_DRAFT_UNCOMMITTED_PHOTOS] = ArrayList<String>()
+                if (toDelete.isNotEmpty()) {
+                    photoStore?.deletePhotos(toDelete)
+                }
+                _events.send(EditorEvent.SavedFromPlan(planId))
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -898,6 +975,92 @@ class EditorViewModel(
             )
         }
         persistDraft()
+    }
+
+    private fun loadPlannedEntry(id: Long) {
+        viewModelScope.launch {
+            val plan = plannedEntryRepository?.getPlannedEntry(id)
+                ?.takeIf { it.status == PlannedEntryStatus.PLANNED }
+            if (plan == null) {
+                // Plan was already logged, skipped, or deleted; fall back to normal new-entry flow.
+                restoreNewEntryDraft()
+                return@launch
+            }
+            activePlannedEntryId = plan.id
+            val today = LocalDate.now(clock.withZone(zoneId))
+            val defaultConsumedAt = if (plan.plannedDate == today) {
+                clock.instant().truncatedTo(ChronoUnit.MILLIS)
+            } else {
+                plan.plannedDate.atTime(plan.effectiveTime).atZone(zoneId).toInstant()
+            }
+            baselineSlot = plan.slot
+            initialConsumedAt = defaultConsumedAt
+            initialLocation = null
+            val sortedPlanItems = plan.items.sortedBy { it.position }
+            baselineItems = sortedPlanItems.map { item ->
+                BaselineItemSnapshot(
+                    existingItemId = null,
+                    type = item.type,
+                    origin = null,
+                    description = item.description.trim(),
+                    photoFileNames = emptyList()
+                )
+            }
+
+            val draft = loadRestoredDraft()?.takeIf { it.entryId == null }
+            val slot = if (draft != null) draft.slot else plan.slot
+            val consumedAt = draft?.consumedAt ?: defaultConsumedAt
+            val location = draft?.location
+            val loadedItems = if (draft != null && draft.items.isNotEmpty()) {
+                draft.items.map { item ->
+                    EditorItemUiState(
+                        localId = nextLocalItemId++,
+                        existingItemId = null,
+                        itemType = item.type,
+                        origin = item.origin,
+                        description = item.description,
+                        photoFileNames = item.photoFileNames,
+                        canAnalyzePhotos = aiAvailable && item.photoFileNames.isNotEmpty()
+                    )
+                }
+            } else {
+                sortedPlanItems.mapIndexed { index, item ->
+                    val attachedPhotos = if (index == 0) initialUncommitted else emptyList()
+                    EditorItemUiState(
+                        localId = nextLocalItemId++,
+                        existingItemId = null,
+                        itemType = item.type,
+                        origin = null,
+                        description = item.description,
+                        photoFileNames = attachedPhotos,
+                        canAnalyzePhotos = aiAvailable && attachedPhotos.isNotEmpty()
+                    )
+                }
+            }
+            val hadPendingCamera = pendingCameraAdditions.isNotEmpty()
+            val mergedItems = applyPendingCameraAdditions(loadedItems)
+            _uiState.value = EditorUiState(
+                isEditMode = false,
+                isLoading = false,
+                slot = slot,
+                consumedAt = consumedAt,
+                location = location,
+                items = mergedItems,
+                plannedBanner = PlannedEntryBannerUiState(
+                    plannedEntryId = plan.id,
+                    slot = plan.slot,
+                    itemSummaries = sortedPlanItems.map { it.description }
+                ),
+                hasUnsavedChanges = hasChanges(
+                    slot = slot,
+                    consumedAt = consumedAt,
+                    location = location,
+                    items = mergedItems
+                )
+            )
+            if (hadPendingCamera || initialUncommitted.isNotEmpty()) persistDraft()
+            maybeStartAutoAnalysisForAll()
+        }
     }
 
     private fun restoreNewEntryDraft() {
@@ -1082,7 +1245,7 @@ class EditorViewModel(
         consumedAt: Instant,
         location: EntryLocation?,
         items: List<EditorItemUiState>
-    ): Boolean = if (entryId == null) {
+    ): Boolean = if (entryId == null && activePlannedEntryId == null) {
         slot != baselineSlot ||
             consumedAt != initialConsumedAt ||
             location != null ||
@@ -1123,7 +1286,10 @@ class EditorViewModel(
             aiPreferencesStore: AiPreferencesStore? = null,
             locale: Locale = Locale.getDefault(),
             initialPhotoFileNames: List<String> = emptyList(),
-            clock: Clock = Clock.systemUTC()
+            clock: Clock = Clock.systemUTC(),
+            plannedEntryId: Long? = null,
+            plannedEntryRepository: PlannedEntryRepository? = null,
+            zoneId: ZoneId = ZoneId.systemDefault()
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 EditorViewModel(
@@ -1138,7 +1304,10 @@ class EditorViewModel(
                     locale = locale,
                     initialPhotoFileNames = initialPhotoFileNames,
                     clock = clock,
-                    savedStateHandle = createSavedStateHandle()
+                    savedStateHandle = createSavedStateHandle(),
+                    plannedEntryId = plannedEntryId,
+                    plannedEntryRepository = plannedEntryRepository,
+                    zoneId = zoneId
                 )
             }
         }

@@ -2,14 +2,18 @@ package fyi.morsel.data
 
 import androidx.annotation.Keep
 import java.time.Instant
+import java.time.LocalTime
 
 @Keep
-enum class EntrySlot {
-    BREAKFAST,
-    MORNING_SNACK,
-    LUNCH,
-    AFTERNOON_SNACK,
-    DINNER
+enum class EntrySlot(val defaultHour: Int, val defaultMinute: Int) {
+    BREAKFAST(defaultHour = 8, defaultMinute = 0),
+    MORNING_SNACK(defaultHour = 10, defaultMinute = 30),
+    LUNCH(defaultHour = 12, defaultMinute = 0),
+    AFTERNOON_SNACK(defaultHour = 15, defaultMinute = 30),
+    DINNER(defaultHour = 18, defaultMinute = 0);
+
+    val defaultTime: LocalTime
+        get() = LocalTime.of(defaultHour, defaultMinute)
 }
 
 @Keep

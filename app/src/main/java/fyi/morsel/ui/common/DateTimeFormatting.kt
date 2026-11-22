@@ -114,7 +114,14 @@ object DateTimeFormatting {
      * Converts a local [Instant] into the UTC-midnight epoch millis expected by Material 3 DatePicker.
      */
     fun toDatePickerUtcMillis(instant: Instant, zoneId: ZoneId): Long =
-        instant.atZone(zoneId).toLocalDate().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        toDatePickerUtcMillis(instant.atZone(zoneId).toLocalDate())
+
+    /** Converts a civil [LocalDate] into the UTC-midnight epoch millis expected by Material 3 DatePicker. */
+    fun toDatePickerUtcMillis(date: LocalDate): Long = date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+
+    /** Converts a Material 3 DatePicker UTC-midnight epoch millis selection into a civil [LocalDate]. */
+    fun fromDatePickerUtcMillis(utcDateMillis: Long): LocalDate =
+        Instant.ofEpochMilli(utcDateMillis).atZone(ZoneOffset.UTC).toLocalDate()
 
     /**
      * Combines a Material 3 DatePicker UTC-midnight selection with a local hour/minute into an [Instant].

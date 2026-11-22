@@ -151,7 +151,8 @@ fun EditorScreen(
     onAcceptSuggestedItemType: (Int) -> Unit = {},
     onDismissSuggestedItemType: (Int) -> Unit = {},
     onUndoDescriptionReplace: () -> Unit = {},
-    onDismissDescriptionUndo: (Long) -> Unit = {}
+    onDismissDescriptionUndo: (Long) -> Unit = {},
+    onLogPlannedNow: () -> Unit = {}
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val descriptionUpdatedMessage = stringResource(R.string.editor_ai_description_updated)
@@ -219,10 +220,12 @@ fun EditorScreen(
     }
 
     // Focus the description once for a new single-item entry; not again after rotation, which would
-    // reopen a keyboard the user dismissed.
+    // reopen a keyboard the user dismissed, and not when prefilled from a planned meal.
     var hasAutoFocused by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(uiState.isEditMode, uiState.isLoading) {
-        if (!hasAutoFocused && !uiState.isEditMode && !uiState.isLoading && uiState.isSingleItem) {
+    LaunchedEffect(uiState.isEditMode, uiState.isLoading, uiState.plannedBanner) {
+        if (!hasAutoFocused && !uiState.isEditMode && !uiState.isLoading &&
+            uiState.isSingleItem && uiState.plannedBanner == null
+        ) {
             focusRequester.requestFocus()
             hasAutoFocused = true
         }
@@ -339,6 +342,14 @@ fun EditorScreen(
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                    )
+                }
+
+                uiState.plannedBanner?.let { banner ->
+                    EditorPlannedBanner(
+                        banner = banner,
+                        enabled = !uiState.isSaving && !uiState.isImportingPhoto,
+                        onLogNow = onLogPlannedNow
                     )
                 }
 
@@ -774,6 +785,60 @@ private fun OriginSelector(selectedOrigin: Origin?, enabled: Boolean, onSelectOr
                     enabled = enabled,
                     label = { Text(text = stringResource(origin.labelRes())) },
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditorPlannedBanner(banner: PlannedEntryBannerUiState, enabled: Boolean, onLogNow: () -> Unit) {
+    val slotLabel = stringResource(banner.slot.labelRes())
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_calendar_plan),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.size(18.dp)
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.planned_banner_title, slotLabel),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = banner.itemSummaries.joinToString(separator = " · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            TextButton(
+                onClick = onLogNow,
+                enabled = enabled,
+                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.planned_banner_log_now),
+                    color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
             }
         }

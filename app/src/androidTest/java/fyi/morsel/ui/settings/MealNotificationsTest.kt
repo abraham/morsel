@@ -10,7 +10,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -29,6 +30,9 @@ import fyi.morsel.data.EntryRepository
 import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.NewItemInput
+import fyi.morsel.data.PlannedEntryRepository
+import fyi.morsel.data.PlannedEntryStatus
+import fyi.morsel.data.PlannedItemInput
 import fyi.morsel.data.RoomTransactionRunner
 import fyi.morsel.data.db.MorselDatabase
 import fyi.morsel.data.notifications.InMemoryMealReminderStore
@@ -38,9 +42,11 @@ import fyi.morsel.data.notifications.SharedPreferencesMealReminderStore
 import fyi.morsel.ui.theme.MorselTheme
 import java.time.Clock
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneOffset
 import java.util.UUID
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.hamcrest.CoreMatchers.allOf
 import org.hamcrest.Description
@@ -65,6 +71,7 @@ class MealNotificationsTest {
     private lateinit var context: Context
     private lateinit var database: MorselDatabase
     private lateinit var repository: EntryRepository
+    private lateinit var plannedEntryRepository: PlannedEntryRepository
     private val fixedClock = Clock.fixed(Instant.parse("2026-11-21T12:00:00Z"), ZoneOffset.UTC)
 
     @Before
@@ -91,7 +98,14 @@ class MealNotificationsTest {
         composeRule.enableAccessibilityChecks(validator)
         context = ApplicationProvider.getApplicationContext()
         database = Room.inMemoryDatabaseBuilder(context, MorselDatabase::class.java).build()
-        repository = EntryRepository(database.entryDao(), RoomTransactionRunner(database), fixedClock)
+        val txRunner = RoomTransactionRunner(database)
+        repository = EntryRepository(database.entryDao(), txRunner, fixedClock)
+        plannedEntryRepository = PlannedEntryRepository(
+            plannedEntryDao = database.plannedEntryDao(),
+            entryRepository = repository,
+            transactionRunner = txRunner,
+            clock = fixedClock
+        )
     }
 
     @After
@@ -233,5 +247,73 @@ class MealNotificationsTest {
         // Pressing Back returns to the Log home screen underneath.
         composeRule.onNodeWithContentDescription("Back").performClick()
         composeRule.onNodeWithText("Nothing logged yet").assertIsDisplayed()
+    }
+
+    @Test
+    fun reminderDeepLinkWithMatchingPlannedEntry_prefillsEditorAndKeepsNotificationPrivate() {
+        val today = LocalDate.of(2026, 11, 21)
+        val planId = runBlocking {
+            plannedEntryRepository.createPlannedEntries(
+                dates = listOf(today),
+                slot = EntrySlot.BREAKFAST,
+                items = listOf(
+                    PlannedItemInput(ItemType.FOOD, "Granola, frozen blueberries, and greek yogurt")
+                )
+            ).plannedEntryIds.single()
+        }
+
+        // Planned entries must never suppress meal reminders or leak into notification copy.
+        assertFalse(
+            runBlocking {
+                repository.hasFoodConsumedBetween(
+                    Instant.parse("2026-11-21T06:00:00Z"),
+                    Instant.parse("2026-11-21T12:00:00Z")
+                )
+            }
+        )
+        val notification = MealReminderNotifications.buildNotification(context, MealReminderSlot.BREAKFAST)
+        val notifTitle = notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+        val notifText = notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+        assertFalse(notifTitle.contains("Granola", ignoreCase = true))
+        assertFalse(notifText.contains("Granola", ignoreCase = true))
+        assertEquals(NotificationCompat.VISIBILITY_PRIVATE, notification.visibility)
+
+        var trigger by mutableIntStateOf(1)
+        composeRule.setContent {
+            MorselTheme(dynamicColor = false) {
+                MorselApp(
+                    entryRepository = repository,
+                    plannedEntryRepository = plannedEntryRepository,
+                    logFoodTrigger = trigger,
+                    logFoodSlot = EntrySlot.BREAKFAST,
+                    onLogFoodTriggerConsumed = { trigger = 0 },
+                    clock = fixedClock,
+                    fixedZoneId = ZoneOffset.UTC
+                )
+            }
+        }
+
+        // Editor opens prefilled with the matching planned Breakfast and offers 1-tap "Log now".
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithText("Planned · Breakfast").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Planned · Breakfast").assertIsDisplayed()
+        composeRule.onNodeWithText("Log now").assertIsDisplayed().performClick()
+
+        // Returns to LogScreen with the entry logged and the planned entry marked LOGGED.
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithText("Meal logged").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Meal logged").assertIsDisplayed()
+        assertEquals(
+            PlannedEntryStatus.LOGGED,
+            runBlocking { plannedEntryRepository.getPlannedEntry(planId)!!.status }
+        )
+        assertEquals(
+            "Granola, frozen blueberries, and greek yogurt",
+            runBlocking { repository.observeEntries().first().single().items.single().description }
+        )
+        composeRule.waitForIdle()
     }
 }

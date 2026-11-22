@@ -9,6 +9,11 @@ import fyi.morsel.data.db.EntryWithItemsAndPhotos
 import fyi.morsel.data.db.ItemEntity
 import fyi.morsel.data.db.ItemPhotoEntity
 import fyi.morsel.data.db.ItemWithPhotos
+import fyi.morsel.data.db.PlannedEntryDao
+import fyi.morsel.data.db.PlannedEntryEntity
+import fyi.morsel.data.db.PlannedEntryItemEntity
+import fyi.morsel.data.db.PlannedEntryWithItems
+import fyi.morsel.data.db.RecentItemCandidateRow
 import fyi.morsel.data.db.SavedPlaceEntity
 import java.time.Clock
 import java.time.Duration
@@ -39,14 +44,14 @@ class RecordingTransactionRunner : TransactionRunner {
     }
 }
 
-class FakeEntryDao : EntryDao {
+class FakeEntryDao(private val onEntryDeleted: (Long) -> Unit = {}) : EntryDao {
     private var nextEntryId = 1L
     private var nextItemId = 1L
     private var nextPhotoId = 1L
     private var nextDraftItemId = 1L
     private var nextSavedPlaceId = 1L
-    private val entries = LinkedHashMap<Long, EntryEntity>()
-    private val items = LinkedHashMap<Long, ItemEntity>()
+    internal val entries = LinkedHashMap<Long, EntryEntity>()
+    internal val items = LinkedHashMap<Long, ItemEntity>()
     private val photos = ArrayList<ItemPhotoEntity>()
     private val savedPlaces = LinkedHashMap<Long, SavedPlaceEntity>()
     val drafts = LinkedHashMap<String, EntryDraftEntity>()
@@ -99,6 +104,7 @@ class FakeEntryDao : EntryDao {
         val removedItemIds = items.values.filter { it.entryId == removed.id }.map { it.id }.toSet()
         removedItemIds.forEach(items::remove)
         photos.removeAll { it.itemId in removedItemIds }
+        onEntryDeleted(entryId)
         notifyChanged()
         return 1
     }
@@ -272,6 +278,191 @@ class FakeEntryDao : EntryDao {
                 }
         )
     }
+
+    private fun notifyChanged() {
+        state.value += 1
+    }
+}
+
+class FakePlannedEntryDao(private val entryDao: FakeEntryDao? = null) : PlannedEntryDao {
+    private var nextPlannedEntryId = 1L
+    private var nextPlannedItemId = 1L
+    private val plannedEntries = LinkedHashMap<Long, PlannedEntryEntity>()
+    private val plannedItems = ArrayList<PlannedEntryItemEntity>()
+    private val state = MutableStateFlow(0)
+
+    /** Mirrors SQLite's `FOREIGN KEY(logged_entry_id) REFERENCES entries(id) ON DELETE SET NULL`. */
+    fun onLoggedEntryDeleted(entryId: Long) {
+        var changed = false
+        for ((id, entry) in plannedEntries) {
+            if (entry.loggedEntryId == entryId) {
+                plannedEntries[id] = entry.copy(loggedEntryId = null)
+                changed = true
+            }
+        }
+        if (changed) notifyChanged()
+    }
+
+    override fun observeAllPlannedEntries(): Flow<List<PlannedEntryWithItems>> = state.map {
+        plannedEntries.values
+            .sortedWith(
+                compareByDescending<PlannedEntryEntity> { it.plannedDate }
+                    .thenBy { it.createdAt }
+                    .thenBy { it.id }
+            )
+            .map(::snapshot)
+    }
+
+    override fun observeVisiblePlannedEntries(minDateIso: String): Flow<List<PlannedEntryWithItems>> = state.map {
+        plannedEntries.values
+            .filter { it.status == PlannedEntryStatus.PLANNED.name && it.plannedDate >= minDateIso }
+            .sortedWith(
+                compareByDescending<PlannedEntryEntity> { it.plannedDate }
+                    .thenBy { it.createdAt }
+                    .thenBy { it.id }
+            )
+            .map(::snapshot)
+    }
+
+    override fun observePlannedEntriesInDateRange(
+        startDateIso: String,
+        endDateIso: String
+    ): Flow<List<PlannedEntryWithItems>> = state.map {
+        plannedEntries.values
+            .filter { it.plannedDate >= startDateIso && it.plannedDate <= endDateIso }
+            .sortedWith(
+                compareBy<PlannedEntryEntity> { it.plannedDate }
+                    .thenBy { it.createdAt }
+                    .thenBy { it.id }
+            )
+            .map(::snapshot)
+    }
+
+    override fun observePlannedEntry(plannedEntryId: Long): Flow<PlannedEntryWithItems?> = state.map {
+        plannedEntries[plannedEntryId]?.let(::snapshot)
+    }
+
+    override suspend fun getPlannedEntry(plannedEntryId: Long): PlannedEntryWithItems? =
+        plannedEntries[plannedEntryId]?.let(::snapshot)
+
+    override suspend fun getPlannedEntriesByBatchId(batchId: String): List<PlannedEntryWithItems> =
+        plannedEntries.values
+            .filter { it.batchId == batchId }
+            .sortedWith(compareBy<PlannedEntryEntity> { it.plannedDate }.thenBy { it.id })
+            .map(::snapshot)
+
+    override suspend fun getPlannedForDateAndSlot(plannedDateIso: String, slot: String): List<PlannedEntryWithItems> =
+        plannedEntries.values
+            .filter {
+                it.plannedDate == plannedDateIso &&
+                    it.slot == slot &&
+                    it.status == PlannedEntryStatus.PLANNED.name
+            }
+            .sortedWith(compareBy<PlannedEntryEntity> { it.createdAt }.thenBy { it.id })
+            .map(::snapshot)
+
+    override suspend fun getPlannedEntryByLoggedEntryId(loggedEntryId: Long): PlannedEntryWithItems? =
+        plannedEntries.values.firstOrNull { it.loggedEntryId == loggedEntryId }?.let(::snapshot)
+
+    override suspend fun insertPlannedEntry(entry: PlannedEntryEntity): Long {
+        val assignedId = if (entry.id > 0) entry.id else nextPlannedEntryId++
+        if (assignedId >= nextPlannedEntryId) nextPlannedEntryId = assignedId + 1
+        check(!plannedEntries.containsKey(assignedId)) { "Duplicate planned entry id: $assignedId" }
+        check(plannedEntries.values.none { it.uuid == entry.uuid }) {
+            "UNIQUE constraint failed: planned_entries.uuid"
+        }
+        if (entry.loggedEntryId != null && entryDao != null) {
+            check(entryDao.entries.containsKey(entry.loggedEntryId)) {
+                "FOREIGN KEY constraint failed: planned_entries.logged_entry_id"
+            }
+        }
+        plannedEntries[assignedId] = entry.copy(id = assignedId)
+        notifyChanged()
+        return assignedId
+    }
+
+    override suspend fun updatePlannedEntry(entry: PlannedEntryEntity): Int {
+        if (!plannedEntries.containsKey(entry.id)) return 0
+        check(plannedEntries.values.none { it.id != entry.id && it.uuid == entry.uuid }) {
+            "UNIQUE constraint failed: planned_entries.uuid"
+        }
+        if (entry.loggedEntryId != null && entryDao != null) {
+            check(entryDao.entries.containsKey(entry.loggedEntryId)) {
+                "FOREIGN KEY constraint failed: planned_entries.logged_entry_id"
+            }
+        }
+        plannedEntries[entry.id] = entry
+        notifyChanged()
+        return 1
+    }
+
+    override suspend fun deletePlannedEntryById(plannedEntryId: Long): Int {
+        plannedEntries.remove(plannedEntryId) ?: return 0
+        plannedItems.removeAll { it.plannedEntryId == plannedEntryId }
+        notifyChanged()
+        return 1
+    }
+
+    override suspend fun deletePlannedEntriesByBatchId(batchId: String): Int {
+        val ids = plannedEntries.values.filter { it.batchId == batchId }.map { it.id }.toSet()
+        if (ids.isEmpty()) return 0
+        ids.forEach(plannedEntries::remove)
+        plannedItems.removeAll { it.plannedEntryId in ids }
+        notifyChanged()
+        return ids.size
+    }
+
+    override suspend fun insertPlannedEntryItems(items: List<PlannedEntryItemEntity>) {
+        for (item in items) {
+            check(plannedEntries.containsKey(item.plannedEntryId)) {
+                "Missing parent planned entry: ${item.plannedEntryId}"
+            }
+            check(plannedItems.none { it.plannedEntryId == item.plannedEntryId && it.position == item.position }) {
+                "UNIQUE constraint failed: planned_entry_items.planned_entry_id, position"
+            }
+            val assignedId = if (item.id > 0) item.id else nextPlannedItemId++
+            if (assignedId >= nextPlannedItemId) nextPlannedItemId = assignedId + 1
+            plannedItems.add(item.copy(id = assignedId))
+        }
+        notifyChanged()
+    }
+
+    override suspend fun deleteItemsForPlannedEntry(plannedEntryId: Long) {
+        plannedItems.removeAll { it.plannedEntryId == plannedEntryId }
+        notifyChanged()
+    }
+
+    override suspend fun getRecentItemCandidates(): List<RecentItemCandidateRow> {
+        val fromLogged = entryDao?.items?.values?.mapNotNull { item ->
+            val parent = entryDao.entries[item.entryId] ?: return@mapNotNull null
+            RecentItemCandidateRow(
+                description = item.description,
+                type = item.type,
+                slot = parent.slot,
+                timestampMillis = parent.consumedAt,
+                rowId = item.id
+            )
+        }.orEmpty()
+        val fromPlanned = plannedItems.mapNotNull { item ->
+            val parent = plannedEntries[item.plannedEntryId] ?: return@mapNotNull null
+            RecentItemCandidateRow(
+                description = item.description,
+                type = item.type,
+                slot = parent.slot,
+                timestampMillis = parent.updatedAt,
+                rowId = item.id
+            )
+        }
+        return (fromLogged + fromPlanned).sortedWith(
+            compareByDescending<RecentItemCandidateRow> { it.timestampMillis }
+                .thenByDescending { it.rowId }
+        )
+    }
+
+    private fun snapshot(entity: PlannedEntryEntity): PlannedEntryWithItems = PlannedEntryWithItems(
+        plannedEntry = entity,
+        items = plannedItems.filter { it.plannedEntryId == entity.id }.sortedBy { it.position }
+    )
 
     private fun notifyChanged() {
         state.value += 1

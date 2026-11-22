@@ -1,6 +1,9 @@
 package fyi.morsel.ui.log
 
+import android.text.format.DateFormat
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,8 +28,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -44,10 +49,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -70,12 +82,14 @@ import fyi.morsel.R
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.LogEntry
 import fyi.morsel.data.LogItem
+import fyi.morsel.data.PlannedEntry
 import fyi.morsel.data.photo.EncryptedPhotoRequest
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.DayHeaderLabel
 import fyi.morsel.ui.common.labelRes
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.Locale
 
 private const val MAX_WEEK_CHIPS_PER_DAY = 6
 private const val MAX_MONTH_DOTS = 4
@@ -93,8 +107,19 @@ internal fun DayCalendarList(
     onEntryClick: (Long) -> Unit,
     onAddItemToEntry: (Long) -> Unit,
     onDeleteEntry: (Long) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onLogPlannedEntry: (Long) -> Unit = {},
+    onLogPlannedWithPhoto: (PlannedEntry) -> Unit = {},
+    onOpenPlannedActions: (PlannedEntry) -> Unit = {},
+    onEditPlannedEntry: (Long) -> Unit = {},
+    onSkipPlannedEntry: (Long) -> Unit = {},
+    onDeletePlannedEntry: (Long) -> Unit = {},
+    onPlanForDate: ((LocalDate) -> Unit)? = null
 ) {
+    val context = LocalContext.current
+    val locale = LocalLocale.current.platformLocale
+    val is24Hour = remember(context) { DateFormat.is24HourFormat(context) }
+
     LazyColumn(
         state = listState,
         modifier = modifier,
@@ -109,11 +134,20 @@ internal fun DayCalendarList(
                 currentYear = today.year,
                 listState = listState,
                 zoneId = zoneId,
+                is24Hour = is24Hour,
+                locale = locale,
                 imageLoader = imageLoader,
                 isPinching = isPinching,
                 onEntryClick = onEntryClick,
                 onAddItemToEntry = onAddItemToEntry,
                 onDeleteEntry = onDeleteEntry,
+                onLogPlannedEntry = onLogPlannedEntry,
+                onLogPlannedWithPhoto = onLogPlannedWithPhoto,
+                onOpenPlannedActions = onOpenPlannedActions,
+                onEditPlannedEntry = onEditPlannedEntry,
+                onSkipPlannedEntry = onSkipPlannedEntry,
+                onDeletePlannedEntry = onDeletePlannedEntry,
+                onPlanForDate = onPlanForDate,
                 modifier = Modifier.animateItem()
             )
         }
@@ -126,11 +160,20 @@ private fun DayScheduleBlock(
     currentYear: Int,
     listState: LazyListState,
     zoneId: ZoneId,
+    is24Hour: Boolean,
+    locale: Locale,
     imageLoader: ImageLoader?,
     isPinching: Boolean,
     onEntryClick: (Long) -> Unit,
     onAddItemToEntry: (Long) -> Unit,
     onDeleteEntry: (Long) -> Unit,
+    onLogPlannedEntry: (Long) -> Unit,
+    onLogPlannedWithPhoto: (PlannedEntry) -> Unit,
+    onOpenPlannedActions: (PlannedEntry) -> Unit,
+    onEditPlannedEntry: (Long) -> Unit,
+    onSkipPlannedEntry: (Long) -> Unit,
+    onDeletePlannedEntry: (Long) -> Unit,
+    onPlanForDate: ((LocalDate) -> Unit)?,
     modifier: Modifier = Modifier
 ) {
     var monthHeaderHeightPx by remember { mutableIntStateOf(0) }
@@ -175,7 +218,7 @@ private fun DayScheduleBlock(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (section.entries.isEmpty() && section.isToday) {
+                if (section.entries.isEmpty() && section.plannedEntries.isEmpty() && section.isToday) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
@@ -189,6 +232,22 @@ private fun DayScheduleBlock(
                         )
                     }
                 } else {
+                    section.plannedEntries.forEach { plan ->
+                        PlannedDayEntryCard(
+                            plan = plan,
+                            isFuture = section.isFuture,
+                            is24Hour = is24Hour,
+                            locale = locale,
+                            swipeEnabled = !isPinching,
+                            onLogNow = { onLogPlannedEntry(plan.id) },
+                            onLogWithPhoto = { onLogPlannedWithPhoto(plan) },
+                            onOpenActions = { onOpenPlannedActions(plan) },
+                            onEdit = { onEditPlannedEntry(plan.id) },
+                            onSkip = { onSkipPlannedEntry(plan.id) },
+                            onDelete = { onDeletePlannedEntry(plan.id) }
+                        )
+                    }
+
                     section.entries.forEach { entry ->
                         SwipeableDayEntryCard(
                             entry = entry,
@@ -200,6 +259,35 @@ private fun DayScheduleBlock(
                             onAddItem = { onAddItemToEntry(entry.id) },
                             onDelete = { onDeleteEntry(entry.id) }
                         )
+                    }
+
+                    if (section.isFuture && onPlanForDate != null) {
+                        val planDateCd = stringResource(
+                            R.string.calendar_future_plan_cd,
+                            DateTimeFormatting.formatFullDate(section.date, locale)
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            TextButton(
+                                onClick = { onPlanForDate(section.date) },
+                                modifier = Modifier
+                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                    .semantics { contentDescription = planDateCd }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Add,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = stringResource(R.string.calendar_future_plan_action),
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -292,6 +380,235 @@ private fun DayDateGutter(section: CalendarDaySection, modifier: Modifier = Modi
             }
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PlannedDayEntryCard(
+    plan: PlannedEntry,
+    isFuture: Boolean,
+    is24Hour: Boolean,
+    locale: Locale,
+    swipeEnabled: Boolean,
+    onLogNow: () -> Unit,
+    onLogWithPhoto: () -> Unit,
+    onOpenActions: () -> Unit,
+    onEdit: () -> Unit,
+    onSkip: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val slotLabel = stringResource(plan.slot.labelRes())
+    val formattedTime = DateTimeFormatting.formatLocalTime(plan.effectiveTime, is24Hour = is24Hour, locale = locale)
+    val itemsSummary = plan.items.joinToString(separator = ", ") { it.description }
+    val cardCd = stringResource(R.string.calendar_planned_card_cd, slotLabel, formattedTime, itemsSummary)
+    val logActionLabel = stringResource(R.string.calendar_planned_action_log)
+    val logWithPhotoLabel = stringResource(R.string.calendar_planned_action_log_with_photo)
+    val editLabel = stringResource(R.string.calendar_planned_action_edit)
+    val skipLabel = stringResource(R.string.calendar_planned_action_skip)
+    val deleteLabel = stringResource(R.string.calendar_planned_action_delete)
+    val logButtonCd = stringResource(R.string.calendar_planned_action_log_cd, slotLabel)
+
+    val cardContent: @Composable () -> Unit = {
+        val borderColor = MaterialTheme.colorScheme.outline
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier
+                .fillMaxWidth()
+                .dashedRoundedBorder(color = borderColor, cornerRadius = 14.dp, strokeWidth = 1.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = if (isFuture) onEdit else onOpenActions)
+                    .semantics {
+                        contentDescription = cardCd
+                        customActions = buildList {
+                            if (!isFuture) {
+                                add(
+                                    CustomAccessibilityAction(logActionLabel) {
+                                        onLogNow()
+                                        true
+                                    }
+                                )
+                                add(
+                                    CustomAccessibilityAction(logWithPhotoLabel) {
+                                        onLogWithPhoto()
+                                        true
+                                    }
+                                )
+                                add(
+                                    CustomAccessibilityAction(skipLabel) {
+                                        onSkip()
+                                        true
+                                    }
+                                )
+                            }
+                            add(
+                                CustomAccessibilityAction(editLabel) {
+                                    onEdit()
+                                    true
+                                }
+                            )
+                            add(
+                                CustomAccessibilityAction(deleteLabel) {
+                                    onDelete()
+                                    true
+                                }
+                            )
+                        }
+                    }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer
+                    ) {
+                        Text(
+                            text = stringResource(R.string.calendar_planned_badge),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.calendar_planned_header, slotLabel, formattedTime),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (!isFuture) {
+                        FilledTonalIconButton(
+                            onClick = onLogNow,
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Check,
+                                contentDescription = logButtonCd
+                            )
+                        }
+                    }
+                }
+
+                plan.items.forEach { item ->
+                    val iconTint = when (item.type) {
+                        ItemType.FOOD -> MaterialTheme.colorScheme.primary
+                        ItemType.DRINK -> MaterialTheme.colorScheme.tertiary
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Icon(
+                            painter = painterResource(
+                                when (item.type) {
+                                    ItemType.FOOD -> R.drawable.ic_food
+                                    ItemType.DRINK -> R.drawable.ic_drink
+                                }
+                            ),
+                            contentDescription = null,
+                            tint = iconTint,
+                            modifier = Modifier
+                                .padding(top = 3.dp)
+                                .size(16.dp)
+                        )
+                        Text(
+                            text = item.description,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                if (!isFuture) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(
+                            onClick = onLogWithPhoto,
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        ) {
+                            Text(text = logWithPhotoLabel, style = MaterialTheme.typography.labelLarge)
+                        }
+                        TextButton(
+                            onClick = onSkip,
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        ) {
+                            Text(text = skipLabel, style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (isFuture) {
+        val dismissState = rememberSwipeToDismissBoxState()
+        SwipeToDismissBox(
+            state = dismissState,
+            modifier = modifier.clip(RoundedCornerShape(14.dp)),
+            gesturesEnabled = swipeEnabled,
+            enableDismissFromStartToEnd = false,
+            onDismiss = { direction ->
+                if (direction == SwipeToDismissBoxValue.EndToStart) {
+                    onDelete()
+                }
+            },
+            backgroundContent = {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.errorContainer)
+                        .padding(horizontal = 20.dp),
+                    contentAlignment = Alignment.CenterEnd
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Delete,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                }
+            }
+        ) {
+            cardContent()
+        }
+    } else {
+        Box(modifier = modifier) {
+            cardContent()
+        }
+    }
+}
+
+private fun Modifier.dashedRoundedBorder(color: Color, cornerRadius: Dp, strokeWidth: Dp): Modifier = drawWithContent {
+    drawContent()
+    val strokePx = strokeWidth.toPx()
+    val half = strokePx / 2f
+    val radiusPx = cornerRadius.toPx()
+    drawRoundRect(
+        color = color,
+        topLeft = Offset(half, half),
+        size = Size(size.width - strokePx, size.height - strokePx),
+        cornerRadius = CornerRadius(radiusPx, radiusPx),
+        style = Stroke(
+            width = strokePx,
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 8f), 0f)
+        )
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -831,8 +1148,9 @@ private fun WeekDayRow(day: CalendarWeekDay, onEntryClick: (Long) -> Unit, onOpe
             }
         }
 
-        val dayItems = day.entries.flatMap { entry -> entry.items.map { item -> entry.id to item } }
-        if (dayItems.isEmpty() && day.isToday) {
+        val dayLoggedItems = day.entries.flatMap { entry -> entry.items.map { item -> entry.id to item } }
+        val totalChipCount = day.plannedEntries.size + dayLoggedItems.size
+        if (totalChipCount == 0 && day.isToday) {
             Text(
                 text = stringResource(R.string.calendar_empty_today),
                 style = MaterialTheme.typography.bodyMedium,
@@ -842,14 +1160,22 @@ private fun WeekDayRow(day: CalendarWeekDay, onEntryClick: (Long) -> Unit, onOpe
                     .padding(vertical = 12.dp)
             )
         } else {
-            val visibleItems = dayItems.take(MAX_WEEK_CHIPS_PER_DAY)
-            val overflowCount = (dayItems.size - visibleItems.size).coerceAtLeast(0)
+            val visiblePlanned = day.plannedEntries.take(MAX_WEEK_CHIPS_PER_DAY)
+            val remainingSlots = (MAX_WEEK_CHIPS_PER_DAY - visiblePlanned.size).coerceAtLeast(0)
+            val visibleLogged = dayLoggedItems.take(remainingSlots)
+            val overflowCount = (totalChipCount - visiblePlanned.size - visibleLogged.size).coerceAtLeast(0)
             FlowRow(
                 modifier = Modifier.weight(1f),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                visibleItems.forEach { (entryId, item) ->
+                visiblePlanned.forEach { plan ->
+                    WeekPlannedChip(
+                        plan = plan,
+                        onClick = { onOpenDateInDayView(day.date) }
+                    )
+                }
+                visibleLogged.forEach { (entryId, item) ->
                     WeekItemChip(item = item, onClick = { onEntryClick(entryId) })
                 }
                 if (overflowCount > 0) {
@@ -874,6 +1200,48 @@ private fun WeekDayRow(day: CalendarWeekDay, onEntryClick: (Long) -> Unit, onOpe
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun WeekPlannedChip(plan: PlannedEntry, onClick: () -> Unit) {
+    val slotLabel = stringResource(plan.slot.labelRes())
+    val summary = plan.items.firstOrNull()?.description.orEmpty()
+    val chipText = stringResource(R.string.calendar_week_planned_chip, slotLabel, summary)
+
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .widthIn(max = 220.dp)
+            .dashedRoundedBorder(
+                color = MaterialTheme.colorScheme.outline,
+                cornerRadius = 10.dp,
+                strokeWidth = 1.dp
+            )
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_calendar_plan),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = chipText,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -936,7 +1304,8 @@ internal fun MonthCalendarList(
     listState: LazyListState,
     sidePadding: Dp,
     onOpenDateInDayView: (LocalDate) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onPlanForDate: ((LocalDate) -> Unit)? = null
 ) {
     LazyColumn(
         state = listState,
@@ -950,6 +1319,7 @@ internal fun MonthCalendarList(
             MonthGridSection(
                 section = section,
                 onOpenDateInDayView = onOpenDateInDayView,
+                onPlanForDate = onPlanForDate,
                 modifier = Modifier.animateItem()
             )
         }
@@ -960,6 +1330,7 @@ internal fun MonthCalendarList(
 private fun MonthGridSection(
     section: CalendarMonthSection,
     onOpenDateInDayView: (LocalDate) -> Unit,
+    onPlanForDate: ((LocalDate) -> Unit)?,
     modifier: Modifier = Modifier
 ) {
     val orderedWeekdays = remember(section.firstDayOfWeek) {
@@ -1005,6 +1376,7 @@ private fun MonthGridSection(
                         MonthDayCell(
                             day = section.days[dayIndex],
                             onOpenDateInDayView = onOpenDateInDayView,
+                            onPlanForDate = onPlanForDate,
                             modifier = Modifier.weight(1f)
                         )
                     } else {
@@ -1029,11 +1401,13 @@ private fun MonthGridSection(
 private fun MonthDayCell(
     day: MonthDaySummary,
     onOpenDateInDayView: (LocalDate) -> Unit,
+    onPlanForDate: ((LocalDate) -> Unit)?,
     modifier: Modifier = Modifier
 ) {
     val fullDate = DateTimeFormatting.formatFullDate(day.date)
     val cellDescription = monthDayAccessibilityDescription(fullDate = fullDate, day = day)
-    val canOpen = day.totalCount > 0 || day.isToday
+    val canOpenInDayView = day.hasAnyActivity || day.isToday
+    val canQuickPlan = !canOpenInDayView && day.isFuture && onPlanForDate != null
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1042,10 +1416,10 @@ private fun MonthDayCell(
             .defaultMinSize(minWidth = 48.dp, minHeight = 54.dp)
             .clip(RoundedCornerShape(10.dp))
             .then(
-                if (canOpen) {
-                    Modifier.clickable(role = Role.Button) { onOpenDateInDayView(day.date) }
-                } else {
-                    Modifier
+                when {
+                    canOpenInDayView -> Modifier.clickable(role = Role.Button) { onOpenDateInDayView(day.date) }
+                    canQuickPlan -> Modifier.clickable(role = Role.Button) { onPlanForDate(day.date) }
+                    else -> Modifier
                 }
             )
             .clearAndSetSemantics { contentDescription = cellDescription }
@@ -1074,8 +1448,8 @@ private fun MonthDayCell(
                 Text(
                     text = day.date.dayOfMonth.toString(),
                     style = MaterialTheme.typography.labelMedium,
-                    fontWeight = if (day.totalCount > 0) FontWeight.Medium else FontWeight.Normal,
-                    color = if (day.totalCount > 0) {
+                    fontWeight = if (day.hasAnyActivity) FontWeight.Medium else FontWeight.Normal,
+                    color = if (day.hasAnyActivity) {
                         MaterialTheme.colorScheme.onSurface
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
@@ -1085,17 +1459,22 @@ private fun MonthDayCell(
         }
 
         Spacer(modifier = Modifier.height(3.dp))
-        MonthDayIndicators(foodCount = day.foodCount, drinkCount = day.drinkCount)
+        MonthDayIndicators(
+            foodCount = day.foodCount,
+            drinkCount = day.drinkCount,
+            plannedCount = day.plannedCount
+        )
     }
 }
 
 @Composable
-private fun MonthDayIndicators(foodCount: Int, drinkCount: Int) {
-    val total = foodCount + drinkCount
+private fun MonthDayIndicators(foodCount: Int, drinkCount: Int, plannedCount: Int) {
+    val total = foodCount + drinkCount + plannedCount
     if (total == 0) return
 
     if (total <= MAX_MONTH_DOTS) {
-        // Distinct shapes (rounded square for food, circle for drink) reinforce color for colorblind users.
+        // Distinct shapes (rounded square for food, filled circle for drink, hollow ring for planned)
+        // reinforce color for colorblind users.
         Row(
             horizontalArrangement = Arrangement.spacedBy(3.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -1114,6 +1493,17 @@ private fun MonthDayIndicators(foodCount: Int, drinkCount: Int) {
                         .size(6.dp)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.tertiary)
+                )
+            }
+            repeat(plannedCount) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .border(
+                            width = 1.5.dp,
+                            color = MaterialTheme.colorScheme.secondary,
+                            shape = CircleShape
+                        )
                 )
             }
         }
@@ -1138,6 +1528,20 @@ private fun MonthDayIndicators(foodCount: Int, drinkCount: Int) {
                     contentColor = MaterialTheme.colorScheme.onTertiaryContainer
                 )
             }
+            if (plannedCount > 0) {
+                Surface(
+                    shape = CircleShape,
+                    color = Color.Transparent,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary)
+                ) {
+                    Text(
+                        text = plannedCount.toString(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                    )
+                }
+            }
         }
     }
 }
@@ -1156,26 +1560,26 @@ private fun MonthCountPill(count: Int, shape: RoundedCornerShape, containerColor
 
 @Composable
 private fun monthDayAccessibilityDescription(fullDate: String, day: MonthDaySummary): String {
-    if (day.totalCount == 0) {
+    if (!day.hasAnyActivity) {
         return stringResource(
             if (day.isToday) R.string.calendar_month_cell_today_no_items else R.string.calendar_month_cell_no_items,
             fullDate
         )
     }
-    val foodText = if (day.foodCount > 0) {
-        pluralStringResource(R.plurals.calendar_meal_count, day.foodCount, day.foodCount)
-    } else {
-        null
+    val parts = buildList {
+        if (day.foodCount > 0) {
+            add(pluralStringResource(R.plurals.calendar_meal_count, day.foodCount, day.foodCount))
+        }
+        if (day.drinkCount > 0) {
+            add(pluralStringResource(R.plurals.calendar_drink_count, day.drinkCount, day.drinkCount))
+        }
+        if (day.plannedCount > 0) {
+            add(pluralStringResource(R.plurals.calendar_planned_count, day.plannedCount, day.plannedCount))
+        }
     }
-    val drinkText = if (day.drinkCount > 0) {
-        pluralStringResource(R.plurals.calendar_drink_count, day.drinkCount, day.drinkCount)
-    } else {
-        null
-    }
-    val summary = when {
-        foodText != null && drinkText != null -> stringResource(R.string.calendar_counts_joined, foodText, drinkText)
-        foodText != null -> foodText
-        else -> drinkText.orEmpty()
+    var summary = parts.first()
+    for (index in 1 until parts.size) {
+        summary = stringResource(R.string.calendar_counts_joined, summary, parts[index])
     }
     return stringResource(
         if (day.isToday) R.string.calendar_month_cell_today_summary else R.string.calendar_month_cell_summary,

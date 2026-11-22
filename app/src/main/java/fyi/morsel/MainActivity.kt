@@ -45,6 +45,7 @@ class MainActivity : ComponentActivity() {
 
                     StorageStatus.Ready -> MorselApp(
                         entryRepository = container.entryRepository,
+                        plannedEntryRepository = container.plannedEntryRepository,
                         photoStore = container.photoStore,
                         imageLoader = container.imageLoader,
                         geocodingClient = container.osmGeocodingClient,
@@ -55,6 +56,7 @@ class MainActivity : ComponentActivity() {
                         aiPreferencesStore = container.aiPreferencesStore,
                         gemmaModelDownloader = container.gemmaModelDownloader,
                         photoAnalyzer = container.photoAnalyzer,
+                        mealPlanAiParser = container.mealPlanAiParser,
                         aiDownloadScope = container.applicationScope,
                         logFoodTrigger = logFoodReminderTrigger,
                         logFoodSlot = logFoodReminderSlot,
