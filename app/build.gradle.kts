@@ -1,4 +1,6 @@
 import com.android.build.api.artifact.SingleArtifact
+import java.io.StringReader
+import java.util.Properties
 import javax.xml.parsers.DocumentBuilderFactory
 import org.w3c.dom.Element
 
@@ -29,6 +31,50 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    val localProperties = Properties().apply {
+        val text = providers
+            .fileContents(rootProject.layout.projectDirectory.file("local.properties"))
+            .asText
+            .orNull
+        if (text != null) {
+            load(StringReader(text))
+        }
+    }
+
+    fun releaseSigningValue(envName: String, propName: String): String? =
+        providers.environmentVariable(envName).orNull?.takeIf { it.isNotBlank() }
+            ?: localProperties.getProperty(propName)?.takeIf { it.isNotBlank() }
+
+    val releaseStoreFile = releaseSigningValue("MORSEL_RELEASE_STORE_FILE", "releaseStoreFile")
+    val releaseStorePassword = releaseSigningValue("MORSEL_RELEASE_STORE_PASSWORD", "releaseStorePassword")
+    val releaseKeyAlias = releaseSigningValue("MORSEL_RELEASE_KEY_ALIAS", "releaseKeyAlias")
+    val releaseKeyPassword = releaseSigningValue("MORSEL_RELEASE_KEY_PASSWORD", "releaseKeyPassword")
+    val signingValues = listOf(releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword)
+    val hasReleaseSigning = signingValues.all { it != null }
+    if (signingValues.any { it != null } && !hasReleaseSigning) {
+        throw GradleException(
+            "Incomplete release signing config: set all of releaseStoreFile, releaseStorePassword, " +
+                "releaseKeyAlias, and releaseKeyPassword (or matching MORSEL_RELEASE_* env vars)."
+        )
+    }
+
+    if (hasReleaseSigning) {
+        val resolvedStoreFile = file(
+            releaseStoreFile!!.replaceFirst(Regex("^~/"), "${System.getProperty("user.home")}/")
+        )
+        if (!resolvedStoreFile.isFile) {
+            throw GradleException("Release keystore not found at ${resolvedStoreFile.absolutePath}")
+        }
+        signingConfigs {
+            create("release") {
+                storeFile = resolvedStoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         debug {
             // Lets debug builds install next to a release build without replacing its encrypted data.
@@ -37,6 +83,9 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
