@@ -90,8 +90,8 @@ The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHOULD**, **SHO
 
 #### State C: Downloading / Verifying
 
-- Displays a determinate `LinearProgressIndicator`, downloaded / total bytes (`1.1 GB / 2.6 GB`), percentage, and a **Cancel** button (and **Pause / Resume** support via HTTP `Range` requests).
-- After the final byte arrives, transitions briefly to `"Verifying integrity…"` while computing the streaming SHA-256 digest before atomically activating the model.
+- Displays a determinate `LinearProgressIndicator`, downloaded / total bytes (`1.1 GB / 2.6 GB`), percentage (or `"Waiting for Wi-Fi…"` when paused by Android `DownloadManager`), and a **Cancel** button.
+- After `DownloadManager` completes, transitions briefly to `"Verifying integrity…"` while computing the streaming SHA-256 digest before atomically activating the model.
 - If **Download on Wi-Fi only** is enabled and the device is on a metered connection when the user taps Download, Morsel MUST warn clearly and let the user either wait for Wi-Fi or explicitly confirm a metered download.
 
 #### State D: Model Ready (Downloaded & Verified)
@@ -223,6 +223,7 @@ data class GemmaModelArtifact(
 | -------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------- |
 | Downloaded Gemma model     | `getExternalFilesDir(null)/ai_models/<file>` | Public static weights; excluded from OS backups via `data_extraction_rules.xml` |
 | LiteRT-LM compiled cache   | `noBackupFilesDir/ai_cache/`                 | Static hardware shader/graph cache only; zero user data                         |
+| Per-vendor NPU lib links   | `noBackupFilesDir/ai_npu_libs/<vendor>/`     | Symlinks to active vendor dispatch `.so` files; zero user data                  |
 | AI settings & model status | `SharedPreferences` (`morsel_ai_prefs`)      | Only toggles, active artifact ID, and pending download ID; zero meal data       |
 | Decrypted photo for vision | **RAM only** (`ByteArray`, never on disk)    | Passed via `Content.ImageBytes`, zeroed immediately after inference             |
 
@@ -230,7 +231,7 @@ data class GemmaModelArtifact(
   - `Content.ImageFile` MUST NOT be used for user meal photos.
   - LiteRT-LM `Conversation` objects MUST NEVER persist transcripts or KV-cache state to disk; each photo analysis creates a fresh ephemeral `Conversation` and calls `close()` in `finally`.
 - **Storage reset cleanup:**
-  - `EncryptedStorage.reset()` (`AppContainer.storage.wipe`) MUST cancel any pending `DownloadManager` download, close any loaded `Engine`, delete `getExternalFilesDir(null)/ai_models/` and `noBackupFilesDir/ai_cache/`, and clear `morsel_ai_prefs`.
+  - `EncryptedStorage.reset()` (`AppContainer.storage.wipe`) MUST cancel any pending `DownloadManager` download, close any loaded `Engine`, delete `getExternalFilesDir(null)/ai_models/`, `noBackupFilesDir/ai_cache/`, and `noBackupFilesDir/ai_npu_libs/`, and clear `morsel_ai_prefs`.
 - **StrictMode compliance:**
   - All `SharedPreferences` access, `StatFs` calls, SHA-256 verification, model file I/O, and `Engine` initialization MUST execute off the main thread.
 
@@ -385,10 +386,12 @@ data class PhotoAnalysisSuggestion(
    - `NpuCapabilityDetectorTest`:
      - Supported Google Tensor, Qualcomm Hexagon, and MediaTek SoCs with `arm64-v8a` and `>= 8 GB` RAM resolve to `Supported` with the expected vendor and artifact ID.
      - Unsupported SoC, `< 8 GB` RAM, x86_64 emulator ABI, or missing NPU runtime libraries resolve to `Unsupported` with the exact `UnsupportedReason`.
-   - `GemmaModelDownloaderTest` (against local mock HTTPS / fake transport):
-     - Preflight free-space check blocks download when space is insufficient.
-     - Resumes partial `.part` files with `Range` headers, verifies exact byte length and SHA-256 digest, commits atomically on match, and deletes corrupt `.part` files on hash mismatch.
-     - Rejects non-HTTPS redirects and respects cancellation cleanly.
+   - `GemmaModelDownloaderTest` (against a fake `ModelDownloadClient` modeling `DownloadManager`):
+     - Preflight free-space and metered-network checks block enqueuing when storage is insufficient or Wi-Fi-only is active without override.
+     - Enqueues into `ai_models/<file>.part`, polls progress (`PENDING` / `RUNNING` / `PAUSED_WAITING_FOR_WIFI` / `SUCCESSFUL`), re-attaches after process death via `pendingDownloadId`, verifies exact byte length and SHA-256 digest, commits atomically on match, and deletes corrupt `.part` files on hash mismatch.
+     - Explicit cancellation and `clearAll()` call `DownloadManager.remove(downloadId)` and clean up storage and preferences.
+   - `NpuRuntimeLibraryDirectoryTest`:
+     - Isolates only the matching vendor's `libLiteRtDispatch_*.so` and `libLiteRtCompilerPlugin_*.so` via symlinks and refreshes stale links when `nativeLibraryDir` relocates.
    - `PhotoAnalysisParserTest`:
      - Parses clean JSON, fenced ```json blocks, and whitespace-padded output.
      - Clamps overly long descriptions, rejects blank/unknown results, and maps `HIGH`/`MEDIUM`/`LOW` confidence accurately.
@@ -404,6 +407,6 @@ data class PhotoAnalysisSuggestion(
    - `SettingsScreen -> AiSettingsScreen` on unsupported device shows NPU requirement explanation with no active download trigger.
    - `SettingsScreen -> AiSettingsScreen` on simulated supported NPU device displays Gemma model card, Wi-Fi toggle, download progress, ready state, auto-describe toggle, and delete confirmation.
    - `EditorScreen` with a fake `PhotoAnalyzer` verifies auto-prefill on new photo, typing cancellation precedence, `"Describe photo"` manual re-run + Undo, and `"Switch to Drink"` suggestion chip interaction.
-   - `EncryptedStorage.reset()` removes `ai_models/`, `ai_cache/`, and clears `morsel_ai_prefs`.
+   - `EncryptedStorage.reset()` unloads `PhotoAnalyzer`, cancels pending `DownloadManager` entries, removes `ai_models/`, `ai_cache/`, and `ai_npu_libs/`, and clears `morsel_ai_prefs`.
 3. **Static & privacy verification:**
    - `spotlessCheck`, `lintDebug`, `detektMain`, `detektTest`, `detektDebugAndroidTest`, `verifyReleaseManifestPrivacy`, `assembleDebug`, and `assembleRelease` all pass with zero warnings/errors.
