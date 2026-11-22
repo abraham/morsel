@@ -47,6 +47,7 @@ class AiSettingsViewModel(
     private val preferencesStore: AiPreferencesStore,
     private val downloader: GemmaModelDownloader?,
     private val downloadScope: CoroutineScope? = null,
+    private val onBeforeDeleteModel: suspend () -> Unit = {},
     private val artifactResolver: (NpuCapability.Supported) -> GemmaModelArtifact? = AiModelCatalog::findForCapability
 ) : ViewModel() {
     private val localState = MutableStateFlow(AiSettingsLocalState())
@@ -169,6 +170,7 @@ class AiSettingsViewModel(
         activeDownloadJob = null
         val scope = downloadScope ?: viewModelScope
         scope.launch {
+            onBeforeDeleteModel()
             activeDownloader.deleteModel(artifact)
         }
     }
@@ -180,14 +182,16 @@ class AiSettingsViewModel(
             npuCapabilityDetector: NpuCapabilityDetector,
             preferencesStore: AiPreferencesStore,
             downloader: GemmaModelDownloader?,
-            downloadScope: CoroutineScope? = null
+            downloadScope: CoroutineScope? = null,
+            onBeforeDeleteModel: suspend () -> Unit = {}
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 AiSettingsViewModel(
                     npuCapabilityDetector = npuCapabilityDetector,
                     preferencesStore = preferencesStore,
                     downloader = downloader,
-                    downloadScope = downloadScope
+                    downloadScope = downloadScope,
+                    onBeforeDeleteModel = onBeforeDeleteModel
                 )
             }
         }

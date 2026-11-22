@@ -34,6 +34,7 @@ import fyi.morsel.data.ai.InMemoryAiPreferencesStore
 import fyi.morsel.data.ai.ModelDownloadState
 import fyi.morsel.data.ai.NpuCapability
 import fyi.morsel.data.ai.NpuCapabilityDetector
+import fyi.morsel.data.ai.PhotoAnalyzer
 import fyi.morsel.data.ai.UnsupportedReason
 import fyi.morsel.data.location.DeviceLocationProvider
 import fyi.morsel.data.notifications.InMemoryMealReminderStore
@@ -132,6 +133,7 @@ fun MorselApp(
     },
     aiPreferencesStore: AiPreferencesStore = remember { InMemoryAiPreferencesStore() },
     gemmaModelDownloader: GemmaModelDownloader? = null,
+    photoAnalyzer: PhotoAnalyzer? = null,
     aiDownloadScope: CoroutineScope? = null,
     logFoodTrigger: Int = 0,
     onLogFoodTriggerConsumed: () -> Unit = {},
@@ -521,7 +523,8 @@ fun MorselApp(
                     npuCapabilityDetector = npuCapabilityDetector,
                     preferencesStore = aiPreferencesStore,
                     downloader = gemmaModelDownloader,
-                    downloadScope = aiDownloadScope
+                    downloadScope = aiDownloadScope,
+                    onBeforeDeleteModel = { photoAnalyzer?.unloadAndAwait() }
                 )
             )
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()

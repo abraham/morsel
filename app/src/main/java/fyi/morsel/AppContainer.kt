@@ -10,9 +10,13 @@ import fyi.morsel.data.StorageStatus
 import fyi.morsel.data.ai.AiPreferencesStore
 import fyi.morsel.data.ai.AndroidDeviceHardwareInfoProvider
 import fyi.morsel.data.ai.AndroidDownloadManagerClient
+import fyi.morsel.data.ai.AndroidPhotoImagePreparer
 import fyi.morsel.data.ai.DefaultNpuCapabilityDetector
 import fyi.morsel.data.ai.GemmaModelDownloader
+import fyi.morsel.data.ai.GemmaPhotoAnalyzer
+import fyi.morsel.data.ai.LiteRtLmPhotoInferenceBackend
 import fyi.morsel.data.ai.NpuCapabilityDetector
+import fyi.morsel.data.ai.PhotoAnalyzer
 import fyi.morsel.data.ai.SharedPreferencesAiPreferencesStore
 import fyi.morsel.data.db.DatabaseKeyProvider
 import fyi.morsel.data.db.MorselDatabase
@@ -153,6 +157,18 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
         )
     }
 
+    val photoAnalyzer: PhotoAnalyzer by lazy {
+        GemmaPhotoAnalyzer(
+            npuCapabilityDetector = npuCapabilityDetector,
+            downloader = gemmaModelDownloader,
+            cacheDirectory = GemmaModelDownloader.cacheDirectory(appContext),
+            imagePreparer = AndroidPhotoImagePreparer(photoStore),
+            backend = LiteRtLmPhotoInferenceBackend(
+                nativeLibraryDir = appContext.applicationInfo.nativeLibraryDir.orEmpty()
+            )
+        )
+    }
+
     val storage = EncryptedStorage(
         openDatabase = { database.openHelper.writableDatabase },
         loadPhotoKeys = { photoCipher.warmUp() },
@@ -169,6 +185,7 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             photosDirectory.value.deleteRecursively()
             runBlocking {
                 mealReminderScheduler.cancelAllAndClear()
+                photoAnalyzer.unloadAndAwait()
                 gemmaModelDownloader.clearAll()
             }
         }

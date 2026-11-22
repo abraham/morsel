@@ -64,8 +64,9 @@ class MorselApplication :
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
-            // Don't keep decrypted photos in RAM while the app isn't visible.
+            // Don't keep decrypted photos or large AI weights in RAM while the app isn't visible.
             container.imageLoader.memoryCache?.clear()
+            container.photoAnalyzer.unload()
         }
     }
 

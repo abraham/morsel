@@ -50,6 +50,7 @@ class MainActivity : ComponentActivity() {
                         npuCapabilityDetector = container.npuCapabilityDetector,
                         aiPreferencesStore = container.aiPreferencesStore,
                         gemmaModelDownloader = container.gemmaModelDownloader,
+                        photoAnalyzer = container.photoAnalyzer,
                         aiDownloadScope = container.applicationScope,
                         logFoodTrigger = logFoodReminderTrigger,
                         onLogFoodTriggerConsumed = { logFoodReminderTrigger = 0 },
