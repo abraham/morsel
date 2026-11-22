@@ -6,7 +6,7 @@ This specification defines the **Signals** feature for **Morsel** (`fyi.morsel`)
 
 Signals gives users private, deterministic visibility into their eating, drinking, and logging habits—such as how consistently they eat meals, their daily eating window, logging cadence, drink spacing, dining places, and logging behavior—by combining:
 
-1. **Derived log signals** computed directly from encrypted `items`, `item_photos`, and `saved_places`, and
+1. **Derived log signals** computed directly from encrypted `entries`, `items`, `item_photos`, and `saved_places`, and
 2. **Local action signals** recorded from lightweight, non-PII user interaction events in an encrypted `signal_events` table.
 
 This specification builds on and preserves every encryption, zero-plaintext-leakage, offline-first, and privacy invariant in [`on-device-encryption.md`](./on-device-encryption.md), [`item-logging.md`](./item-logging.md), [`meal-notifications.md`](./meal-notifications.md), and [`on-device-ai.md`](./on-device-ai.md).
@@ -137,7 +137,7 @@ Tapping the settings/tune action in `SignalsScreen`'s `TopAppBar` opens a `Modal
 
 1. **Record logging actions** (`Switch`, default `ON`): controls whether `SignalEventCollector` writes new rows to `signal_events`. Turning it off pauses new event recording while keeping derived item metrics active.
 2. **Late-night threshold** (hour selector, default `9:00 PM` / `21:00`, selectable `19:00..23:00` in 1-hour steps): adjusts the cutoff used by the **Daily eating window** late-night metric.
-3. **Clear recorded actions** (destructive text button with confirmation dialog `"Clear recorded action history?"`): deletes all rows in `signal_events` while leaving all logged `items`, `item_photos`, and `saved_places` completely untouched.
+3. **Clear recorded actions** (destructive text button with confirmation dialog `"Clear recorded action history?"`): deletes all rows in `signal_events` while leaving all logged `entries`, `items`, `item_photos`, and `saved_places` completely untouched.
 
 ---
 
@@ -147,17 +147,17 @@ Tapping the settings/tune action in `SignalsScreen`'s `TopAppBar` opens a `Modal
 
 Signals separates data into two complementary sources inside `morsel.db`:
 
-| Layer                  | Source Tables                               | Purpose                                                                                                                               |
-| ---------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| **Derived Log Layer**  | `items`, `item_photos`, `saved_places`      | Meal timing consistency, eating window, logging rhythm, food/drink cadence, places & dining habits. Retroactively covers all history! |
-| **Action Event Layer** | `signal_events` (new encrypted Room entity) | Ephemeral interaction facts not reconstructible from `items` alone: entry path, undo/edit rates, reminder conversions, AI assist use. |
+| Layer                  | Source Tables                                     | Purpose                                                                                                                               |
+| ---------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| **Derived Log Layer**  | `entries`, `items`, `item_photos`, `saved_places` | Meal timing consistency, eating window, logging rhythm, food/drink cadence, places & dining habits. Retroactively covers all history! |
+| **Action Event Layer** | `signal_events` (new encrypted Room entity)       | Ephemeral interaction facts not reconstructible from `entries`/`items` alone: entry path, undo/edit rates, reminder conversions, AI.  |
 
-- Derived metrics react automatically via Room `Flow`s whenever the user adds, edits, or deletes an item—so fixing a backdated meal time immediately updates meal consistency and eating window without drift or stale aggregates.
+- Derived metrics react automatically via Room `Flow`s whenever the user adds, edits, or deletes an entry or item—so fixing a backdated meal time immediately updates meal consistency and eating window without drift or stale aggregates.
 - Action events are append-only, strictly typed, and decoupled from free-text content so they cannot leak user text.
 
-### 3.2 Encrypted Database Schema & Migration (`MorselDatabase` `version = 3`)
+### 3.2 Encrypted Database Schema & Migration
 
-`MorselDatabase` MUST bump from `version = 2` to `version = 3` via a deterministic `MIGRATION_2_3` adding the `signal_events` table.
+`signal_events` MUST be added to `MorselDatabase` via an additive, lossless Room migration (`MIGRATION_<V>_<V+1>`).
 
 #### `signal_events`
 
@@ -216,19 +216,19 @@ data class SignalsPreferences(
 
 Every event type is persisted using its stable string name:
 
-| `SignalEventType`            | Trigger Site                                 | `item_type`      | `entry_source`                                           | `slot_id` | `duration_ms`                              | `count_value`      | `bool_flag`                               |
-| ---------------------------- | -------------------------------------------- | ---------------- | -------------------------------------------------------- | --------- | ------------------------------------------ | ------------------ | ----------------------------------------- |
-| `ITEM_SAVED`                 | New item persisted in `EditorViewModel`      | `FOOD` / `DRINK` | `CAMERA_FIRST` / `TEXT_FIRST` / `NOTIFICATION_DEEP_LINK` | `null`    | `max(0, createdAt - consumedAt)` (clamped) | photo count `0..5` | `1` if `location != null`, else `0`       |
-| `ITEM_EDITED`                | Existing item saved in `EditorViewModel`     | `FOOD` / `DRINK` | `null`                                                   | `null`    | `null`                                     | photo count `0..5` | `1` if `consumedAt` changed, else `0`     |
-| `ITEM_DELETED`               | Item deleted (`LogViewModel` / `Editor`)     | `FOOD` / `DRINK` | `null`                                                   | `null`    | `null`                                     | `null`             | `null`                                    |
-| `ITEM_DELETE_UNDONE`         | Undo snackbar tapped                         | `FOOD` / `DRINK` | `null`                                                   | `null`    | `null`                                     | `null`             | `null`                                    |
-| `REMINDER_FIRED`             | `MealReminderReceiver` posts notification    | `FOOD`           | `null`                                                   | slot enum | `null`                                     | `null`             | `1` if exact alarm, `0` if inexact        |
-| `REMINDER_SUPPRESSED`        | `MealReminderReceiver` skips (90m food rule) | `FOOD`           | `null`                                                   | slot enum | `null`                                     | `null`             | `null`                                    |
-| `REMINDER_TAPPED`            | `MainActivity` opens deep-link from notif    | `FOOD`           | `null`                                                   | slot enum | `null`                                     | `null`             | `null`                                    |
-| `AI_PREFILL_GENERATED`       | `GemmaPhotoAnalyzer` returns suggestion      | `FOOD` / `DRINK` | `null`                                                   | `null`    | inference latency (ms)                     | photos analyzed    | `1` if auto-prefill, `0` if manual        |
-| `AI_PREFILL_CANCELLED`       | In-flight AI job cancelled                   | `FOOD` / `DRINK` | `null`                                                   | `null`    | elapsed ms before cancel                   | `null`             | `1` if cancelled by typing, `0` if button |
-| `AI_PREFILL_OUTCOME`         | Item saved after AI prefilled description    | `FOOD` / `DRINK` | `AI_ACCEPTED_UNCHANGED` / `AI_EDITED` / `AI_CLEARED`     | `null`    | `null`                                     | `null`             | `1` if auto-prefill, `0` if manual        |
-| `AI_TYPE_SUGGESTION_OUTCOME` | User taps or dismisses Food/Drink AI chip    | `FOOD` / `DRINK` | `null`                                                   | `null`    | `null`                                     | `null`             | `1` if accepted, `0` if dismissed         |
+| `SignalEventType`            | Trigger Site                                   | `item_type`       | `entry_source`                                           | `slot_id`    | `duration_ms`                              | `count_value`      | `bool_flag`                               |
+| ---------------------------- | ---------------------------------------------- | ----------------- | -------------------------------------------------------- | ------------ | ------------------------------------------ | ------------------ | ----------------------------------------- |
+| `ENTRY_SAVED`                | New `LogEntry` persisted in `EditorViewModel`  | primary item type | `CAMERA_FIRST` / `TEXT_FIRST` / `NOTIFICATION_DEEP_LINK` | `entry.slot` | `max(0, createdAt - consumedAt)` (clamped) | child `items.size` | `1` if `location != null`, else `0`       |
+| `ENTRY_EDITED`               | Existing `LogEntry` saved in `EditorViewModel` | primary item type | `null`                                                   | `entry.slot` | `null`                                     | child `items.size` | `1` if `consumedAt` changed, else `0`     |
+| `ENTRY_DELETED`              | `LogEntry` deleted (`LogViewModel`/`Editor`)   | primary item type | `null`                                                   | `entry.slot` | `null`                                     | child `items.size` | `null`                                    |
+| `ENTRY_DELETE_UNDONE`        | Undo snackbar tapped                           | primary item type | `null`                                                   | `entry.slot` | `null`                                     | child `items.size` | `null`                                    |
+| `REMINDER_FIRED`             | `MealReminderReceiver` posts notification      | `FOOD`            | `null`                                                   | slot enum    | `null`                                     | `null`             | `1` if exact alarm, `0` if inexact        |
+| `REMINDER_SUPPRESSED`        | `MealReminderReceiver` skips (90m food rule)   | `FOOD`            | `null`                                                   | slot enum    | `null`                                     | `null`             | `null`                                    |
+| `REMINDER_TAPPED`            | `MainActivity` opens deep-link from notif      | `FOOD`            | `null`                                                   | slot enum    | `null`                                     | `null`             | `null`                                    |
+| `AI_PREFILL_GENERATED`       | `GemmaPhotoAnalyzer` returns suggestion        | `FOOD` / `DRINK`  | `null`                                                   | `null`       | inference latency (ms)                     | photos analyzed    | `1` if auto-prefill, `0` if manual        |
+| `AI_PREFILL_CANCELLED`       | In-flight AI job cancelled                     | `FOOD` / `DRINK`  | `null`                                                   | `null`       | elapsed ms before cancel                   | `null`             | `1` if cancelled by typing, `0` if button |
+| `AI_PREFILL_OUTCOME`         | Entry saved after AI prefilled an item         | `FOOD` / `DRINK`  | `AI_ACCEPTED_UNCHANGED` / `AI_EDITED` / `AI_CLEARED`     | `entry.slot` | `null`                                     | `null`             | `1` if auto-prefill, `0` if manual        |
+| `AI_TYPE_SUGGESTION_OUTCOME` | User taps or dismisses Food/Drink AI chip      | `FOOD` / `DRINK`  | `null`                                                   | `null`       | `null`                                     | `null`             | `1` if accepted, `0` if dismissed         |
 
 ### 4.2 Collector Contract (`SignalEventCollector`)
 
@@ -244,8 +244,8 @@ interface SignalEventCollector {
 4. **Locked-device rule (`AndroidKeyStore` `unlockedDeviceRequired = true`):**
    - `MealReminderReceiver` MAY fire while the device is locked. If `morsel.db` cannot be opened while locked, `REMINDER_FIRED` / `REMINDER_SUPPRESSED` recording MUST be skipped cleanly—Morsel MUST NEVER stage or buffer events in unencrypted files or `SharedPreferences` for later flush.
    - `REMINDER_TAPPED` runs inside `MainActivity` after device unlock, so tap events always record cleanly.
-5. **Log-delay clamping:** `ITEM_SAVED.duration_ms` MUST clamp negative values (`consumedAt` set slightly in the future) to `0L` and cap extreme outliers at `30 days` (`2_592_000_000L` ms) to prevent arithmetic overflow.
-6. **Deep-link attribution:** When a notification deep link (`EXTRA_OPEN_LOG_FOOD`) launches `CaptureRoute` / `EditorRoute`, the navigation argument carries `entrySource = SignalEntrySource.NOTIFICATION_DEEP_LINK` (an enum token, never plaintext) so the resulting `ITEM_SAVED` event attributes cleanly to the notification flow.
+5. **Log-delay clamping:** `ENTRY_SAVED.duration_ms` MUST clamp negative values (`consumedAt` set slightly in the future) to `0L` and cap extreme outliers at `30 days` (`2_592_000_000L` ms) to prevent arithmetic overflow.
+6. **Deep-link attribution:** When a notification deep link (`EXTRA_OPEN_LOG_FOOD`) launches `CaptureRoute` / `EditorRoute`, the navigation argument carries `entrySource = SignalEntrySource.NOTIFICATION_DEEP_LINK` (an enum token, never plaintext) so the resulting `ENTRY_SAVED` event attributes cleanly to the notification flow.
 
 ---
 
@@ -253,7 +253,7 @@ interface SignalEventCollector {
 
 All metric calculations MUST live in a pure Kotlin calculator (`SignalsCalculator`) with zero Android framework dependencies, accepting:
 
-- `items: List<LogItem>` (queried for `[windowStart - 1 day, windowEnd + 1 day]` to cover logical day boundaries cleanly)
+- `entries: List<LogEntry>` (queried with child `items` + `photos` for `[windowStart - 1 day, windowEnd + 1 day]` to cover logical day boundaries cleanly)
 - `events: List<SignalEvent>` (queried for `[windowStart, windowEnd]`)
 - `reminderSchedule: MealReminderSchedule`
 - `savedPlaces: List<SavedPlace>`
@@ -275,19 +275,20 @@ All metric calculations MUST live in a pure Kotlin calculator (`SignalsCalculato
 
 ### 5.2 Signal 1: Meal Timing Consistency
 
-Measures how consistently the user eats their main meals (`ItemType.FOOD`) at similar times each day.
+Measures how consistently the user eats their main meals (`LogEntry`s containing at least one `ItemType.FOOD` item) at similar times each day, using `entry.consumedAt`.
 
 #### Slot Assignment
 
-Only `ItemType.FOOD` items are considered. Each logical day's food items are assigned to canonical meal slots using either:
+Only `LogEntry`s containing at least one `ItemType.FOOD` item are considered. Each qualifying entry on a logical day is assigned to a canonical meal slot in strict priority order:
 
-1. **User-configured reminder anchors** (for each of `BREAKFAST`, `LUNCH`, `DINNER` that the user has enabled in `MealReminderSchedule`, with a `±2.5 hour` capture window around the configured time, resolving overlaps by nearest anchor), OR
-2. **Default non-overlapping meal windows** (when a slot's reminder is disabled):
+1. **Explicit `entry.slot` (preferred):** If `entry.slot` is `BREAKFAST`, `LUNCH`, or `DINNER`, assign directly to that slot (ignoring clock-window boundaries so an early lunch tagged `LUNCH` counts as Lunch). Entries explicitly tagged `MORNING_SNACK` or `AFTERNOON_SNACK` do not get reassigned into main meal slots.
+2. **Unslotted fallback (`entry.slot == null`) using user-configured reminder anchors:** For each of `BREAKFAST`, `LUNCH`, `DINNER` enabled in `MealReminderSchedule`, match within a `±2.5 hour` capture window around the configured time (resolving overlaps by nearest anchor).
+3. **Default non-overlapping meal windows** (for unslotted entries when a slot's reminder is disabled):
    - `Breakfast`: `04:00 – 10:59` (`240..659` min)
    - `Lunch`: `11:00 – 15:29` (`660..929` min)
    - `Dinner`: `15:30 – 22:59` (`930..1379` min)
 
-- **Deduplication per day/slot:** If multiple food entries fall in the same slot on the same logical day (e.g., logging soup and a sandwich 10 minutes apart), take the **earliest** food item in that slot as that day's meal start time so multi-part meals do not inflate variance.
+- **Deduplication per day/slot:** Because multiple items eaten together belong to one `LogEntry`, they share one `entry.consumedAt` naturally. If the user still logged two separate food entries in the same slot on the same logical day, take the **earliest** entry's `consumedAt` as that day's meal start time.
 - **Minimum sample threshold:**
   - A slot is **active** only when it has `>= 3` days in the selected window.
   - Overall Meal Timing Consistency requires at least `1` active slot (`>= 3` meal days).
@@ -319,72 +320,73 @@ For each active slot (`Breakfast`, `Lunch`, `Dinner`):
 
 ### 5.3 Signal 2: Daily Eating Window
 
-Measures the span between the user's first and last food item each logical eating day (`04:00–03:59`).
+Measures the span between the user's first and last food-containing `LogEntry` (`entry.consumedAt`) each logical eating day (`04:00–03:59`).
 
-- **Qualifying day:** A logical eating day with `>= 2` `FOOD` items.
+- **Qualifying day:** A logical eating day with `>= 2` distinct food-containing `LogEntry`s (at distinct times).
 - **Minimum sample threshold:** `>= 3` qualifying days in the selected window.
 - **Metrics:**
-  - `medianFirstFoodMinute: Int` — median of daily first food time.
-  - `medianLastFoodMinute: Int` — median of daily last food time.
+  - `medianFirstFoodMinute: Int` — median of daily first food entry time.
+  - `medianLastFoodMinute: Int` — median of daily last food entry time.
   - `medianWindowMinutes: Int` — median of daily `(lastFoodMinute - firstFoodMinute)` spans.
   - `medianOvernightGapMinutes: Int` — `max(0, 1440 - medianWindowMinutes)`.
-  - `lateNightFoodDays: Int` / `foodActiveDays: Int` — number of logical days (among all days with `>= 1` food item) having at least one `FOOD` item at or after `preferences.lateNightHour:00` (including `00:00..03:59` extended minutes).
+  - `lateNightFoodDays: Int` / `foodActiveDays: Int` — number of logical days (among all days with `>= 1` food-containing entry) having at least one food-containing entry at or after `preferences.lateNightHour:00` (including `00:00..03:59` extended minutes).
 
 ### 5.4 Signal 3: Logging Rhythm & Cadence
 
-Measures how regularly the user records items in Morsel.
+Measures how regularly the user records entries in Morsel.
 
-- **Minimum sample threshold:** `>= 1` item in the selected window.
+- **Minimum sample threshold:** `>= 1` `LogEntry` in the selected window.
 - **Metrics:**
   - `activeDays: Int` and `windowDays: Int` (`7`, `30`, or `90`), plus `activeDayPercent: Int`.
-  - `currentRunDays: Int` — consecutive calendar days ending on `today` (or `today - 1` if nothing is logged yet today, so mornings never show `0` prematurely) with `>= 1` logged item (computed across full history or bounded lookback so a 40-day run isn't artificially clipped in the `7d` view if desired—specifically, compute `longestRunInWindowDays` within the selected window and `currentRunDays` up to the window or 365d, clearly labeled).
+  - `currentRunDays: Int` — consecutive calendar days ending on `today` (or `today - 1` if nothing is logged yet today, so mornings never show `0` prematurely) with `>= 1` logged entry.
   - `longestRunInWindowDays: Int` — longest consecutive run of active days within the selected window.
   - `longestGapDays: Int` — longest span of unlogged days strictly between the user's first logged day in the window and `today` (so a brand-new user who installed 3 days ago isn't penalized with a 27-day "gap").
-  - `avgFoodPerActiveDay: Float` and `avgItemsPerActiveDay: Float`.
-  - `photoRatePercent: Int` — percentage of items in the window with `photos.isNotEmpty()`.
+  - `avgEntriesPerActiveDay: Float` and `avgItemsPerActiveDay: Float`.
+  - `photoRatePercent: Int` — percentage of entries (or items) in the window with at least one photo attached (`entry.items.any { it.photos.isNotEmpty() }`).
 
 ### 5.5 Signal 4: Food & Drink Cadence
 
 Measures daily food vs. drink counts and drink spacing without imposing hydration volume goals.
 
-- **Minimum sample threshold:** `>= 1` item in the window for counts; `>= 3` drinks for time-of-day distribution; `>= 2` multi-drink days for median drink spacing.
+- **Minimum sample threshold:** `>= 1` item in the window for counts; `>= 3` drink items for time-of-day distribution; `>= 2` multi-drink-entry days for median drink spacing.
 - **Metrics:**
-  - `foodCount: Int`, `drinkCount: Int`.
-  - `daysWithDrinks: Int`, `avgDrinksPerActiveDay: Float` (drinks divided by active logging days).
-  - `medianDrinkSpacingMinutes: Int?` — median gap between consecutive `DRINK` items on the same logical day (computed across all same-day consecutive drink pairs; `null` if fewer than `2` pairs).
-  - **Drink time-of-day distribution:** Percentage of `DRINK` items in:
+  - `foodCount: Int`, `drinkCount: Int` (counted across all child `LogItem`s in the window).
+  - `daysWithDrinks: Int`, `avgDrinksPerActiveDay: Float` (drink items divided by active logging days).
+  - `medianDrinkSpacingMinutes: Int?` — median gap between consecutive `LogEntry`s containing `>= 1` `DRINK` item on the same logical day (`null` if fewer than `2` pairs).
+  - **Drink time-of-day distribution:** Percentage of `DRINK` items (by parent `entry.consumedAt`) in:
     - `Morning` (`04:00 – 11:59`)
     - `Afternoon` (`12:00 – 17:59`)
     - `Evening` (`18:00 – 03:59`)
 
 ### 5.6 Signal 5: Places & Dining Habits
 
-Measures where the user tends to eat and drink using existing `ItemLocation` snapshots and [`PlaceKey`](../app/src/main/java/fyi/morsel/data/PlaceKey.kt).
+Measures where the user tends to eat and drink using `entry.location` snapshots (`EntryLocation`) and [`PlaceKey`](../app/src/main/java/fyi/morsel/data/PlaceKey.kt)—counting **visits (`LogEntry`s)** so a 3-item dinner at one restaurant counts as `1` visit rather than `3`.
 
-- **Minimum sample threshold:** Shown whenever `totalItems > 0`; place breakdown requires `>= 1` item with `location != null`.
+- **Minimum sample threshold:** Shown whenever `entries.isNotEmpty()`; place breakdown requires `>= 1` entry with `location != null`.
 - **Metrics:**
-  - `taggedItemCount: Int`, `taggedPercent: Int` (`taggedItemCount / totalItems`).
-  - **Place grouping:** Group all location-tagged items in the window by `location.placeKey()`. Display each group using the most recently logged `location.label` for that key.
-  - **Top places:** Up to `5` places sorted by item count descending (ties broken by most recent `consumedAt` descending, then label ascending), each reporting `displayLabel`, `count`, and `shareOfTaggedPercent`.
+  - `taggedEntryCount: Int`, `taggedPercent: Int` (`taggedEntryCount / totalEntries`).
+  - **Place grouping:** Group all location-tagged entries in the window by `entry.location.placeKey()`. Display each group using the most recently logged `location.label` for that key.
+  - **Top places:** Up to `5` places sorted by entry count descending (ties broken by most recent `consumedAt` descending, then label ascending), each reporting `displayLabel`, `count`, and `shareOfTaggedPercent`.
   - **Primary place vs. out split:**
     - If a `SavedPlace` or logged place has normalized label `"home"`, label the primary bucket `"Home"` vs. `"Other places"`.
     - Otherwise, use the `#1` most-logged place as `"Most frequent place (<label>)"` vs. `"Other places"` (only shown when `>= 2` distinct places exist).
+  - **Optional Origin mix:** When items in the window carry `Origin` tags (`Home made`, `Pre-made`, `Takeout`, `Dining out`), MAY also display the breakdown across tagged items.
 
 ### 5.7 Signal 6: Logging Habits (Action Signals)
 
-Powered by `signal_events` (with a safe fallback for log delay using `createdAt - consumedAt` on `items` if desired, clearly preferring `ITEM_SAVED` events when present):
+Powered by `signal_events` (with a safe fallback for log delay using `entry.createdAt - entry.consumedAt` when `ENTRY_SAVED` events are absent):
 
-1. **Log timeliness** (requires `>= 3` `ITEM_SAVED` events, or falls back to `items` in window):
+1. **Log timeliness** (requires `>= 3` `ENTRY_SAVED` events, or falls back to `entries` in window):
    - `medianLogDelayMinutes: Int` — median of `duration_ms / 60_000`.
    - `inTheMomentPercent: Int` — percentage logged within `<= 15 minutes` of `consumedAt`.
    - `retroactivePercent: Int` — `100 - inTheMomentPercent`.
-2. **Capture flow mix** (requires `>= 3` `ITEM_SAVED` events):
+2. **Capture flow mix** (requires `>= 3` `ENTRY_SAVED` events):
    - Breakdown of `CAMERA_FIRST`, `TEXT_FIRST`, and `NOTIFICATION_DEEP_LINK` percentages.
-3. **Edit & undo frequency** (subtle supporting stat when `>= 1` `ITEM_EDITED` or `ITEM_DELETE_UNDONE` event exists):
-   - Count of items edited after saving and deletes undone.
+3. **Edit & undo frequency** (subtle supporting stat when `>= 1` `ENTRY_EDITED` or `ENTRY_DELETE_UNDONE` event exists):
+   - Count of entries edited after saving and deletes undone.
 4. **Reminder responsiveness** (shown only when `REMINDER_FIRED + REMINDER_SUPPRESSED + REMINDER_TAPPED > 0`):
    - `remindersTapped: Int` (`REMINDER_TAPPED`).
-   - `loggedFromReminder: Int` (`ITEM_SAVED` with `entry_source == NOTIFICATION_DEEP_LINK`).
+   - `loggedFromReminder: Int` (`ENTRY_SAVED` with `entry_source == NOTIFICATION_DEEP_LINK`).
    - `remindersAutoSuppressed: Int` (`REMINDER_SUPPRESSED` — already logged food within 90 min).
 5. **On-device AI assist** (shown only when `AI_PREFILL_GENERATED > 0`):
    - `aiPrefillsGenerated: Int` (`AI_PREFILL_GENERATED`).
@@ -409,7 +411,7 @@ Powered by `signal_events` (with a safe fallback for log delay using `createdAt 
 - **User-triggered `"Clear recorded actions"`:**
   - Executes `DELETE FROM signal_events` inside Room on `Dispatchers.IO`. Because `PRAGMA secure_delete = ON` is enforced, deleted records are overwritten on disk immediately.
 - **Portable `.morsel` export compatibility:**
-  - Derived signals transfer automatically whenever a user exports and imports their `.morsel` archive (since all `items`, `item_photos`, and `saved_places` are preserved).
+  - Derived signals transfer automatically whenever a user exports and imports their `.morsel` archive (since all `entries`, `items`, `item_photos`, and `saved_places` are preserved).
   - Ephemeral `signal_events` are device-local behavioral telemetry and are intentionally excluded from `.morsel` export archives in v1.
 - **StrictMode compliance:**
   - All `morsel_signals_prefs` reads/writes, `signal_events` inserts/deletes/prunes, and `SignalsCalculator` computations MUST execute off the main thread (`Dispatchers.IO` for I/O, `Dispatchers.Default` for aggregation).
@@ -432,16 +434,16 @@ Powered by `signal_events` (with a safe fallback for log delay using `createdAt 
    - `SignalsCalculatorTest`:
      - **Meal timing consistency:**
        - Exact median, MAD, Q1/Q3, slot score, composite score, and band transitions (`Very consistent`, `Consistent`, `Somewhat variable`, `Irregular`).
-       - Multi-item meal deduplication (earliest item in slot per day wins).
-       - Custom enabled `MealReminderSlot` anchors override default meal windows; disabled slots fall back to defaults.
+       - Explicit `entry.slot` takes priority over clock-window heuristics; multi-item entries share one `entry.consumedAt` naturally, and multiple entries in the same slot on one day take the earliest start time.
+       - Custom enabled `MealReminderSlot` anchors override default meal windows for unslotted entries; disabled slots fall back to defaults.
        - Weekday vs. weekend drift detection (positive, negative, and negligible `< 15 min` drift).
        - Suppresses slot/overall score when `< 3` meal days exist.
      - **Daily eating window & logical day rollover:**
        - `00:30 AM` late-night snack attributes to the previous logical eating day (`1470` min) rather than appearing as early breakfast.
        - Correctly calculates median window, overnight gap, and late-night count across configurable `lateNightHour` thresholds (`19..23`) and DST spring-forward / fall-back dates.
-     - **Logging rhythm:** Active days, current run (today vs. yesterday grace), longest run in window, longest gap excluding pre-first-log days, and photo attachment rate.
-     - **Food & drink cadence:** Daily counts, average drinks per active day, same-day drink spacing median, and morning/afternoon/evening percentages.
-     - **Places & dining habits:** `PlaceKey` deduplication (OSM element + labeled coordinates), top-5 ranking with tie-breaking, `"Home"` detection vs. primary place fallback, and untagged handling.
+     - **Logging rhythm:** Active days, current run (today vs. yesterday grace), longest run in window, longest gap excluding pre-first-log days, average entries/items per active day, and photo attachment rate.
+     - **Food & drink cadence:** Daily counts, average drinks per active day, same-day drink-entry spacing median, and morning/afternoon/evening percentages.
+     - **Places & dining habits:** Entry-level visit counting (multi-item entry counts as `1` visit), `PlaceKey` deduplication (OSM element + labeled coordinates), top-5 ranking with tie-breaking, `"Home"` detection vs. primary place fallback, and untagged handling.
      - **Logging habits (action signals):** Log delay median + `<= 15 min` in-the-moment rate, capture source split, conditional reminder & AI subsections, and graceful behavior when `signal_events` is empty.
    - `SignalEventCollectorTest`:
      - Respects `actionCollectionEnabled = false` (no-op).
@@ -452,7 +454,7 @@ Powered by `signal_events` (with a safe fallback for log delay using `createdAt 
      - Window switching (`7d`, `30d`, `90d`) updates UI state and persists preference.
      - Toggling `actionCollectionEnabled`, changing `lateNightHour`, and `"Clear recorded actions"` update state reactively.
 2. **Instrumented Android & Compose UI tests (`connectedDebugAndroidTest` with ATF enabled):**
-   - `MorselDatabaseMigrationTest`: verifies lossless `MIGRATION_2_3` preserving all existing `items`, `item_photos`, `item_drafts`, and `saved_places` while creating `signal_events` and its indices.
+   - `MorselDatabaseMigrationTest`: verifies lossless migration preserving all existing `entries`, `items`, `item_photos`, `entry_drafts`, `entry_draft_items`, and `saved_places` while creating `signal_events` and its indices.
    - `SignalsScreenTest` (with `composeRule.enableAccessibilityChecks()`):
      - Navigates `LogScreen -> SettingsScreen -> SignalsScreen`.
      - Verifies empty state, populated 6-card layout, connected `7d / 30d / 90d` window toggles, card `"How this is calculated"` sheet, and Signal settings sheet (pause toggle, late-night hour, clear recorded actions confirmation).

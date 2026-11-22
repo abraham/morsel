@@ -34,10 +34,10 @@ CalendarZoomLevel
 
 Because Morsel is primarily a retrospective log (most logged items are today and earlier), the vertical scroll axis MUST place **most recent periods at the top**, scrolling **down** into earlier history:
 
-- **`DAY` view:** Day blocks are ordered newest-first (`LocalDate` descending). Within each day, items are ordered reverse-chronologically (`consumed_at DESC, created_at DESC, id DESC`), matching v1 and [`ItemDao.observeItemsWithPhotos`](../app/src/main/java/fyi/morsel/data/db/ItemDao.kt).
-- **`WEEK` view:** Week blocks are ordered newest-week-first. Within each week block, days with items read newest-first (or consistently top-to-bottom within the week's compact list) so scrolling downward always moves earlier in time.
+- **`DAY` view:** Day blocks are ordered newest-first (`LocalDate` descending). Within each day, `LogEntry` cards are ordered reverse-chronologically (`entries.consumed_at DESC, entries.created_at DESC, entries.id DESC`), matching [`item-logging.md`](./item-logging.md).
+- **`WEEK` view:** Week blocks are ordered newest-week-first. Within each week block, days with entries read newest-first (or consistently top-to-bottom within the week's compact list) so scrolling downward always moves earlier in time.
 - **`MONTH` view:** Month cards are ordered newest-month-first (e.g., `November 2026`, then `October 2026`, then `September 2026`). Inside each individual month card, the 7-column calendar grid MUST read naturally left-to-right (in LTR locales) and top-to-bottom from day `1` to the final day of that month.
-- **Future-dated items:** If any logged item has a `consumedAt` date after `today` (e.g., planned entry or clock change), its day/week/month MUST render above `today`'s block, and the initial scroll position on launch MUST land on `today` so history fills the viewport downward while future items remain reachable by scrolling up.
+- **Future-dated entries:** If any `LogEntry` (or `PlannedEntry` per [`meal-planning.md`](./meal-planning.md)) has a date after `today`, its day/week/month MUST render above `today`'s block, and the initial scroll position on launch MUST land on `today` so history fills the viewport downward while future days remain reachable by scrolling up.
 
 ### Locale Week Boundaries & Time Zones
 
@@ -111,18 +111,17 @@ Because Morsel is primarily a retrospective log (most logged items are today and
   - Displays narrow/short weekday label (`SAT`, uppercase or locale-appropriate) above the day-of-month numeral (`21`).
   - For `today`, the day numeral MUST sit inside a filled `MaterialTheme.colorScheme.primary` circle (`onPrimary` text) to match Google Calendar's visual anchor.
   - When a day contains multiple items, the gutter SHOULD visually pin at the top of that day's block while the day's items scroll past (sticky per-day gutter) and push off cleanly when the next day arrives.
-- **Right Item Stack:**
-  - Each item renders as a compact Material 3 card or surface row with:
-    - Optional `56.dp` rounded encrypted thumbnail (`EncryptedPhotoRequest(fileName, thumbnail = true)`) with `+N` extra-photo badge.
-    - Subtle type accent distinguishing food (`primary` / `primaryContainer` tint) from drink (`tertiary` / `tertiaryContainer` tint) alongside the `ic_food` / `ic_drink` vector icon.
-    - Description (up to 3 lines with ellipsis).
-    - Metadata row: food/drink icon, short local time (`12:30 PM`), and `· <location.label>` (single-line truncated) when a location is attached.
+- **Right Entry Stack:**
+  - Renders one Material 3 card per `LogEntry` (defined in [`item-logging.md`](./item-logging.md)):
+    - **Single-item one-off entry (`slot == null`, `items.size == 1`):** Compact row displaying optional `56.dp` rounded encrypted thumbnail (`EncryptedPhotoRequest(fileName, thumbnail = true)`) with `+N` extra-photo badge, type accent & `ic_food`/`ic_drink` vector icon, description (up to 3 lines), and metadata row (`12:30 PM`, optional `· <origin>`, optional `· <location.label>`).
+    - **Slotted or multi-item entry (`slot != null` or `items.size > 1`):** Unified entry card with a compact header (`Breakfast · 8:15 AM · Home`) above stacked child item rows (each with its own optional thumbnail, `ic_food`/`ic_drink` icon, description, and optional `origin`), plus a subtle `"+ Add item"` affordance on `today`'s entries.
+  - When a type filter (`Food` or `Drinks`) is active, entries containing at least one matching item are shown with only their matching child items rendered.
 - **Sparse Days & Today Anchor:**
-  - Empty past days with zero matching items MUST be omitted from `DAY` view so the stream stays scannable (just like Google Calendar Schedule).
-  - If the log has items on other days (or under the active filter) but zero items on `today`, `DAY` view SHOULD render a lightweight `today` gutter row with a subtle muted `"Nothing logged today"` label so `today` remains visually anchored on launch.
+  - Empty past days with zero matching entries MUST be omitted from `DAY` view so the stream stays scannable (just like Google Calendar Schedule).
+  - If the log has entries on other days (or under the active filter) but zero entries on `today`, `DAY` view SHOULD render a lightweight `today` gutter row with a subtle muted `"Nothing logged today"` label so `today` remains visually anchored on launch.
 - **Interactions:**
-  - Tap item → navigates to `EditorRoute(itemId = item.id)`.
-  - Swipe end-to-start (plus TalkBack custom action) → deletes the item and triggers the Undo snackbar. Swipe-to-dismiss MUST be suppressed while a two-finger pinch gesture is active.
+  - Tap entry card → navigates to `EditorRoute(entryId = entry.id)`.
+  - Swipe end-to-start (plus TalkBack custom action) → deletes the `LogEntry` (and its child items) and triggers the full-entry Undo snackbar. Swipe-to-dismiss MUST be suppressed while a two-finger pinch gesture is active.
 
 ### 4.2 Week View (`CalendarZoomLevel.WEEK` — Condensed Weekly Stream)
 
@@ -154,7 +153,7 @@ Because Morsel is primarily a retrospective log (most logged items are today and
   - **Overflow cap:** To preserve weekly density, a day row MUST cap rendered chips (e.g., maximum `6` chips or `2` wrapped lines) and append a compact `+<N>` overflow chip when more items exist on that day.
   - **No thumbnail decoding:** `WEEK` view MUST NOT load or decode encrypted photo thumbnails, keeping zoom transitions lightweight.
 - **Interactions:**
-  - Tap an item chip → opens `EditorRoute(itemId = item.id)`.
+  - Tap an item/entry chip → opens `EditorRoute(entryId = entry.id)`.
   - Tap a day's date label or `+<N>` overflow chip → smoothly zooms into `DAY` view anchored on that `LocalDate`.
   - Swipe-to-delete MUST be disabled in `WEEK` view to prevent accidental deletion on compact chips.
 
@@ -260,13 +259,13 @@ data class CalendarDaySection(
     val isToday: Boolean,
     val showMonthHeader: Boolean,
     val yearMonth: YearMonth,
-    val items: List<LogItem>
+    val entries: List<LogEntry>
 )
 
 data class CalendarWeekDay(
     val date: LocalDate,
     val isToday: Boolean,
-    val items: List<LogItem>
+    val entries: List<LogEntry>
 )
 
 data class CalendarWeekSection(
@@ -309,8 +308,8 @@ data class CalendarMonthSection(
 
 ### Performance & Memory Invariants
 
-- **Off-main-thread grouping:** When deriving `daySections`, `weekSections`, and `monthSections` from `itemRepository.observeItems()`, grouping SHOULD run via `flowOn(Dispatchers.Default)` so large multi-year logs never drop frames on the main thread.
-- **Lazy computation:** Only the active zoom level's section list needs full projection when filtering or updating, or projections may be computed cleanly on `Dispatchers.Default` with stable `LazyColumn` keys (`"day_${date}"`, `"item_${item.id}"`, `"week_${weekStart}"`, `"month_${yearMonth}"`).
+- **Off-main-thread grouping:** When deriving `daySections`, `weekSections`, and `monthSections` from `entryRepository.observeEntries()`, grouping SHOULD run via `flowOn(Dispatchers.Default)` so large multi-year logs never drop frames on the main thread.
+- **Lazy computation:** Only the active zoom level's section list needs full projection when filtering or updating, or projections may be computed cleanly on `Dispatchers.Default` with stable `LazyColumn` keys (`"day_${date}"`, `"entry_${entry.id}"`, `"week_${weekStart}"`, `"month_${yearMonth}"`).
 - **Compose stability:** `CalendarZoomLevel`, `CalendarDaySection`, `CalendarWeekDay`, `CalendarWeekSection`, `MonthDaySummary`, `CalendarMonthSection`, and `java.time.YearMonth` / `java.time.DayOfWeek` MUST be stable (added to [`app/compose-stability.conf`](../app/compose-stability.conf) where needed) so Compose skips unchanged rows during scroll and pinch animations.
 - **Encrypted photo memory hygiene:** Only `DAY` view issues Coil `EncryptedPhotoRequest(fileName, thumbnail = true)` loads. `WEEK` and `MONTH` views perform zero photo I/O or bitmap decoding.
 - **Locale-safe formatting (Detekt compliance):** All new calendar formatting helpers (`formatMonthYear`, `formatWeekRange`, `formatShortWeekday`, `formatNarrowWeekday`, `formatDayOfMonth`) MUST live in [`DateTimeFormatting`](../app/src/main/java/fyi/morsel/ui/common/DateTimeFormatting.kt) using Android's `DateFormat.getBestDateTimePattern` skeletons and cached `DateTimeFormatter` instances — never hard-coded `DateTimeFormatter.ofPattern` calls.

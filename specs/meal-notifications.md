@@ -275,11 +275,11 @@ A meal reminder MUST be skipped if the user has logged at least one `ItemType.FO
 To make suppression work reliably **both while unlocked and while the device is locked** without ever storing plaintext meal timestamps outside `morsel.db`, Morsel uses a two-layer strategy:
 
 1. **Proactive foreground suppression on `FOOD` mutations (works even when the phone is later locked):**
-   - Whenever a `FOOD` item is created, updated, deleted, or restored (which always occurs while the device is unlocked and `morsel.db` is open), `MealReminderScheduler.rescheduleAll(recentFoodQuery)` evaluates each enabled slot's upcoming occurrence for today:
-     - Queries `ItemRepository.hasFoodConsumedBetween(startInclusive, endInclusive)` (a single indexed `SELECT EXISTS(SELECT 1 FROM items WHERE type = 'FOOD' AND consumed_at >= :start AND consumed_at <= :end)` query — never reading descriptions, photos, or locations).
+   - Whenever a `LogEntry` containing at least one `FOOD` item is created, updated, deleted, or restored (which always occurs while the device is unlocked and `morsel.db` is open), `MealReminderScheduler.rescheduleAll(recentFoodQuery)` evaluates each enabled slot's upcoming occurrence for today:
+     - Queries `EntryRepository.hasFoodConsumedBetween(startInclusive, endInclusive)` (a single indexed `SELECT EXISTS(SELECT 1 FROM items i JOIN entries e ON i.entry_id = e.id WHERE i.type = 'FOOD' AND e.consumed_at >= :start AND e.consumed_at <= :end)` query — never reading descriptions, photos, or locations).
      - If a matching `FOOD` item exists in `[todaySlotTrigger - 90 min, todaySlotTrigger + 15 min]`:
        - Schedules that slot's alarm directly for **tomorrow** (`skipToday = true`) and cancels any active notification for that slot if it was already posted today.
-     - If a `FOOD` item is later edited to an earlier time or deleted and `todaySlotTrigger` is still in the future, rescheduling re-arms today's alarm cleanly.
+     - If a `FOOD` entry is later edited to an earlier time or deleted and `todaySlotTrigger` is still in the future, rescheduling re-arms today's alarm cleanly.
 2. **Trigger-time safety check in `MealReminderReceiver`:**
    - When `MealReminderReceiver` fires for `slot`:
      1. Uses `goAsync()` + a bounded coroutine on `Dispatchers.IO` so database/pref work never runs on the main thread.
@@ -318,8 +318,8 @@ Tapping a meal reminder notification launches `MainActivity` with an explicit in
 - **Action:** `fyi.morsel.action.LOG_FOOD_REMINDER`
 - **Flags:** `Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP` (or standard single-top handling via `onNewIntent`)
 - **Behavior in `MainActivity` / `MorselApp`:**
-  1. If encrypted storage is healthy and `photoStore != null`, navigates onto `CaptureRoute(itemType = ItemType.FOOD, maxPhotos = ItemRepository.MAX_PHOTOS_PER_ITEM, returnToEditor = false)` with `LogRoute` preserved as the back-stack root (identical to tapping `Log food` in the home FAB menu).
-  2. If `photoStore == null` (e.g., tests), navigates to `EditorRoute(itemId = null, initialItemType = ItemType.FOOD)`.
+  1. If encrypted storage is healthy and `photoStore != null`, navigates onto `CaptureRoute(itemType = ItemType.FOOD, initialSlot = slot.toEntrySlot(), maxPhotos = EntryRepository.MAX_PHOTOS_PER_ITEM, returnToEditor = false)` with `LogRoute` preserved as the back-stack root (preselecting that reminder's `EntrySlot` on the new `LogEntry`).
+  2. If `photoStore == null` (e.g., tests), navigates to `EditorRoute(entryId = null, initialItemType = ItemType.FOOD, initialSlot = slot.toEntrySlot())`.
   3. **Active unsaved edit protection:** If the user is already on `CaptureRoute` or `EditorRoute` with unsaved changes when tapping a notification, Morsel MUST NOT silently discard their in-progress work; it keeps the active capture/editor screen in place (or only navigates when currently on `LogRoute`, `SettingsRoute`, or `MealNotificationsRoute`).
   4. **Storage recovery protection:** If `EncryptedStorage` is in `StorageRecoveryScreen`, the deep link MUST NOT bypass recovery; it is ignored until storage is healthy.
   5. **One-shot consumption:** The launch intent's reminder action MUST be consumed once so screen rotation or process recreation does not re-open the camera repeatedly.

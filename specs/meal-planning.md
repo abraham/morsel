@@ -12,20 +12,20 @@ The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHOULD**, **SHO
 
 ### Design Principles
 
-1. **Plans are intentions, not logged meals:** Planned meals live in their own encrypted `planned_meals` table and NEVER count as eaten in `items`, NEVER trigger Meal Notification 90-minute food suppression, and NEVER distort meal-timing or eating-window statistics in Signals until the user explicitly logs them.
-2. **Fast multi-day planning with zero clutter:** Planning the same meal across `"Next 7 days"` or `"Mon–Fri"` MUST take just a few taps—or a single natural-language sentence parsed locally on-device—and immediately show an editable preview before saving.
-3. **Minimalist food-first v1 scope:** v1 meal planning focuses on **Food** (`ItemType.FOOD`) using the five canonical meal slots (`Breakfast`, `Morning snack`, `Lunch`, `Afternoon snack`, `Dinner`). No recipes, grocery lists, calorie targets, or complex recurrence-exception graphs are introduced.
-4. **Seamless calendar integration:** Planned meals appear inline on today and future days above `today` in the Home calendar (`DAY`, `WEEK`, and `MONTH` views) with a distinct visual treatment, while cold launch continues to anchor on `today`.
-5. **One-tap logging or photo-first check-off:** Checking off a planned meal supports both instant 1-tap logging (with Undo) and `"Log with photo / edit"` (opening the standard capture/editor flow prefilled from the plan).
-6. **Encrypted at rest, private on lock screen & keyboard:** All planned meals reside in SQLCipher-encrypted `morsel.db`, description inputs use incognito keyboard/autofill protection, `SavedStateHandle` MUST NOT hold plaintext plan descriptions, and meal notifications MUST NEVER reveal planned meal text on the lock screen.
+1. **Plans are intentions, not logged entries:** Planned entries live in their own encrypted `planned_entries` + `planned_entry_items` tables and NEVER count as eaten in `entries`/`items`, NEVER trigger Meal Notification 90-minute food suppression, and NEVER distort meal-timing or eating-window statistics in Signals until the user explicitly logs them.
+2. **Entry-aligned multi-item planning:** Each `PlannedEntry` mirrors a [`LogEntry`](./item-logging.md) (`EntrySlot` + `1..N` planned child items), so Breakfast for the next 7 days can hold one item (`"Granola, frozen blueberries, and greek yogurt"`) or multiple items (`"Granola, frozen blueberries, and greek yogurt"` + `"Black coffee"`) and convert cleanly into one `LogEntry` when checked off.
+3. **Fast multi-day planning with zero clutter:** Planning the same meal across `"Next 7 days"` or `"Mon–Fri"` MUST take just a few taps—or a single natural-language sentence parsed locally on-device—and immediately show an editable preview before saving. No recipes, grocery lists, calorie targets, or complex recurrence-exception graphs are introduced.
+4. **Seamless calendar integration:** Planned entries appear inline on today and future days above `today` in the Home calendar (`DAY`, `WEEK`, and `MONTH` views) with a distinct visual treatment, while cold launch continues to anchor on `today`.
+5. **One-tap logging or photo-first check-off:** Checking off a planned entry supports both instant 1-tap logging (with atomic Undo) and `"Log with photo / edit"` (opening the standard capture/editor flow prefilled with the planned entry's slot and items).
+6. **Encrypted at rest, private on lock screen & keyboard:** All planned entries reside in SQLCipher-encrypted `morsel.db`, description inputs use incognito keyboard/autofill protection, `SavedStateHandle` MUST NOT hold plaintext descriptions, and meal notifications MUST NEVER reveal planned meal text on the lock screen.
 
 ---
 
 ## 2. Domain Model & Lifecycle
 
-### 2.1 Meal Slots (`MealSlot`)
+### 2.1 Entry Slots (`EntrySlot`)
 
-Meal Planning reuses the five canonical meal slots defined in [`meal-notifications.md`](./meal-notifications.md), sharing their stable enum identifiers and chronological display order:
+Meal Planning reuses the five canonical `EntrySlot` values defined in [`item-logging.md`](./item-logging.md) and [`meal-notifications.md`](./meal-notifications.md), sharing their stable enum identifiers and chronological display order:
 
 | Slot ID           | Display Label     | Default Display Time (`24h`) |
 | ----------------- | ----------------- | ---------------------------- |
@@ -36,55 +36,62 @@ Meal Planning reuses the five canonical meal slots defined in [`meal-notificatio
 | `DINNER`          | `Dinner`          | `18:00`                      |
 
 - When a user has configured a custom reminder time for a slot in `MealReminderSchedule`, that configured time SHOULD be used as the default suggested time for new plans in that slot (still overridable per plan).
-- `MealSlot` MUST be persisted by stable string name, never enum ordinal.
+- `EntrySlot` MUST be persisted by stable string name, never enum ordinal.
 
-### 2.2 Planned Meal Entity (`PlannedMeal`)
+### 2.2 Planned Entry Entity (`PlannedEntry` & `PlannedEntryItem`)
 
-Each planned occurrence for a specific calendar date is materialized as an explicit `PlannedMeal` row:
+Each planned occasion for a specific calendar date is materialized as a `PlannedEntry` row owning `1..N` ordered `PlannedEntryItem` rows:
 
 ```text
-PlannedMeal
+PlannedEntry
 ├── id: Long                    (local autoincrement PK)
 ├── uuid: String                (stable UUIDv4 generated on creation)
 ├── batchId: String?            (shared opaque UUID for multi-day batch Undo on creation)
 ├── plannedDate: LocalDate      (ISO-8601 "YYYY-MM-DD", device calendar date)
-├── slot: MealSlot              (BREAKFAST | MORNING_SNACK | LUNCH | AFTERNOON_SNACK | DINNER)
+├── slot: EntrySlot             (BREAKFAST | MORNING_SNACK | LUNCH | AFTERNOON_SNACK | DINNER)
 ├── plannedTime: LocalTime?     (optional HH:mm wall-clock time; falls back to slot default for ordering)
-├── description: String         (required, trimmed, non-blank)
-├── status: PlannedMealStatus   (PLANNED | LOGGED | SKIPPED)
-├── loggedItemId: Long?         (nullable FK to items.id ON DELETE SET NULL; set when status == LOGGED)
-├── loggedAsPlanned: Boolean?   (nullable; true if logged description matched plan, false if edited)
+├── status: PlannedEntryStatus  (PLANNED | LOGGED | SKIPPED)
+├── loggedEntryId: Long?        (nullable FK to entries.id ON DELETE SET NULL; set when status == LOGGED)
+├── loggedAsPlanned: Boolean?   (nullable; true if logged items matched plan, false if edited)
 ├── createdAt: Instant          (UTC epoch millis)
-└── updatedAt: Instant          (UTC epoch millis)
+├── updatedAt: Instant          (UTC epoch millis)
+└── items: List<PlannedEntryItem> (1..N ordered planned items)
+
+PlannedEntryItem
+├── id: Long                    (local autoincrement PK)
+├── plannedEntryId: Long        (FK -> planned_entries.id ON DELETE CASCADE)
+├── position: Int               (0..items.lastIndex)
+├── type: ItemType              (FOOD | DRINK; defaults to FOOD)
+└── description: String         (required, trimmed, non-blank)
 ```
 
-### 2.3 Status State Machine (`PlannedMealStatus`)
+### 2.3 Status State Machine (`PlannedEntryStatus`)
 
 ```text
-                ┌──── 1-tap Log / Save prefilled Editor ────▶ LOGGED (linked to loggedItemId)
+                ┌──── 1-tap Log / Save prefilled Editor ────▶ LOGGED (linked to loggedEntryId)
                 │                                                │
-    PLANNED ────┤                                                ▼ (Undo / Delete linked item)
-                │                                             PLANNED (or remains LOGGED if item edited)
+    PLANNED ────┤                                                ▼ (Undo / Delete linked entry)
+                │                                             PLANNED (or remains LOGGED if deleted later)
                 └──── Skip ─────────────────────────────────▶ SKIPPED (Undo restores PLANNED)
 ```
 
 ### 2.4 Domain Invariants
 
-1. **Description:** `description.trim()` MUST be non-empty (`<= 500` characters).
+1. **Non-empty planned entries & descriptions:** Every `PlannedEntry` MUST contain at least `1` `PlannedEntryItem` with contiguous zero-based `position` values (`0..items.lastIndex`), and each item's `description.trim()` MUST be non-empty (`<= 500` characters).
 2. **Date representation:** `plannedDate` MUST be stored as a civil `LocalDate` (`"YYYY-MM-DD"`), NOT a UTC epoch timestamp, so traveling across time zones or DST transitions never shifts Tuesday's breakfast onto Monday or Wednesday.
 3. **Materialized per-day rows (no recurrence-exception complexity):**
-   - Creating a multi-day plan (e.g., `"Next 7 days"` or `"Mon–Fri for 2 weeks"`) generates one independent `PlannedMeal` row per selected `LocalDate` (capped at `30` dates per batch creation to prevent accidental runaway inserts).
-   - All rows created in one action share an opaque `batchId` (UUIDv4) solely to support immediate **batch Undo** (`"Planned 7 breakfasts · Undo"`).
-   - Afterward, editing, logging, skipping, or deleting any planned card affects **only that day's row** cleanly and predictably.
-4. **Multiple items per slot allowed:** A user MAY plan more than one item in the same `(plannedDate, slot)` (for example, an entree and a side) without overwriting an existing plan.
+   - Creating a multi-day plan (e.g., `"Next 7 days"` or `"Mon–Fri for 2 weeks"`) generates one independent `PlannedEntry` (with its cloned `PlannedEntryItem`s) per selected `LocalDate` (capped at `30` dates per batch creation).
+   - All `PlannedEntry` rows created in one action share an opaque `batchId` (UUIDv4) solely to support immediate **batch Undo** (`"Planned 7 breakfasts · Undo"`).
+   - Afterward, editing, logging, skipping, or deleting any planned card affects **only that day's `PlannedEntry`** cleanly and predictably.
+4. **Multiple items inside one planned entry (and optional separate entries):** A user MAY plan multiple items inside one `PlannedEntry` (e.g., Breakfast with `"Granola, frozen blueberries, and greek yogurt"` + `"Black coffee"`) or create separate planned entries on the same day without overwriting existing plans.
 5. **Single-link integrity:**
-   - When `status == LOGGED`, `loggedItemId` points to the created `LogItem.id` (`ON DELETE SET NULL` so deleting a logged item later does not break referential integrity).
-   - If the user taps **Undo** on the `"Meal logged"` snackbar immediately after checking off a planned meal, Morsel MUST delete the newly created `LogItem` and revert the `PlannedMeal` back to `status = PLANNED`, `loggedItemId = null`, `loggedAsPlanned = null` atomically in a single Room transaction.
-   - If the user deletes the linked `LogItem` later from the log, `loggedItemId` becomes `NULL` and the planned meal remains archived (`LOGGED`) rather than resurrecting an old planned card.
-6. **Past unlogged planned meals:**
-   - Planned meals with `status == PLANNED` on `today` render prominently in `today`'s block.
-   - Planned meals with `status == PLANNED` from **yesterday** (`today.minusDays(1)`) remain visible in yesterday's block with a subtle `"Log"` / `"Skip"` prompt so users can catch up in the morning.
-   - Unresolved `PLANNED` meals older than `1` day (`plannedDate < today.minusDays(1)`) MUST NOT clutter past days in the Home calendar (they stay queryable for Signals as unresolved/missed plans and are hidden from historical timeline rows).
+   - When `status == LOGGED`, `loggedEntryId` points to the created `LogEntry.id` (`ON DELETE SET NULL` so deleting a logged entry later does not break referential integrity).
+   - If the user taps **Undo** on the `"Meal logged"` snackbar immediately after checking off a planned entry, Morsel MUST delete the newly created `LogEntry` (cascading its `items`) and revert the `PlannedEntry` back to `status = PLANNED`, `loggedEntryId = null`, `loggedAsPlanned = null` atomically in a single Room transaction.
+   - If the user deletes the linked `LogEntry` later from the log, `loggedEntryId` becomes `NULL` and the planned entry remains archived (`LOGGED`) rather than resurrecting an old planned card.
+6. **Past unlogged planned entries:**
+   - Planned entries with `status == PLANNED` on `today` render prominently in `today`'s block.
+   - Planned entries with `status == PLANNED` from **yesterday** (`today.minusDays(1)`) remain visible in yesterday's block with a subtle `"Log"` / `"Skip"` prompt so users can catch up in the morning.
+   - Unresolved `PLANNED` entries older than `1` day (`plannedDate < today.minusDays(1)`) MUST NOT clutter past days in the Home calendar (they stay queryable for Signals as unresolved/missed plans and are hidden from historical timeline rows).
 
 ---
 
@@ -104,40 +111,41 @@ PlannedMeal
 Consistent with [`home-calendar-view.md`](./home-calendar-view.md):
 
 - **Chronological ordering:** Future dates with `PLANNED` meals appear **above `today`** (newest future date at the top, scrolling down through upcoming days → `today` → past logged history). Cold launch ALWAYS scrolls to and anchors on `today` so history and today's meals are immediately visible, while scrolling up reveals upcoming planned days.
-- **Type filter interaction:** Because v1 planned meals are `FOOD`, they are visible when the Home filter is `All` or `Food`, and hidden when filtered to `Drinks`.
+- **Type filter interaction:** A `PlannedEntry` is visible under `All`, or under `Food` / `Drinks` when it contains at least one planned item of that type (displaying only matching items when filtered).
 
 #### `DAY` View (Schedule Stream)
 
 ```text
   ┌──────┐  ┌ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ┐
   │ SUN  │  │ [Planned] Breakfast · 8:00 AM      │
-  │  22  │  │ Granola, frozen blueberries, and   │
-  └──────┘  │ greek yogurt                       │
+  │  22  │  │ 🍴 Granola, frozen blueberries,    │
+  └──────┘  │    and greek yogurt                │
+            │ 🥤 Black coffee                    │
             └ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ┘
   ────────────────────────────────────────────────
   ┌──────┐  ┌ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ┐
   │ SAT  │  │ [Planned] Lunch · 12:00 PM     [✓] │  <- 1-tap Log button on Today
-  │ (21) │  │ Roasted chicken grain bowl         │
+  │ (21) │  │ 🍴 Roasted chicken grain bowl      │
   └──────┘  │ [Log with photo]         [Skip]    │
             └ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ┘
             ┌────────────────────────────────────┐
-            │ [Thumb] Granola, frozen blueberr…  │  <- Already logged today!
-            │         🍴 8:12 AM                 │
+            │ Breakfast · 8:12 AM                │  <- Already logged today!
+            │ [Thumb] Granola, frozen blueberr…  │
             └────────────────────────────────────┘
 ```
 
-- **Distinct visual treatment:** Planned cards MUST be unmistakably distinguishable from logged meals without relying on color alone:
+- **Distinct visual treatment:** Planned cards MUST be unmistakably distinguishable from logged entries without relying on color alone:
   - Dashed outline border (`1.dp` dashed `outlineVariant` / `secondary` tint) and subtle `surfaceContainerLow` background.
   - Explicit `"Planned"` pill badge + slot label (`"Planned · Breakfast"`).
-  - Once a `PlannedMeal` transitions to `LOGGED`, the planned card disappears from `DAY` view and is replaced seamlessly by the newly created solid `LogItem` card (preventing duplicate cards for the same meal).
+  - Once a `PlannedEntry` transitions to `LOGGED`, the planned card disappears from `DAY` view and is replaced seamlessly by the newly created solid `LogEntry` card (preventing duplicate cards for the same meal).
 - **Actions on `today` (and yesterday catch-up) planned cards:**
-  - **Primary 1-tap `Log` check button (`48.dp × 48.dp`):** Immediately creates the `LogItem` (`consumedAt = clock.instant()` for `today`, or `plannedDate` at `plannedTime ?: slot.defaultTime` for yesterday catch-up), marks the plan `LOGGED` (`loggedAsPlanned = true`), and shows `"Meal logged · Undo"` snackbar.
-  - **`Log with photo` / card tap:** Opens `CaptureRoute(itemType = FOOD, plannedMealId = plan.id)` (or direct `EditorRoute` if photo capture is unavailable/skipped) with `description` prefilled from `plan.description`. Saving the editor marks the `PlannedMeal` `LOGGED`, sets `loggedItemId`, and computes `loggedAsPlanned = (savedDescription.trim().equals(plan.description.trim(), ignoreCase = true))`.
+  - **Primary 1-tap `Log` check button (`48.dp × 48.dp`):** Immediately creates one `LogEntry` (`slot = plan.slot`, `consumedAt = clock.instant()` for `today`, or `plannedDate` at `plannedTime ?: slot.defaultTime` for yesterday catch-up) with all `plan.items` as child `LogItem`s, marks the plan `LOGGED` (`loggedAsPlanned = true`), and shows `"Meal logged · Undo"` snackbar.
+  - **`Log with photo` / card tap:** Opens `CaptureRoute(itemType = FOOD, plannedEntryId = plan.id)` (or direct `EditorRoute(plannedEntryId = plan.id)` if photo capture is unavailable/skipped) prefilled with `plan.slot` and all `plan.items`. Saving the editor creates the `LogEntry`, marks the `PlannedEntry` `LOGGED`, sets `loggedEntryId`, and computes `loggedAsPlanned` (true when the saved items' types and trimmed descriptions match `plan.items` case-insensitively).
   - **`Skip` action:** Marks the plan `SKIPPED` and shows `"Planned meal skipped · Undo"` snackbar.
 - **Actions on future (`plannedDate > today`) planned cards:**
   - Do NOT show the `"Log"` checkmark on future days (prevents accidental early logging of next Thursday's breakfast).
-  - Tapping opens the **Edit planned meal** screen/sheet (edit description, date, slot, time, or delete with Undo).
-  - Swipe end-to-start (plus TalkBack custom action) deletes the planned meal with `"Planned meal removed · Undo"` snackbar (suppressed during pinch-to-zoom).
+  - Tapping opens the **Edit planned meal** screen/sheet (edit items, add/remove items, change date, slot, time, or delete with Undo).
+  - Swipe end-to-start (plus TalkBack custom action) deletes the planned entry with `"Planned meal removed · Undo"` snackbar (suppressed during pinch-to-zoom).
 
 #### `WEEK` View & `MONTH` View
 
@@ -162,6 +170,7 @@ Consistent with [`home-calendar-view.md`](./home-calendar-view.md):
 |  │ Granola, frozen blueberries, and greek     │  |  <- IncognitoTextInput
 |  │ yogurt                                     │  |
 |  └────────────────────────────────────────────┘  |
+|  [ + Add another item ]                          |  <- Optional 2nd/3rd food or drink item
 |  Reuse recent:                                   |  <- Horizontal chip row
 |  [Granola, frozen…] [Avocado toast] [Ramen]      |
 |--------------------------------------------------|
@@ -199,15 +208,15 @@ Uses Material 3 Expressive connected toggle buttons (`ButtonGroupDefaults.connec
    - Direct date selection (`Today`, `Tomorrow`, or Material 3 `DatePickerDialog`).
 
 - **Save button behavior:**
-  - Enabled when `description.trim().isNotEmpty()` and `resolvedDates.isNotEmpty()`.
-  - Displays the count clearly when planning multiple days (e.g., `"Save (7)"` or preview text `"Saves 7 planned meals: Nov 22 – Nov 28"`).
-  - Returns to `LogScreen` showing an Undo snackbar (`"Planned 7 meals · Undo"` or `"Meal planned · Undo"`); tapping **Undo** deletes all rows with that `batchId`.
+  - Enabled when `items.isNotEmpty()`, every planned item has `description.trim().isNotEmpty()`, and `resolvedDates.isNotEmpty()`.
+  - Displays the count clearly when planning multiple days (e.g., `"Save (7)"` or preview text `"Saves 7 planned breakfasts: Nov 22 – Nov 28"`).
+  - Returns to `LogScreen` showing an Undo snackbar (`"Planned 7 meals · Undo"` or `"Meal planned · Undo"`); tapping **Undo** deletes all `PlannedEntry` rows (cascading `planned_entry_items`) with that `batchId`.
 
 ### 3.4 Reuse Recent Meals
 
-- Queries up to `12` distinct most-recent food descriptions across `items` (`type = 'FOOD'`) and `planned_meals` (case-insensitive deduplication preserving the most recent casing, ordered by recency) on `Dispatchers.IO`.
-- Displayed as a horizontally scrollable row of compact `SuggestionChip`s beneath the description field (plus an optional `"More recent…"` sheet if needed).
-- Tapping a chip fills `description` (and, if the user hasn't manually changed `slot`, infers the slot from the reused meal's historical slot/time).
+- Queries up to `12` distinct most-recent item descriptions across `items` and `planned_entry_items` (case-insensitive deduplication preserving the most recent casing, ordered by recency) on `Dispatchers.IO`.
+- Displayed as a horizontally scrollable row of compact `SuggestionChip`s beneath the active item's description field (plus an optional `"More recent…"` sheet if needed).
+- Tapping a chip fills the active planned item's `description` and `type` (and, if the user hasn't manually changed `slot`, infers the slot from the parent entry's historical `slot`/time).
 
 ---
 
@@ -226,8 +235,8 @@ Runs synchronously/on `Dispatchers.Default` in `< 5 ms` on **every device** (no 
 
 ```kotlin
 data class ParsedMealPlanDraft(
-    val description: String?,
-    val slot: MealSlot?,
+    val items: List<PlannedEntryItemDraft>,
+    val slot: EntrySlot?,
     val plannedTime: LocalTime?,
     val schedule: PlannedScheduleSpec?,
     val confidence: ParseConfidence // HIGH, PARTIAL, LOW
@@ -262,39 +271,51 @@ When [`GemmaModelDownloader`](../app/src/main/java/fyi/morsel/data/ai/GemmaModel
 
 ## 5. Encrypted Database Schema & Migration
 
-All planned meals MUST reside in SQLCipher-encrypted `databases/morsel.db` (`PRAGMA secure_delete = ON`, `PRAGMA temp_store = MEMORY`, `TRUNCATE` journal mode).
+All planned entries and planned items MUST reside in SQLCipher-encrypted `databases/morsel.db` (`PRAGMA secure_delete = ON`, `PRAGMA temp_store = MEMORY`, `TRUNCATE` journal mode).
 
-### 5.1 `planned_meals` Table
+### 5.1 `planned_entries` & `planned_entry_items` Tables
 
-Added via an additive, lossless Room migration (`MIGRATION_<V>_<V+1>` from the current `MorselDatabase` version at implementation time, preserving all existing `items`, `item_photos`, `item_drafts`, `saved_places`, and `signal_events` rows):
+Added via an additive, lossless Room migration (`MIGRATION_<V>_<V+1>` from the current `MorselDatabase` version at implementation time, preserving all existing `entries`, `items`, `item_photos`, `entry_drafts`, `entry_draft_items`, `saved_places`, and `signal_events` rows):
+
+#### `planned_entries`
 
 | Column              | SQLite Type | Constraints / Notes                                                                       |
 | ------------------- | ----------- | ----------------------------------------------------------------------------------------- |
 | `id`                | `INTEGER`   | `PRIMARY KEY AUTOINCREMENT NOT NULL`                                                      |
-| `uuid`              | `TEXT`      | `NOT NULL`, `UNIQUE` (`idx_planned_meals_uuid`)                                           |
-| `batch_id`          | `TEXT`      | Nullable, indexed (`idx_planned_meals_batch_id`)                                          |
+| `uuid`              | `TEXT`      | `NOT NULL`, `UNIQUE` (`idx_planned_entries_uuid`)                                         |
+| `batch_id`          | `TEXT`      | Nullable, indexed (`idx_planned_entries_batch_id`)                                        |
 | `planned_date`      | `TEXT`      | `NOT NULL` (ISO-8601 `"YYYY-MM-DD"`)                                                      |
 | `slot`              | `TEXT`      | `NOT NULL` (`'BREAKFAST'`, `'MORNING_SNACK'`, `'LUNCH'`, `'AFTERNOON_SNACK'`, `'DINNER'`) |
 | `planned_time`      | `TEXT`      | Nullable (ISO-8601 `"HH:mm"`)                                                             |
-| `description`       | `TEXT`      | `NOT NULL`                                                                                |
 | `status`            | `TEXT`      | `NOT NULL DEFAULT 'PLANNED'` (`'PLANNED'`, `'LOGGED'`, `'SKIPPED'`)                       |
-| `logged_item_id`    | `INTEGER`   | Nullable, `FOREIGN KEY(logged_item_id) REFERENCES items(id) ON DELETE SET NULL`           |
+| `logged_entry_id`   | `INTEGER`   | Nullable, `FOREIGN KEY(logged_entry_id) REFERENCES entries(id) ON DELETE SET NULL`        |
 | `logged_as_planned` | `INTEGER`   | Nullable (`0` or `1`)                                                                     |
 | `created_at`        | `INTEGER`   | `NOT NULL` (UTC epoch millis)                                                             |
 | `updated_at`        | `INTEGER`   | `NOT NULL` (UTC epoch millis)                                                             |
 
+#### `planned_entry_items`
+
+| Column             | SQLite Type | Constraints / Notes                                                                          |
+| ------------------ | ----------- | -------------------------------------------------------------------------------------------- |
+| `id`               | `INTEGER`   | `PRIMARY KEY AUTOINCREMENT NOT NULL`                                                         |
+| `planned_entry_id` | `INTEGER`   | `NOT NULL`, `FOREIGN KEY(planned_entry_id) REFERENCES planned_entries(id) ON DELETE CASCADE` |
+| `position`         | `INTEGER`   | `NOT NULL`, `UNIQUE(planned_entry_id, position)`                                             |
+| `type`             | `TEXT`      | `NOT NULL DEFAULT 'FOOD'` (`'FOOD'` or `'DRINK'`)                                            |
+| `description`      | `TEXT`      | `NOT NULL`                                                                                   |
+
 **Indices:**
 
-- `idx_planned_meals_uuid(uuid)` (`UNIQUE`)
-- `idx_planned_meals_date_status(planned_date, status)` — fast Home calendar projection and notification slot lookup.
-- `idx_planned_meals_batch_id(batch_id)` — fast batch Undo deletion.
-- `idx_planned_meals_logged_item_id(logged_item_id)` — supports Room FK indexing and item-delete handling.
+- `idx_planned_entries_uuid(uuid)` (`UNIQUE`)
+- `idx_planned_entries_date_status(planned_date, status)` — fast Home calendar projection and notification slot lookup.
+- `idx_planned_entries_batch_id(batch_id)` — fast batch Undo deletion.
+- `idx_planned_entries_logged_entry_id(logged_entry_id)` — supports Room FK indexing and entry-delete handling.
+- `idx_planned_entry_items_entry_id(planned_entry_id)` and `UNIQUE(planned_entry_id, position)`.
 
 ### 5.2 Privacy & Storage Reset Alignment
 
-- **Keyboard & autofill privacy:** Description inputs in `PlanMealScreen` (both Quick Input and Description fields) MUST apply Morsel's `IncognitoTextInput` modifier (`KeyboardOptions` incognito flags + `autofill = None`).
-- **No `SavedStateHandle` plaintext:** `PlanMealViewModel` MUST NOT persist meal descriptions in `SavedStateHandle` IPC Bundles. Navigation arguments (`PlanMealRoute`, `CaptureRoute`, `EditorRoute`) pass only opaque IDs (`plannedMealId: Long?`, `initialDate: String?`, `initialSlot: MealSlot?`), never plaintext meal descriptions!
-- **Storage reset cleanup:** `EncryptedStorage.reset()` wipes `morsel.db`, automatically removing all `planned_meals`.
+- **Keyboard & autofill privacy:** Description inputs in `PlanMealScreen` (both Quick Input and item description fields) MUST apply Morsel's `IncognitoTextInput` modifier (`KeyboardOptions` incognito flags + `autofill = None`).
+- **No `SavedStateHandle` plaintext:** `PlanMealViewModel` MUST NOT persist meal descriptions in `SavedStateHandle` IPC Bundles. Navigation arguments (`PlanMealRoute`, `CaptureRoute`, `EditorRoute`) pass only opaque IDs (`plannedEntryId: Long?`, `initialDate: String?`, `initialSlot: EntrySlot?`), never plaintext descriptions!
+- **Storage reset cleanup:** `EncryptedStorage.reset()` wipes `morsel.db`, automatically removing all `planned_entries` and `planned_entry_items`.
 - **Zero new permissions / zero network calls:** `verifyReleaseManifestPrivacy` remains unchanged.
 
 ---
@@ -305,26 +326,26 @@ Added via an additive, lossless Room migration (`MIGRATION_<V>_<V+1>` from the c
 
 1. **Strict lock-screen privacy preserved:**
    - Notifications posted by `MealReminderNotifications` MUST continue to use **generic copy only** (e.g., `"Time to log your breakfast."`) and `NotificationCompat.VISIBILITY_PRIVATE`.
-   - Planned meal descriptions MUST NEVER appear in notification titles, bodies, or action labels (protecting privacy on lock screens, smartwatches, and notification history).
+   - Planned descriptions MUST NEVER appear in notification titles, bodies, or action labels (protecting privacy on lock screens, smartwatches, and notification history).
 2. **Smart suppression unchanged:**
-   - `ItemDao.hasFoodConsumedBetween(...)` continues to query ONLY `items` (`type = 'FOOD'`). Having a `PLANNED` breakfast MUST NOT suppress the breakfast reminder.
+   - `EntryRepository.hasFoodConsumedBetween(...)` continues to query ONLY logged `entries` + `items` (`type = 'FOOD'`). Having a `PLANNED` breakfast MUST NOT suppress the breakfast reminder.
 3. **Deep-link check-off & prefill:**
-   - When the user taps a Meal Notification (`MealReminderNotifications.EXTRA_OPEN_LOG_FOOD` carrying `slot: MealReminderSlot`), `MainActivity` / `MorselApp` checks `PlannedMealRepository.getNextPlannedForDateAndSlot(today, slot)` off the main thread.
-   - If a `PLANNED` meal exists for that slot today:
-     - Launches `CaptureRoute(itemType = FOOD, plannedMealId = plan.id)` (or `EditorRoute(plannedMealId = plan.id)` if no camera/photo store), displaying a non-intrusive top banner on capture/editor: `"Planned for Breakfast: Granola, frozen blueberries, and greek yogurt"` with a 1-tap **`Log now`** shortcut (skips photo and saves immediately) alongside taking a photo or editing the prefilled description.
-   - If no `PLANNED` meal exists for that slot today, behavior is 100% identical to existing [`meal-notifications.md`](./meal-notifications.md).
+   - When the user taps a Meal Notification (`MealReminderNotifications.EXTRA_OPEN_LOG_FOOD` carrying `slot: MealReminderSlot`), `MainActivity` / `MorselApp` checks `PlannedEntryRepository.getNextPlannedForDateAndSlot(today, slot.toEntrySlot())` off the main thread.
+   - If a `PLANNED` entry exists for that slot today:
+     - Launches `CaptureRoute(itemType = FOOD, initialSlot = slot.toEntrySlot(), plannedEntryId = plan.id)` (or `EditorRoute(plannedEntryId = plan.id)` if no camera/photo store), displaying a non-intrusive top banner on capture/editor summarizing the planned items with a 1-tap **`Log now`** shortcut (skips photo and saves the `LogEntry` immediately) alongside taking a photo or editing the prefilled items.
+   - If no `PLANNED` entry exists for that slot today, behavior is 100% identical to existing [`meal-notifications.md`](./meal-notifications.md) (preselecting `initialSlot = slot.toEntrySlot()`).
 
 ### 6.2 Signals Integration (`signals.md`)
 
 When both Meal Planning and [`Signals`](./signals.md) are implemented:
 
-1. **New non-PII `SignalEventType` entries** (zero meal descriptions stored):
-   - `MEAL_PLAN_CREATED`: `item_type = 'FOOD'`, `slot_id = slot`, `count_value = batchSize (1..30)`, `entry_source = 'FORM' | 'QUICK_INPUT_DETERMINISTIC' | 'QUICK_INPUT_AI' | 'REUSE_RECENT'`.
-   - `PLANNED_MEAL_LOGGED`: `item_type = 'FOOD'`, `slot_id = slot`, `entry_source = 'ONE_TAP' | 'EDITOR_WITH_PHOTO' | 'NOTIFICATION_DEEP_LINK'`, `bool_flag = 1 if loggedAsPlanned else 0`.
-   - `PLANNED_MEAL_SKIPPED`: `item_type = 'FOOD'`, `slot_id = slot`.
+1. **New non-PII `SignalEventType` entries** (zero descriptions stored):
+   - `MEAL_PLAN_CREATED`: `slot_id = slot`, `count_value = batchSize (1..30)`, `entry_source = 'FORM' | 'QUICK_INPUT_DETERMINISTIC' | 'QUICK_INPUT_AI' | 'REUSE_RECENT'`.
+   - `PLANNED_ENTRY_LOGGED`: `slot_id = slot`, `count_value = itemCount`, `entry_source = 'ONE_TAP' | 'EDITOR_WITH_PHOTO' | 'NOTIFICATION_DEEP_LINK'`, `bool_flag = 1 if loggedAsPlanned else 0`.
+   - `PLANNED_ENTRY_SKIPPED`: `slot_id = slot`.
 2. **Plan Follow-Through Signal Card (conditional in `SignalsScreen`):**
-   - Shown only when `>= 1` planned meal falls on `plannedDate <= today` within the selected window (`7d` / `30d` / `90d`).
-   - Deterministic metrics computed from `planned_meals` (requires `>= 3` resolved/past planned meals for percentages):
+   - Shown only when `>= 1` `PlannedEntry` falls on `plannedDate <= today` within the selected window (`7d` / `30d` / `90d`).
+   - Deterministic metrics computed from `planned_entries` (requires `>= 3` resolved/past planned entries for percentages):
      - **Followed through:** `loggedCount / totalPastOrResolvedPlanned` (`%` logged, broken down into **As planned** vs. **Changed**).
      - **Skipped / unlogged:** count and share shown neutrally (no red/warning styling).
      - **Most consistent planned slot:** e.g., `"Breakfast plans logged 6/7 days"`.
@@ -345,31 +366,31 @@ When both Meal Planning and [`Signals`](./signals.md) are implemented:
 
 1. **Pure JVM unit tests (`testDebugUnitTest`):**
    - `MealPlanTextParserTest`:
-     - Parses `"granola, frozen blueberries, and greek yogurt for breakfast next 7 days"` into exact description, `MealSlot.BREAKFAST`, and 7 consecutive dates.
+     - Parses `"granola, frozen blueberries, and greek yogurt for breakfast next 7 days"` into the planned item description, `EntrySlot.BREAKFAST`, and 7 consecutive dates.
      - Verifies `"next 7 days"` starts on `today` when before/near slot time and `tomorrow` after slot time has passed.
      - Parses weekday expressions (`"Mon-Fri"`, `"weekdays for 2 weeks"`, `"Mon, Wed, Fri"`), single dates (`"tomorrow"`, `"Friday"`), explicit times (`"at 7:30am"`, `"at 18:00"`), and all 5 slots.
      - Caps batch length at `30` dates and returns `ParseConfidence.LOW` without hallucinating on ambiguous input.
-   - `PlannedMealScheduleCalculatorTest`:
+   - `PlannedEntryScheduleCalculatorTest`:
      - Generates exact `LocalDate` lists for `Span`, `Weekdays` (across locale week starts and month/year boundaries), and `SingleDay` modes.
    - `PlanMealViewModelTest`:
-     - Creates single and multi-day batches, persists `batchId`, enforces blank-description validation, supports Reuse Recent selection, and integrates optional Gemma fallback without auto-saving.
+     - Creates single-item and multi-item batches, persists `batchId`, enforces non-blank item validation, supports Reuse Recent selection, and integrates optional Gemma fallback without auto-saving.
    - `LogViewModelPlanningTest`:
-     - Future planned meals project above `today` in `DAY`, `WEEK`, and `MONTH` views while initial anchor stays on `today`.
-     - 1-tap `Log` atomically creates `LogItem` and marks `PlannedMeal` `LOGGED`; Undo reverts both atomically.
+     - Future planned entries project above `today` in `DAY`, `WEEK`, and `MONTH` views while initial anchor stays on `today`.
+     - 1-tap `Log` atomically creates one `LogEntry` (with all planned items as child `LogItem`s) and marks `PlannedEntry` `LOGGED`; Undo reverts both atomically.
      - `Skip` and `Delete` with Undo restore `PLANNED` cleanly.
      - Yesterday unlogged plans appear for catch-up; plans older than 1 day are hidden from historical timeline rows.
-     - `Drinks` filter hides planned meals; `All` and `Food` show them.
+     - `Food` / `Drinks` filters show planned entries containing matching item types.
    - `EditorViewModelPlanningTest`:
-     - Prefills description from `plannedMealId`, marks `LOGGED` with accurate `loggedAsPlanned` (`true` when unchanged, `false` when edited), and leaves plan `PLANNED` if editor is discarded.
+     - Prefills `slot` and child items from `plannedEntryId`, marks `LOGGED` with accurate `loggedAsPlanned` (`true` when unchanged, `false` when edited), and leaves the plan `PLANNED` if the editor is discarded.
    - `MealPlanSignalsTest`:
      - Verifies plan follow-through metrics (as-planned vs. edited vs. skipped) and confirms `PLANNED` rows never alter meal-timing consistency or eating-window metrics.
 2. **Instrumented Android & Compose UI tests (`connectedDebugAndroidTest` with ATF enabled):**
-   - `MorselDatabaseMigrationTest`: verifies lossless migration adding `planned_meals` and indices while preserving all existing tables and enforcing `ON DELETE SET NULL` on `logged_item_id`.
+   - `MorselDatabaseMigrationTest`: verifies lossless migration adding `planned_entries` and `planned_entry_items` with indices while preserving all existing tables and enforcing `ON DELETE SET NULL` on `logged_entry_id` and `ON DELETE CASCADE` on `planned_entry_id`.
    - `MealPlanningUiTest` (with `composeRule.enableAccessibilityChecks()`):
-     - End-to-end flow: FAB → `Plan meal` → enter `"Granola, frozen blueberries, and greek yogurt"` for Breakfast over Next 7 days → Save → verify Undo snackbar, today's planned card, and future days above today in `DAY`, `WEEK`, and `MONTH` views.
-     - 1-tap `Log` converts today's planned card into a logged food item; Undo restores the planned card.
-     - `Log with photo / edit` prefills `EditorScreen` and marks the planned meal logged upon save.
-     - Notification deep-link with a matching planned meal prefills capture/editor without putting plan text in the notification.
-   - `EncryptedStorageAndroidTest`: verifies `EncryptedStorage.reset()` removes all `planned_meals` and verifies `SavedStateHandle` / navigation routes carry only opaque IDs, never plaintext descriptions.
+     - End-to-end flow: FAB → `Plan meal` → enter `"Granola, frozen blueberries, and greek yogurt"` (plus optional 2nd item) for Breakfast over Next 7 days → Save → verify Undo snackbar, today's planned card, and future days above today in `DAY`, `WEEK`, and `MONTH` views.
+     - 1-tap `Log` converts today's planned entry into a logged `LogEntry`; Undo restores the planned entry.
+     - `Log with photo / edit` prefills `EditorScreen` and marks the planned entry logged upon save.
+     - Notification deep-link with a matching planned entry prefills capture/editor without putting plan text in the notification.
+   - `EncryptedStorageAndroidTest`: verifies `EncryptedStorage.reset()` removes all `planned_entries` and `planned_entry_items` and verifies `SavedStateHandle` / navigation routes carry only opaque IDs, never plaintext descriptions.
 3. **Static & privacy verification:**
    - `spotlessCheck`, `lintDebug`, `detektMain`, `detektTest`, `detektDebugAndroidTest`, `verifyReleaseManifestPrivacy`, `assembleDebug`, and `assembleRelease` all pass with zero warnings/errors.

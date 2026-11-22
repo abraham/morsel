@@ -4,7 +4,7 @@
 
 This specification defines **SMART Goals** for **Morsel** (`fyi.morsel`), an offline-first, encrypted Material 3 Android food-and-drink logging application targeting `minSdk = 34` (Android 14+).
 
-Goals lets users define concrete, measurable **SMART** habits—for example, `"Eat out at most twice per week"`, `"Eat breakfast at least 5 days per week"`, or `"Finish eating before 9:00 PM at least 5 days per week"`—and track calm, deterministic progress directly from their encrypted Morsel log (including the optional `MealOrigin` tag defined in [`item-logging.md`](./item-logging.md)).
+Goals lets users define concrete, measurable **SMART** habits—for example, `"Eat out at most twice per week"`, `"Eat breakfast at least 5 days per week"`, or `"Finish eating before 9:00 PM at least 5 days per week"`—and track calm, deterministic progress directly from their encrypted Morsel log (including the optional `Origin` tag defined in [`item-logging.md`](./item-logging.md)).
 
 This specification builds on and preserves every encryption, zero-plaintext-leakage, offline-first, calendar, AI, planning, and analytics invariant in [`on-device-encryption.md`](./on-device-encryption.md), [`item-logging.md`](./item-logging.md), [`home-calendar-view.md`](./home-calendar-view.md), [`meal-notifications.md`](./meal-notifications.md), [`on-device-ai.md`](./on-device-ai.md), [`signals.md`](./signals.md), and [`meal-planning.md`](./meal-planning.md).
 
@@ -13,7 +13,7 @@ The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHOULD**, **SHO
 ### Design Principles
 
 1. **Truly SMART, deterministically measured:** Every goal has an explicit **S**pecific rule, **M**easurable numeric target (`at most` or `at least`), **A**chievable baseline context from the user's own history, optional **R**elevant motivation note, and **T**ime-bound cadence (`Daily` or `Weekly`, with optional end date). Progress is computed purely deterministically from encrypted local records—never via opaque scores or AI guesswork.
-2. **Built on explicit log data, zero guessing:** Dining-out and home-cooking goals evaluate the explicit optional `MealOrigin` flag (`Home made`, `Pre-made`, `Takeout`, `Dining out`) defined in [`item-logging.md`](./item-logging.md)—never silently guessing from GPS coordinates.
+2. **Built on explicit log data, zero guessing:** Dining-out and home-cooking goals evaluate the explicit optional `Origin` flag (`Home made`, `Pre-made`, `Takeout`, `Dining out`) defined in [`item-logging.md`](./item-logging.md)—never silently guessing from GPS coordinates.
 3. **Pull-based & calm, zero nagging:** v1 Goals adds **zero notifications** and **zero new permissions**. Progress is visible on demand in `GoalsScreen`, summarized in `SignalsScreen`, and optionally pinned as compact, unobtrusive progress chips on `LogScreen`. Over-limit states use neutral, factual copy (`"3 of 2 max this week"`)—never guilt-tripping language or punitive alerts.
 4. **No calorie, macro, or weight goals:** Consistent with [`item-logging.md`](./item-logging.md), Morsel Goals tracks behavioral eating, drinking, timing, origin, and logging habits only.
 5. **100% local, encrypted at rest:** All goal definitions, personal motivation notes, and keywords reside strictly inside SQLCipher-encrypted `databases/morsel.db`. Natural-language goal parsing executes 100% on-device.
@@ -79,7 +79,7 @@ The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHOULD**, **SHO
 - **Per-goal card:**
   - Title, concise progress summary (`"1 of 2 max this week · 4 days left"`), determinate `LinearProgressIndicator`, and calm status pill (`On track`, `Goal met`, `At limit`, `Over limit`, or `Completed`).
   - **Recent period strip:** Compact history of the last `4` weeks (for `WEEKLY` goals) or `7` days (for `DAILY` goals) showing met (`✓`), not met (`—`), no data (`·`), and in-progress current period (`●`), with full TalkBack summary semantics.
-  - **Untagged hint (for `MEAL_ORIGIN` goals only):** When food items exist in the current period with `mealOrigin == null`, shows a subtle non-alarming helper line (e.g., `"2 meals this week don’t have a meal origin tag"`).
+  - **Untagged hint (for `ORIGIN` goals only):** When items matching the goal's item-type filter exist in the current period with `origin == null`, shows a subtle non-alarming helper line (e.g., `"2 items this week don’t have an origin tag"`).
   - **Pin to Home toggle (`[pin]`):** Lets the user opt in to pinning a goal as a compact progress chip on `LogScreen` (capped at `3` simultaneously pinned goals so the Home screen stays clean).
   - Tapping a card opens the **Goal detail / edit** screen (`GoalEditorRoute(goalId = goal.id)`), with actions to **Edit**, **Pause / Resume**, **Archive**, or **Delete** (with Undo snackbar).
 
@@ -95,10 +95,10 @@ The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHOULD**, **SHO
 |  └────────────────────────────────────────────┘  |
 |--------------------------------------------------|
 |  Goal type (Specific)                            |
-|  [Meal origin] [Meal timing] [Eating window]     |
+|  [Origin] [Meal timing] [Eating window]          |
 |  [Food/drink keyword] [Logging] [Meal plans]     |
 |                                                  |
-|  Which meal origins count?                       |
+|  Which origins count?                            |
 |  [Home made] [Pre-made] [Takeout*] [Dining out*] |
 |--------------------------------------------------|
 |  Target (Measurable & Achievable)                |
@@ -135,24 +135,24 @@ The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHOULD**, **SHO
 
 ## 3. SMART Goal Categories & Deterministic Evaluation (`GoalsEvaluator`)
 
-All goal evaluation MUST live in a pure Kotlin `GoalsEvaluator` with zero Android dependencies, operating on `Goal`, `List<LogItem>`, `List<PlannedMeal>`, `MealReminderSchedule`, `zoneId: ZoneId`, `locale: Locale`, and `now: Instant`.
+All goal evaluation MUST live in a pure Kotlin `GoalsEvaluator` with zero Android dependencies, operating on `Goal`, `List<LogEntry>`, `List<PlannedEntry>`, `MealReminderSchedule`, `zoneId: ZoneId`, `locale: Locale`, and `now: Instant`.
 
 ### 3.1 Period Boundaries
 
 - **`DAILY` period:** Civil calendar day (`LocalDate`) in `zoneId`, or logical eating day (`04:00–03:59` local) for `EATING_WINDOW` goals (matching [`signals.md`](./signals.md) Section 5.1).
 - **`WEEKLY` period:** 7-day calendar week aligned to `WeekFields.of(locale).firstDayOfWeek` (never hard-coded to Sunday or Monday), consistent with [`home-calendar-view.md`](./home-calendar-view.md).
-- **Date bounds:** Only items on dates `>= goal.startDate` and `<= goal.endDate` (when `endDate != null`) contribute to goal evaluation. Once `today > goal.endDate`, the goal automatically displays as `Completed` (never deleted; preserved for history).
+- **Date bounds:** Only entries (using `entry.consumedAt`) and planned entries on dates `>= goal.startDate` and `<= goal.endDate` (when `endDate != null`) contribute to goal evaluation. Once `today > goal.endDate`, the goal automatically displays as `Completed` (never deleted; preserved for history).
 
 ### 3.2 Supported v1 Goal Categories (`GoalCategory`)
 
-| `GoalCategory`          | Configurable Rule Parameters                                                                   | Allowed Units    | How a Period Value Is Counted                                                                                                                                                      |
-| ----------------------- | ---------------------------------------------------------------------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `MEAL_ORIGIN`           | `origins: Set<MealOrigin>` (1..4 selected, e.g., `{DINING_OUT}` or `{DINING_OUT, TAKEOUT}`)    | `ITEMS` / `DAYS` | Counts `FOOD` items whose `mealOrigin in origins` (`ITEMS`), or distinct calendar days with `>= 1` such item (`DAYS`). Items with `mealOrigin == null` do NOT match.               |
-| `MEAL_SLOT_CONSISTENCY` | `slot: MealSlot`, optional `maxDriftMinutes: Int?` (e.g., `±30 min` from slot/reminder anchor) | `DAYS`           | Counts distinct logical days with `>= 1` `FOOD` item in `slot` (and within `±maxDriftMinutes` of the slot anchor if `maxDriftMinutes != null`).                                    |
-| `EATING_WINDOW`         | `windowRule`: `BEFORE_CUTOFF(cutoffMinute)` (e.g. `21:00`) OR `MAX_SPAN(maxWindowMinutes)`     | `DAYS`           | Across logical eating days (`04:00–03:59`) with `>= 1` food item (or `>= 2` for `MAX_SPAN`), counts days where last food `< cutoffMinute` or `(last - first) <= maxWindowMinutes`. |
-| `KEYWORD_FREQUENCY`     | `keyword: String` (trimmed, 2..40 chars), `itemTypeFilter: ItemType?` (`FOOD`/`DRINK`/`null`)  | `ITEMS` / `DAYS` | Case-insensitive word-boundary match against `item.description` (matching `itemTypeFilter` if set), counting matching items (`ITEMS`) or distinct days (`DAYS`).                   |
-| `LOGGING_HABIT`         | `requirePhoto: Boolean` (`false` = any logged item, `true` = items with `photos.isNotEmpty()`) | `ITEMS` / `DAYS` | Counts logged items (or items with photos) (`ITEMS`), or distinct calendar days with `>= 1` qualifying item (`DAYS`).                                                              |
-| `PLAN_ADHERENCE`        | `requireUnchanged: Boolean` (`false` = any logged plan, `true` = `loggedAsPlanned == true`)    | `ITEMS` / `DAYS` | Counts `PlannedMeal` rows in the period with `status == LOGGED` (and `loggedAsPlanned == true` if required), or distinct dates with all planned meals logged.                      |
+| `GoalCategory`          | Configurable Rule Parameters                                                                                       | Allowed Units                | How a Period Value Is Counted                                                                                                                                                                                                                                    |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ORIGIN`                | `origins: Set<Origin>` (1..4 selected, e.g., `{DINING_OUT}` or `{DINING_OUT, TAKEOUT}`), optional `itemTypeFilter` | `ENTRIES` / `ITEMS` / `DAYS` | Defaults to `ENTRIES` (distinct `LogEntry`s containing `>= 1` matching item with `origin in origins`, so ordering 2 dishes in one restaurant dinner counts as `1` meal out). Also supports `ITEMS` or distinct `DAYS`. Items with `origin == null` do NOT match. |
+| `MEAL_SLOT_CONSISTENCY` | `slot: EntrySlot`, optional `maxDriftMinutes: Int?` (e.g., `±30 min` from slot/reminder anchor)                    | `DAYS`                       | Counts distinct logical days with `>= 1` food-containing `LogEntry` assigned to `slot` (explicit `entry.slot` first, else time-window fallback per [`signals.md`](./signals.md)), within `±maxDriftMinutes` if set.                                              |
+| `EATING_WINDOW`         | `windowRule`: `BEFORE_CUTOFF(cutoffMinute)` (e.g. `21:00`) OR `MAX_SPAN(maxWindowMinutes)`                         | `DAYS`                       | Across logical eating days (`04:00–03:59`) with `>= 1` food-containing `LogEntry` (or `>= 2` for `MAX_SPAN`), counts days where last `entry.consumedAt < cutoffMinute` or `(last - first) <= maxWindowMinutes`.                                                  |
+| `KEYWORD_FREQUENCY`     | `keyword: String` (trimmed, 2..40 chars), `itemTypeFilter: ItemType?` (`FOOD`/`DRINK`/`null`)                      | `ITEMS` / `ENTRIES` / `DAYS` | Case-insensitive word-boundary match against `item.description` across `entries.flatMap { it.items }` (matching `itemTypeFilter` if set), counting matching items, distinct entries, or distinct days.                                                           |
+| `LOGGING_HABIT`         | `requirePhoto: Boolean` (`false` = any logged entry, `true` = entry with `>= 1` photo)                             | `ENTRIES` / `DAYS`           | Counts logged `LogEntry`s (or entries with at least one photo), or distinct calendar days with `>= 1` qualifying entry.                                                                                                                                          |
+| `PLAN_ADHERENCE`        | `requireUnchanged: Boolean` (`false` = any logged plan, `true` = `loggedAsPlanned == true`)                        | `ENTRIES` / `DAYS`           | Counts `PlannedEntry` rows in the period with `status == LOGGED` (and `loggedAsPlanned == true` if required), or distinct dates with all planned entries logged.                                                                                                 |
 
 ### 3.3 Status Semantics (`GoalPeriodStatus`)
 
@@ -215,7 +215,7 @@ When [`GemmaModelDownloader`](../app/src/main/java/fyi/morsel/data/ai/GemmaModel
 
 ## 5. Encrypted Database Schema & Migration
 
-All `goals` records MUST reside in SQLCipher-encrypted `databases/morsel.db` (`PRAGMA secure_delete = ON`, `PRAGMA temp_store = MEMORY`, `TRUNCATE` journal mode), added via a lossless Room migration (`MIGRATION_<V>_<V+1>`). (The `meal_origin` column on `items` and `item_drafts` is specified in [`item-logging.md`](./item-logging.md) Section 3.)
+All `goals` records MUST reside in SQLCipher-encrypted `databases/morsel.db` (`PRAGMA secure_delete = ON`, `PRAGMA temp_store = MEMORY`, `TRUNCATE` journal mode), added via a lossless Room migration (`MIGRATION_<V>_<V+1>`). (The `entries`, `items`, `origin`, and `entry_drafts` tables are specified in [`item-logging.md`](./item-logging.md) Section 3.)
 
 ### 5.1 `goals` Table
 
@@ -228,10 +228,10 @@ All `goals` records MUST reside in SQLCipher-encrypted `databases/morsel.db` (`P
 | `category`           | `TEXT`      | `NOT NULL` (`GoalCategory` enum name)                                                               |
 | `operator`           | `TEXT`      | `NOT NULL` (`'AT_MOST'` or `'AT_LEAST'`)                                                            |
 | `target_count`       | `INTEGER`   | `NOT NULL` (`>= 1`)                                                                                 |
-| `target_unit`        | `TEXT`      | `NOT NULL` (`'ITEMS'` or `'DAYS'`)                                                                  |
+| `target_unit`        | `TEXT`      | `NOT NULL` (`'ENTRIES'`, `'ITEMS'`, or `'DAYS'`)                                                    |
 | `period`             | `TEXT`      | `NOT NULL` (`'DAILY'` or `'WEEKLY'`)                                                                |
-| `origins_csv`        | `TEXT`      | Nullable (sorted comma-separated `MealOrigin` names for `MEAL_ORIGIN`)                              |
-| `slot_id`            | `TEXT`      | Nullable (`MealSlot` name for `MEAL_SLOT_CONSISTENCY`)                                              |
+| `origins_csv`        | `TEXT`      | Nullable (sorted comma-separated `Origin` names for `ORIGIN`)                                       |
+| `slot_id`            | `TEXT`      | Nullable (`EntrySlot` name for `MEAL_SLOT_CONSISTENCY`)                                             |
 | `max_drift_minutes`  | `INTEGER`   | Nullable (optional spread tolerance for `MEAL_SLOT_CONSISTENCY`)                                    |
 | `cutoff_minute`      | `INTEGER`   | Nullable (`0..1679` extended logical-day minute for `EATING_WINDOW`)                                |
 | `max_window_minutes` | `INTEGER`   | Nullable (for `EATING_WINDOW` span cap)                                                             |
@@ -257,7 +257,7 @@ All `goals` records MUST reside in SQLCipher-encrypted `databases/morsel.db` (`P
 ### 6.1 Signals Integration (`signals.md`)
 
 - **Conditional Goals Summary Card in `SignalsScreen`:** Shown only when `>= 1` active goal exists; displays active goals' current-period status and overall period hit rate across the selected window (`7d` / `30d` / `90d`), with a tap target linking straight to `GoalsRoute`.
-- **Meal Origin breakdown in Signals:** When items carry `mealOrigin` (from [`item-logging.md`](./item-logging.md)), `SignalsScreen`'s Places / Habits section MAY also surface a clean `Home made / Pre-made / Takeout / Dining out` split alongside places.
+- **Origin breakdown in Signals:** When items carry `origin` (from [`item-logging.md`](./item-logging.md)), `SignalsScreen`'s Places / Habits section MAY also surface a clean `Home made / Pre-made / Takeout / Dining out` split alongside places.
 - **Non-PII `SignalEventType` additions** (zero goal titles, keywords, or motivation notes):
   - `GOAL_CREATED`: `entry_source = 'FORM' | 'TEMPLATE' | 'QUICK_INPUT_DETERMINISTIC' | 'QUICK_INPUT_AI'`, `count_value = targetCount`.
   - `GOAL_STATUS_CHANGED`: `entry_source = 'PAUSED' | 'RESUMED' | 'ARCHIVED' | 'DELETED'`.
@@ -287,7 +287,7 @@ All `goals` records MUST reside in SQLCipher-encrypted `databases/morsel.db` (`P
 
 1. **Pure JVM unit tests (`testDebugUnitTest`):**
    - `GoalsEvaluatorTest`:
-     - Evaluates `MEAL_ORIGIN` (`AT_MOST` 2×/week for `{DINING_OUT}` vs. `{DINING_OUT, TAKEOUT}`) verifying `ON_TRACK`, `AT_LIMIT`, `OVER_LIMIT`, `MET`, `NOT_MET`, untagged-meal exclusion, and untagged-count hint.
+     - Evaluates `ORIGIN` (`AT_MOST` 2×/week for `{DINING_OUT}` vs. `{DINING_OUT, TAKEOUT}`) verifying `ON_TRACK`, `AT_LIMIT`, `OVER_LIMIT`, `MET`, `NOT_MET`, entry-level counting (two `DINING_OUT` items in one `LogEntry` count as `1` occasion under `ENTRIES` and `2` under `ITEMS`, while a mixed `HOMEMADE` + `DINING_OUT` entry matches `{DINING_OUT}`), untagged-item exclusion, and untagged-count hint.
      - Evaluates `MEAL_SLOT_CONSISTENCY`, `EATING_WINDOW` (including `00:30 AM` logical day rollover and DST boundaries), `KEYWORD_FREQUENCY` (word-boundary matching so `"tea"` does not falsely match `"steak"`), `LOGGING_HABIT` (with/without photo requirement), and `PLAN_ADHERENCE`.
      - Verifies locale-aligned weekly boundaries (`Sunday` vs. `Monday` week starts), `startDate`/`endDate` bounds, automatic `Completed` transition after `endDate`, and 28-day achievable baseline computation.
    - `GoalTextParserTest`:

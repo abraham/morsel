@@ -333,25 +333,27 @@ data class PhotoAnalysisSuggestion(
 
 #### Automatic Prefill Behavior (`auto_plus_manual`)
 
-- Triggers automatically **only** when ALL of the following hold:
-  1. Editor is in **create mode** (`itemId == null`).
-  2. At least `1` photo is attached (`photoFileNames.isNotEmpty()`).
-  3. `description` is currently blank (`description.isBlank()`).
-  4. The Gemma model is downloaded/ready AND `"Auto-describe photos"` is enabled in AI settings.
-  5. Auto-analysis has not already run for the current photo set (prevents re-running on rotation or after the user clears text).
+Photo analysis operates **per item** inside the active `LogEntry` being edited (each `LogItem` owns its own `photoFileNames`, `description`, and `type`). It triggers automatically for an item **only** when ALL of the following hold:
+
+1. Editor is in **create mode** (`entryId == null`), or the item was newly added to the entry (`item.id == null`).
+2. At least `1` photo is attached to that item (`item.photoFileNames.isNotEmpty()`).
+3. That item's `description` is currently blank (`item.description.isBlank()`).
+4. The Gemma model is downloaded/ready AND `"Auto-describe photos"` is enabled in AI settings.
+5. Auto-analysis has not already run for that item's current photo set (prevents re-running on rotation or after the user clears text).
+
 - While running:
-  - Displays a lightweight inline progress indicator (`"Analyzing photo…"` + `"Cancel"` button).
-  - The description `OutlinedTextField` and **Save** button remain completely interactive.
-  - **Typing cancels auto-prefill immediately:** As soon as `onDescriptionChange` receives non-blank user input while an auto-analysis job is running, the job MUST be cancelled and MUST NEVER overwrite what the user typed.
+  - Displays a lightweight inline progress indicator (`"Analyzing photo…"` + `"Cancel"` button) on that item.
+  - That item's description `OutlinedTextField`, sibling items in the `LogEntry`, and the **Save** button remain completely interactive.
+  - **Typing cancels auto-prefill immediately:** As soon as `onDescriptionChange` receives non-blank user input for that item while its auto-analysis job is running, the job MUST be cancelled and MUST NEVER overwrite what the user typed.
 - When auto-analysis succeeds:
-  - Populates `description` and persists the draft normally (`hasUnsavedChanges = true`).
-  - If `suggestedItemType != null && suggestedItemType != currentItemType && typeConfidence == HIGH`, displays a dismissible inline suggestion chip (`"Looks like a drink · Switch to Drink"` or `"Looks like food · Switch to Food"`). Tapping it calls `onItemTypeChange(suggestedItemType)` and dismisses the chip.
+  - Populates that item's `description` and persists the encrypted `EntryDraft` normally (`hasUnsavedChanges = true`).
+  - If `suggestedItemType != null && suggestedItemType != item.type && typeConfidence == HIGH`, displays a dismissible inline suggestion chip on that item (`"Looks like a drink · Switch to Drink"` or `"Looks like food · Switch to Food"`). Tapping it updates that item's `type` and dismisses the chip.
 - When auto-analysis fails or detects no food:
   - Fails silently (clears the `"Analyzing photo…"` indicator without intrusive error dialogs) so fast manual logging is never interrupted.
 
 #### Manual Trigger Behavior (`"Describe photo"`)
 
-- Shown whenever the Gemma model is ready and `photoFileNames.isNotEmpty()` (in both create mode and edit mode).
+- Shown on any item inside the `LogEntry` whenever the Gemma model is ready and `item.photoFileNames.isNotEmpty()` (in both create mode and edit mode).
 - Tapping `"Describe photo"`:
   - Runs `GemmaPhotoAnalyzer.analyze(photoFileNames, locale)`.
   - When it completes with a non-blank suggestion:
