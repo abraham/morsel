@@ -1,9 +1,10 @@
 package fyi.morsel.data.osm
 
-import fyi.morsel.data.FakeItemDao
-import fyi.morsel.data.ItemRepository
+import fyi.morsel.data.EntryRepository
+import fyi.morsel.data.FakeEntryDao
 import fyi.morsel.data.LocationSource
 import fyi.morsel.data.MutableClock
+import fyi.morsel.data.NewItemInput
 import fyi.morsel.data.OsmElementType
 import fyi.morsel.data.RecordingTransactionRunner
 import java.time.Instant
@@ -106,9 +107,9 @@ class NominatimParserTest {
     }
 
     @Test
-    fun parsedPlace_isAcceptedByRepositoryAsItemLocation() = runTest {
-        val repository = ItemRepository(
-            FakeItemDao(),
+    fun parsedPlace_isAcceptedByRepositoryAsEntryLocation() = runTest {
+        val repository = EntryRepository(
+            FakeEntryDao(),
             RecordingTransactionRunner(),
             MutableClock(Instant.parse("2026-11-21T12:00:00Z"))
         )
@@ -116,12 +117,12 @@ class NominatimParserTest {
             """[{"osm_type":"node","osm_id":7,"lat":"51.5","lon":"-0.12","name":"Monmouth Coffee"}]"""
         ).single()
 
-        val itemId = repository.createItem(
-            description = "Flat white",
-            location = place.toItemLocation(LocationSource.OSM_MAP_PIN)
+        val entryId = repository.createEntry(
+            location = place.toEntryLocation(LocationSource.OSM_MAP_PIN),
+            items = listOf(NewItemInput(description = "Flat white"))
         )
 
-        val saved = repository.getItem(itemId)!!.location!!
+        val saved = repository.getEntry(entryId)!!.location!!
         assertEquals("Monmouth Coffee", saved.label)
         assertEquals(LocationSource.OSM_MAP_PIN, saved.source)
         assertEquals(OsmElementType.NODE to 7L, saved.osmType to saved.osmId)

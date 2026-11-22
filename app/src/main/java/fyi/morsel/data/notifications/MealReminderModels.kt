@@ -1,5 +1,6 @@
 package fyi.morsel.data.notifications
 
+import fyi.morsel.data.EntrySlot
 import java.time.LocalTime
 
 enum class MealReminderSlot(val id: String, val notificationId: Int, val defaultHour: Int, val defaultMinute: Int) {
@@ -11,6 +12,14 @@ enum class MealReminderSlot(val id: String, val notificationId: Int, val default
 
     val defaultTime: LocalTime
         get() = LocalTime.of(defaultHour, defaultMinute)
+
+    fun toEntrySlot(): EntrySlot = when (this) {
+        BREAKFAST -> EntrySlot.BREAKFAST
+        MORNING_SNACK -> EntrySlot.MORNING_SNACK
+        LUNCH -> EntrySlot.LUNCH
+        AFTERNOON_SNACK -> EntrySlot.AFTERNOON_SNACK
+        DINNER -> EntrySlot.DINNER
+    }
 
     companion object {
         fun fromId(id: String?): MealReminderSlot? = entries.firstOrNull { it.id == id }

@@ -13,7 +13,7 @@ import fyi.morsel.data.ai.SharedPreferencesAiPreferencesStore
 import fyi.morsel.data.ai.SystemDownloadProgress
 import fyi.morsel.data.ai.SystemDownloadStatus
 import fyi.morsel.data.db.DatabaseKeyProvider
-import fyi.morsel.data.db.ItemEntity
+import fyi.morsel.data.db.EntryEntity
 import fyi.morsel.data.db.MorselDatabase
 import fyi.morsel.data.photo.TinkStreamingPhotoCipher
 import java.io.File
@@ -77,10 +77,9 @@ class EncryptedStorageAndroidTest {
     fun lostDatabaseKek_failsClosedUntilUserResets() = runTest {
         storage.check()
         assertEquals(StorageStatus.Ready, storage.status.value)
-        database().itemDao().insertItem(
-            ItemEntity(
+        database().entryDao().insertEntry(
+            EntryEntity(
                 uuid = "00000000-0000-4000-8000-000000000001",
-                description = "Lost",
                 consumedAt = 1,
                 createdAt = 1,
                 updatedAt = 1
@@ -98,18 +97,17 @@ class EncryptedStorageAndroidTest {
         storage.reset()
 
         assertEquals(StorageStatus.Ready, storage.status.value)
-        val dao = database().itemDao()
-        assertTrue(dao.observeItemsWithPhotos().first().isEmpty())
-        dao.insertItem(
-            ItemEntity(
+        val dao = database().entryDao()
+        assertTrue(dao.observeEntriesWithItemsAndPhotos().first().isEmpty())
+        dao.insertEntry(
+            EntryEntity(
                 uuid = "00000000-0000-4000-8000-000000000002",
-                description = "Fresh start",
                 consumedAt = 1,
                 createdAt = 1,
                 updatedAt = 1
             )
         )
-        assertEquals(1, dao.observeItemsWithPhotos().first().size)
+        assertEquals(1, dao.observeEntriesWithItemsAndPhotos().first().size)
     }
 
     @Test

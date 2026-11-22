@@ -8,11 +8,16 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import fyi.morsel.data.ItemDraft
-import fyi.morsel.data.ItemLocation
-import fyi.morsel.data.ItemRepository
+import fyi.morsel.data.EntryDraft
+import fyi.morsel.data.EntryDraftItem
+import fyi.morsel.data.EntryLocation
+import fyi.morsel.data.EntryRepository
+import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.ItemType
-import fyi.morsel.data.LogItem
+import fyi.morsel.data.LogEntry
+import fyi.morsel.data.NewItemInput
+import fyi.morsel.data.Origin
+import fyi.morsel.data.UpdateItemInput
 import fyi.morsel.data.ai.AiPreferencesStore
 import fyi.morsel.data.ai.ItemTypeConfidence
 import fyi.morsel.data.ai.PhotoAnalysisResult
@@ -43,7 +48,23 @@ enum class PhotoAnalysisError {
     Failed
 }
 
-data class DescriptionUndoEvent(val eventId: Long, val previousDescription: String)
+data class DescriptionUndoEvent(val eventId: Long, val itemIndex: Int, val previousDescription: String)
+
+data class EditorItemUiState(
+    val localId: Int,
+    val existingItemId: Long? = null,
+    val itemType: ItemType = ItemType.FOOD,
+    val origin: Origin? = null,
+    val description: String = "",
+    val photoFileNames: List<String> = emptyList(),
+    val canAnalyzePhotos: Boolean = false,
+    val isAnalyzingPhotos: Boolean = false,
+    val photoAnalysisError: PhotoAnalysisError? = null,
+    val suggestedItemType: ItemType? = null
+) {
+    val remainingPhotoSlots: Int
+        get() = (EntryRepository.MAX_PHOTOS_PER_ITEM - photoFileNames.size).coerceAtLeast(0)
+}
 
 data class EditorUiState(
     val isEditMode: Boolean,
@@ -51,29 +72,33 @@ data class EditorUiState(
     val isSaving: Boolean = false,
     val isImportingPhoto: Boolean = false,
     val photoImportError: Boolean = false,
-    val itemType: ItemType = ItemType.FOOD,
-    val description: String = "",
+    val slot: EntrySlot? = null,
     val consumedAt: Instant,
-    val location: ItemLocation? = null,
+    val location: EntryLocation? = null,
     val createdAt: Instant? = null,
     val updatedAt: Instant? = null,
-    val photoFileNames: List<String> = emptyList(),
+    val items: List<EditorItemUiState> = listOf(EditorItemUiState(localId = 0)),
     val hasUnsavedChanges: Boolean = false,
     val actionError: EditorActionError? = null,
-    val canAnalyzePhotos: Boolean = false,
-    val isAnalyzingPhotos: Boolean = false,
-    val photoAnalysisError: PhotoAnalysisError? = null,
-    val suggestedItemType: ItemType? = null,
     val pendingDescriptionUndo: DescriptionUndoEvent? = null
 ) {
-    val remainingPhotoSlots: Int
-        get() = (ItemRepository.MAX_PHOTOS_PER_ITEM - photoFileNames.size).coerceAtLeast(0)
+    val primaryItem: EditorItemUiState
+        get() = items.firstOrNull() ?: EditorItemUiState(localId = 0)
 
-    val canAddPhoto: Boolean
-        get() = !isLoading && !isSaving && !isImportingPhoto && remainingPhotoSlots > 0
+    val isSingleItem: Boolean
+        get() = items.size == 1
+
+    fun canAddPhotoFor(itemIndex: Int): Boolean = !isLoading &&
+        !isSaving &&
+        !isImportingPhoto &&
+        (items.getOrNull(itemIndex)?.remainingPhotoSlots ?: 0) > 0
 
     val canSave: Boolean
-        get() = !isLoading && !isSaving && !isImportingPhoto && description.isNotBlank()
+        get() = !isLoading &&
+            !isSaving &&
+            !isImportingPhoto &&
+            items.isNotEmpty() &&
+            items.all { it.description.isNotBlank() }
 }
 
 enum class EditorActionError {
@@ -83,14 +108,24 @@ enum class EditorActionError {
 
 sealed interface EditorEvent {
     data object Saved : EditorEvent
-    data class Deleted(val item: LogItem) : EditorEvent
+    data class Deleted(val entry: LogEntry) : EditorEvent
     data object NotFound : EditorEvent
 }
 
+private data class BaselineItemSnapshot(
+    val existingItemId: Long?,
+    val type: ItemType,
+    val origin: Origin?,
+    val description: String,
+    val photoFileNames: List<String>
+)
+
 class EditorViewModel(
-    private val itemId: Long?,
+    private val entryId: Long?,
     private val initialItemType: ItemType = ItemType.FOOD,
-    private val itemRepository: ItemRepository,
+    private val initialSlot: EntrySlot? = null,
+    private val startWithNewItem: Boolean = false,
+    private val entryRepository: EntryRepository,
     private val photoStore: PhotoStore? = null,
     private val photoAnalyzer: PhotoAnalyzer? = null,
     private val aiPreferencesStore: AiPreferencesStore? = null,
@@ -101,24 +136,32 @@ class EditorViewModel(
 ) : ViewModel() {
     // Unsaved edits must survive process death, which is common while the external Photo Picker is in the
     // foreground. SavedStateHandle bundles pass through system_server unencrypted, so they only hold an
-    // opaque draft id and photo file names; the type, description, times, and location live in the encrypted database.
-    private val isRestoredSession = savedStateHandle.contains(KEY_DRAFT_PHOTOS)
+    // opaque draft id and opaque photo file names; slot, descriptions, origins, times, and location live
+    // in the encrypted database.
+    private val isRestoredSession = savedStateHandle.get<Boolean>(KEY_HAS_DRAFT) == true
     private val draftId: String = savedStateHandle.get<String>(KEY_DRAFT_ID)
         ?: UUID.randomUUID().toString().also { savedStateHandle[KEY_DRAFT_ID] = it }
-    private val restoredPhotoFileNames: List<String>? =
-        if (isRestoredSession) savedStateHandle.get<ArrayList<String>>(KEY_DRAFT_PHOTOS).orEmpty() else null
-    private var baselineItemType: ItemType = initialItemType
-    private var initialDescription: String = ""
+
+    private var nextLocalItemId = 0
+    private var baselineSlot: EntrySlot? = initialSlot
     private var initialConsumedAt: Instant = clock.instant().truncatedTo(ChronoUnit.MILLIS)
-    private var initialLocation: ItemLocation? = null
-    private var initialSavedPhotos: List<String> = emptyList()
-    private val initialUncommitted = initialPhotoFileNames.take(ItemRepository.MAX_PHOTOS_PER_ITEM)
+    private var initialLocation: EntryLocation? = null
+    private var baselineItems: List<BaselineItemSnapshot> = listOf(
+        BaselineItemSnapshot(
+            existingItemId = null,
+            type = initialItemType,
+            origin = null,
+            description = "",
+            photoFileNames = emptyList()
+        )
+    )
+    private val initialUncommitted = initialPhotoFileNames.take(EntryRepository.MAX_PHOTOS_PER_ITEM)
     private val uncommittedPhotoFileNames = LinkedHashSet<String>().apply {
         val restored = savedStateHandle.get<ArrayList<String>>(KEY_DRAFT_UNCOMMITTED_PHOTOS)
         addAll(
             if (isRestoredSession) {
                 restored.orEmpty()
-            } else if (itemId == null) {
+            } else if (entryId == null) {
                 initialUncommitted
             } else {
                 emptyList()
@@ -126,28 +169,37 @@ class EditorViewModel(
         )
     }
 
+    // Photos returned from the camera while loadEntry/restoreDraft is still in flight.
+    private val pendingCameraAdditions = mutableListOf<Pair<Int, List<String>>>()
+
     private val _uiState = MutableStateFlow(
-        if (itemId == null && !isRestoredSession) {
+        if (entryId == null && !isRestoredSession) {
+            val firstItem = EditorItemUiState(
+                localId = nextLocalItemId++,
+                itemType = initialItemType,
+                photoFileNames = initialUncommitted
+            )
+            val initialItems = listOf(firstItem)
             EditorUiState(
                 isEditMode = false,
                 isLoading = false,
-                itemType = initialItemType,
+                slot = initialSlot,
                 consumedAt = initialConsumedAt,
-                photoFileNames = initialUncommitted,
+                items = initialItems,
                 hasUnsavedChanges = hasChanges(
-                    itemType = initialItemType,
-                    description = "",
+                    slot = initialSlot,
                     consumedAt = initialConsumedAt,
                     location = null,
-                    photoFileNames = initialUncommitted
+                    items = initialItems
                 )
             )
         } else {
             EditorUiState(
-                isEditMode = itemId != null,
+                isEditMode = entryId != null,
                 isLoading = true,
-                itemType = initialItemType,
-                consumedAt = initialConsumedAt
+                slot = initialSlot,
+                consumedAt = initialConsumedAt,
+                items = emptyList()
             )
         }
     )
@@ -158,22 +210,23 @@ class EditorViewModel(
 
     // Draft writes go through a single collector so they apply in order, and the mutex lets save and
     // delete close the draft so a queued write can't recreate it after it was removed.
-    private val draftWrites = MutableStateFlow<ItemDraft?>(null)
+    private val draftWrites = MutableStateFlow<EntryDraft?>(null)
     private val draftMutex = Mutex()
     private var draftClosed = false
     private var aiAvailable = false
     private var autoDescribeEnabled = true
-    private var analysisJob: Job? = null
-    private var isAutoAnalysisInFlight = false
+    private val analysisJobsByLocalId = HashMap<Int, Job>()
+    private val autoAnalysisInFlightByLocalId = HashSet<Int>()
     private var nextDescriptionUndoId = 0L
-    private var lastAutoAnalyzedPhotos: List<String> =
-        savedStateHandle.get<ArrayList<String>>(KEY_AUTO_ANALYZED_PHOTOS).orEmpty()
+    private val autoAnalyzedPhotoSets = LinkedHashSet<String>().apply {
+        addAll(savedStateHandle.get<ArrayList<String>>(KEY_AUTO_ANALYZED_PHOTO_KEYS).orEmpty())
+    }
     private val draftWriter: Job = viewModelScope.launch {
         draftWrites.filterNotNull().collect { draft ->
             draftMutex.withLock {
                 if (!draftClosed) {
                     try {
-                        itemRepository.saveDraft(draft)
+                        entryRepository.saveDraft(draft)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
@@ -185,10 +238,10 @@ class EditorViewModel(
     }
 
     init {
-        if (itemId != null) {
-            loadItem(itemId)
+        if (entryId != null) {
+            loadEntry(entryId)
         } else if (isRestoredSession) {
-            restoreNewItemDraft()
+            restoreNewEntryDraft()
         }
         if (photoAnalyzer != null) {
             viewModelScope.launch {
@@ -209,46 +262,26 @@ class EditorViewModel(
                 aiAvailable = available
                 autoDescribeEnabled = prefs?.autoDescribePhotos ?: true
                 _uiState.update { state ->
-                    state.copy(canAnalyzePhotos = available && state.photoFileNames.isNotEmpty())
+                    state.copy(
+                        items = state.items.map { item ->
+                            item.copy(canAnalyzePhotos = available && item.photoFileNames.isNotEmpty())
+                        }
+                    )
                 }
-                maybeStartAutoAnalysis()
+                maybeStartAutoAnalysisForAll()
             }
         }
     }
 
-    fun onItemTypeChange(itemType: ItemType) {
+    fun onSlotChange(slot: EntrySlot?) {
         _uiState.update { state ->
             state.copy(
-                itemType = itemType,
-                suggestedItemType = null,
+                slot = slot,
                 hasUnsavedChanges = hasChanges(
-                    itemType = itemType,
-                    description = state.description,
+                    slot = slot,
                     consumedAt = state.consumedAt,
                     location = state.location,
-                    photoFileNames = state.photoFileNames
-                )
-            )
-        }
-        persistDraft()
-    }
-
-    fun onDescriptionChange(description: String) {
-        // User typing immediately cancels in-flight auto-prefill so user input is never overwritten.
-        if (isAutoAnalysisInFlight && description.isNotBlank()) {
-            cancelPhotoAnalysis()
-        }
-        _uiState.update { state ->
-            state.copy(
-                description = description,
-                photoAnalysisError = null,
-                pendingDescriptionUndo = null,
-                hasUnsavedChanges = hasChanges(
-                    itemType = state.itemType,
-                    description = description,
-                    consumedAt = state.consumedAt,
-                    location = state.location,
-                    photoFileNames = state.photoFileNames
+                    items = state.items
                 )
             )
         }
@@ -260,71 +293,196 @@ class EditorViewModel(
             state.copy(
                 consumedAt = consumedAt,
                 hasUnsavedChanges = hasChanges(
-                    itemType = state.itemType,
-                    description = state.description,
+                    slot = state.slot,
                     consumedAt = consumedAt,
                     location = state.location,
-                    photoFileNames = state.photoFileNames
+                    items = state.items
                 )
             )
         }
         persistDraft()
     }
 
-    fun onLocationChange(location: ItemLocation?) {
+    fun onLocationChange(location: EntryLocation?) {
         _uiState.update { state ->
             state.copy(
                 location = location,
                 hasUnsavedChanges = hasChanges(
-                    itemType = state.itemType,
-                    description = state.description,
+                    slot = state.slot,
                     consumedAt = state.consumedAt,
                     location = location,
-                    photoFileNames = state.photoFileNames
+                    items = state.items
                 )
             )
         }
         persistDraft()
     }
 
-    fun onPhotosAdded(fileNames: List<String>) {
-        if (fileNames.isEmpty()) return
-        addPhotos(fileNames, importFailed = false, finishesPickerImport = false)
+    fun onAddItem(itemType: ItemType = ItemType.FOOD) {
+        _uiState.update { state ->
+            val updatedItems = state.items + EditorItemUiState(
+                localId = nextLocalItemId++,
+                itemType = itemType
+            )
+            state.copy(
+                items = updatedItems,
+                hasUnsavedChanges = hasChanges(
+                    slot = state.slot,
+                    consumedAt = state.consumedAt,
+                    location = state.location,
+                    items = updatedItems
+                )
+            )
+        }
+        persistDraft()
     }
 
-    fun importPhotosFromPicker(uris: List<Uri>) {
+    fun onRemoveItem(itemIndex: Int) {
+        val currentState = _uiState.value
+        if (currentState.items.size <= 1 || itemIndex !in currentState.items.indices) return
+        val removed = currentState.items[itemIndex]
+        cancelPhotoAnalysisByLocalId(removed.localId)
+
+        val photosToDelete = removed.photoFileNames.filter { uncommittedPhotoFileNames.remove(it) }
+        _uiState.update { state ->
+            val updatedItems = state.items.filterIndexed { index, _ -> index != itemIndex }
+            val nextUndo = state.pendingDescriptionUndo?.takeUnless { it.itemIndex == itemIndex }?.let { undo ->
+                if (undo.itemIndex > itemIndex) undo.copy(itemIndex = undo.itemIndex - 1) else undo
+            }
+            state.copy(
+                items = updatedItems,
+                pendingDescriptionUndo = nextUndo,
+                hasUnsavedChanges = hasChanges(
+                    slot = state.slot,
+                    consumedAt = state.consumedAt,
+                    location = state.location,
+                    items = updatedItems
+                )
+            )
+        }
+        if (photosToDelete.isNotEmpty()) {
+            photoStore?.deletePhotos(photosToDelete)
+        }
+        persistDraft()
+    }
+
+    fun onItemTypeChange(itemType: ItemType, itemIndex: Int = 0) {
+        updateItemAt(itemIndex) { item ->
+            item.copy(
+                itemType = itemType,
+                suggestedItemType = null
+            )
+        }
+    }
+
+    fun onOriginChange(origin: Origin?, itemIndex: Int = 0) {
+        updateItemAt(itemIndex) { item ->
+            item.copy(origin = origin)
+        }
+    }
+
+    fun onDescriptionChange(description: String, itemIndex: Int = 0) {
+        val targetItem = _uiState.value.items.getOrNull(itemIndex) ?: return
+        // User typing immediately cancels in-flight auto-prefill on that item so input is never overwritten.
+        if (targetItem.localId in autoAnalysisInFlightByLocalId && description.isNotBlank()) {
+            cancelPhotoAnalysisByLocalId(targetItem.localId)
+        }
+        _uiState.update { state ->
+            if (itemIndex !in state.items.indices) return@update state
+            val updatedItems = state.items.mapIndexed { idx, item ->
+                if (idx == itemIndex) {
+                    item.copy(
+                        description = description,
+                        photoAnalysisError = null
+                    )
+                } else {
+                    item
+                }
+            }
+            state.copy(
+                items = updatedItems,
+                pendingDescriptionUndo = state.pendingDescriptionUndo?.takeUnless { it.itemIndex == itemIndex },
+                hasUnsavedChanges = hasChanges(
+                    slot = state.slot,
+                    consumedAt = state.consumedAt,
+                    location = state.location,
+                    items = updatedItems
+                )
+            )
+        }
+        persistDraft()
+    }
+
+    fun onPhotosAdded(fileNames: List<String>, itemIndex: Int = 0) {
+        if (fileNames.isEmpty()) return
+        if (_uiState.value.isLoading) {
+            pendingCameraAdditions.add(itemIndex to fileNames)
+            uncommittedPhotoFileNames.addAll(fileNames)
+            return
+        }
+        addPhotos(fileNames, itemIndex = itemIndex, importFailed = false, finishesPickerImport = false)
+    }
+
+    fun importPhotosFromPicker(uris: List<Uri>, itemIndex: Int = 0) {
         val store = photoStore ?: return
-        val slots = _uiState.value.remainingPhotoSlots
+        val target = _uiState.value.items.getOrNull(itemIndex) ?: return
+        val slots = target.remainingPhotoSlots
         if (slots <= 0 || uris.isEmpty() || _uiState.value.isImportingPhoto) return
         val toImport = uris.take(slots)
 
         _uiState.update { it.copy(isImportingPhoto = true, photoImportError = false) }
         viewModelScope.launch {
             val result = store.importUris(toImport)
-            addPhotos(result.fileNames, importFailed = result.failures.isNotEmpty(), finishesPickerImport = true)
+            addPhotos(
+                fileNames = result.fileNames,
+                itemIndex = itemIndex,
+                importFailed = result.failures.isNotEmpty(),
+                finishesPickerImport = true
+            )
         }
     }
 
-    private fun addPhotos(fileNames: List<String>, importFailed: Boolean, finishesPickerImport: Boolean) {
+    private fun addPhotos(
+        fileNames: List<String>,
+        itemIndex: Int,
+        importFailed: Boolean,
+        finishesPickerImport: Boolean
+    ) {
         var accepted = emptyList<String>()
         var overflow = emptyList<String>()
+        var targetLocalId: Int? = null
         _uiState.update { state ->
-            val uniqueNew = fileNames.filter { it.isNotBlank() && it !in state.photoFileNames }.distinct()
-            val fit = fitPhotos(state.photoFileNames, uniqueNew, ItemRepository.MAX_PHOTOS_PER_ITEM)
+            val resolvedIndex = itemIndex.coerceIn(0, (state.items.lastIndex).coerceAtLeast(0))
+            val target = state.items.getOrNull(resolvedIndex) ?: return@update state.copy(
+                isImportingPhoto = if (finishesPickerImport) false else state.isImportingPhoto,
+                photoImportError = importFailed
+            )
+            targetLocalId = target.localId
+            val allExistingPhotos = state.items.flatMap { it.photoFileNames }.toSet()
+            val uniqueNew = fileNames.filter { it.isNotBlank() && it !in allExistingPhotos }.distinct()
+            val fit = fitPhotos(target.photoFileNames, uniqueNew, EntryRepository.MAX_PHOTOS_PER_ITEM)
             accepted = fit.accepted
             overflow = fit.overflow
-            val updatedPhotos = state.photoFileNames + fit.accepted
+            val updatedPhotos = target.photoFileNames + fit.accepted
+            val updatedItems = state.items.mapIndexed { idx, item ->
+                if (idx == resolvedIndex) {
+                    item.copy(
+                        photoFileNames = updatedPhotos,
+                        canAnalyzePhotos = aiAvailable && updatedPhotos.isNotEmpty()
+                    )
+                } else {
+                    item
+                }
+            }
             state.copy(
-                photoFileNames = updatedPhotos,
+                items = updatedItems,
                 isImportingPhoto = if (finishesPickerImport) false else state.isImportingPhoto,
                 photoImportError = importFailed,
-                canAnalyzePhotos = aiAvailable && updatedPhotos.isNotEmpty(),
                 hasUnsavedChanges = hasChanges(
-                    itemType = state.itemType,
-                    description = state.description,
+                    slot = state.slot,
                     consumedAt = state.consumedAt,
                     location = state.location,
-                    photoFileNames = updatedPhotos
+                    items = updatedItems
                 )
             )
         }
@@ -333,32 +491,43 @@ class EditorViewModel(
         if (overflow.isNotEmpty()) {
             photoStore?.deletePhotos(overflow)
         }
-        maybeStartAutoAnalysis()
+        targetLocalId?.let(::maybeStartAutoAnalysisForItem)
     }
 
-    fun onRemovePhoto(fileName: String) {
+    fun onRemovePhoto(fileName: String, itemIndex: Int = 0) {
         var removed = false
         var remainingEmpty = false
+        var targetLocalId: Int? = null
         _uiState.update { state ->
-            val updatedPhotos = state.photoFileNames.filterNot { it == fileName }
-            removed = updatedPhotos.size != state.photoFileNames.size
+            val target = state.items.getOrNull(itemIndex) ?: return@update state
+            targetLocalId = target.localId
+            val updatedPhotos = target.photoFileNames.filterNot { it == fileName }
+            removed = updatedPhotos.size != target.photoFileNames.size
             remainingEmpty = updatedPhotos.isEmpty()
+            val updatedItems = state.items.mapIndexed { idx, item ->
+                if (idx == itemIndex) {
+                    item.copy(
+                        photoFileNames = updatedPhotos,
+                        canAnalyzePhotos = aiAvailable && updatedPhotos.isNotEmpty(),
+                        photoAnalysisError = if (remainingEmpty) null else item.photoAnalysisError,
+                        suggestedItemType = if (remainingEmpty) null else item.suggestedItemType
+                    )
+                } else {
+                    item
+                }
+            }
             state.copy(
-                photoFileNames = updatedPhotos,
-                canAnalyzePhotos = aiAvailable && updatedPhotos.isNotEmpty(),
-                photoAnalysisError = if (remainingEmpty) null else state.photoAnalysisError,
-                suggestedItemType = if (remainingEmpty) null else state.suggestedItemType,
+                items = updatedItems,
                 hasUnsavedChanges = hasChanges(
-                    itemType = state.itemType,
-                    description = state.description,
+                    slot = state.slot,
                     consumedAt = state.consumedAt,
                     location = state.location,
-                    photoFileNames = updatedPhotos
+                    items = updatedItems
                 )
             )
         }
         if (remainingEmpty) {
-            cancelPhotoAnalysis()
+            targetLocalId?.let(::cancelPhotoAnalysisByLocalId)
         }
         // Delete immediately only if this photo was added during this unsaved session.
         if (removed && uncommittedPhotoFileNames.remove(fileName)) {
@@ -367,40 +536,49 @@ class EditorViewModel(
         persistDraft()
     }
 
-    fun describePhotos() {
+    fun describePhotos(itemIndex: Int = 0) {
         val state = _uiState.value
-        if (!aiAvailable || state.photoFileNames.isEmpty() || state.isSaving) return
-        startPhotoAnalysis(photoFileNames = state.photoFileNames, isManual = true)
+        val item = state.items.getOrNull(itemIndex) ?: return
+        if (!aiAvailable || item.photoFileNames.isEmpty() || state.isSaving) return
+        startPhotoAnalysis(localId = item.localId, photoFileNames = item.photoFileNames, isManual = true)
     }
 
-    fun cancelPhotoAnalysis() {
-        analysisJob?.cancel()
-        analysisJob = null
-        isAutoAnalysisInFlight = false
-        _uiState.update { it.copy(isAnalyzingPhotos = false) }
+    fun cancelPhotoAnalysis(itemIndex: Int = 0) {
+        val item = _uiState.value.items.getOrNull(itemIndex) ?: return
+        cancelPhotoAnalysisByLocalId(item.localId)
     }
 
-    fun onAcceptSuggestedItemType() {
-        val suggested = _uiState.value.suggestedItemType ?: return
-        onItemTypeChange(suggested)
+    fun onAcceptSuggestedItemType(itemIndex: Int = 0) {
+        val suggested = _uiState.value.items.getOrNull(itemIndex)?.suggestedItemType ?: return
+        onItemTypeChange(suggested, itemIndex)
     }
 
-    fun onDismissSuggestedItemType() {
-        _uiState.update { it.copy(suggestedItemType = null) }
+    fun onDismissSuggestedItemType(itemIndex: Int = 0) {
+        _uiState.update { state ->
+            if (itemIndex !in state.items.indices) return@update state
+            state.copy(
+                items = state.items.mapIndexed { idx, item ->
+                    if (idx == itemIndex) item.copy(suggestedItemType = null) else item
+                }
+            )
+        }
     }
 
     fun undoDescriptionReplace() {
         val pending = _uiState.value.pendingDescriptionUndo ?: return
         _uiState.update { state ->
+            if (pending.itemIndex !in state.items.indices) return@update state.copy(pendingDescriptionUndo = null)
+            val updatedItems = state.items.mapIndexed { idx, item ->
+                if (idx == pending.itemIndex) item.copy(description = pending.previousDescription) else item
+            }
             state.copy(
-                description = pending.previousDescription,
+                items = updatedItems,
                 pendingDescriptionUndo = null,
                 hasUnsavedChanges = hasChanges(
-                    itemType = state.itemType,
-                    description = pending.previousDescription,
+                    slot = state.slot,
                     consumedAt = state.consumedAt,
                     location = state.location,
-                    photoFileNames = state.photoFileNames
+                    items = updatedItems
                 )
             )
         }
@@ -417,66 +595,127 @@ class EditorViewModel(
         }
     }
 
-    private fun maybeStartAutoAnalysis() {
-        val state = _uiState.value
-        if (itemId != null || state.isLoading || !aiAvailable || !autoDescribeEnabled) return
-        if (state.photoFileNames.isEmpty() || state.description.isNotBlank()) return
-        if (analysisJob?.isActive == true) return
-        if (lastAutoAnalyzedPhotos == state.photoFileNames) return
-
-        lastAutoAnalyzedPhotos = state.photoFileNames
-        savedStateHandle[KEY_AUTO_ANALYZED_PHOTOS] = ArrayList(state.photoFileNames)
-        startPhotoAnalysis(photoFileNames = state.photoFileNames, isManual = false)
+    private fun cancelAllPhotoAnalyses() {
+        analysisJobsByLocalId.values.forEach { it.cancel() }
+        analysisJobsByLocalId.clear()
+        autoAnalysisInFlightByLocalId.clear()
+        _uiState.update { state ->
+            state.copy(items = state.items.map { it.copy(isAnalyzingPhotos = false) })
+        }
     }
 
-    private fun startPhotoAnalysis(photoFileNames: List<String>, isManual: Boolean) {
+    private fun cancelPhotoAnalysisByLocalId(localId: Int) {
+        analysisJobsByLocalId.remove(localId)?.cancel()
+        autoAnalysisInFlightByLocalId.remove(localId)
+        _uiState.update { state ->
+            state.copy(
+                items = state.items.map { item ->
+                    if (item.localId == localId) item.copy(isAnalyzingPhotos = false) else item
+                }
+            )
+        }
+    }
+
+    private fun maybeStartAutoAnalysisForAll() {
+        for (item in _uiState.value.items) {
+            maybeStartAutoAnalysisForItem(item.localId)
+        }
+    }
+
+    private fun maybeStartAutoAnalysisForItem(localId: Int) {
+        val state = _uiState.value
+        val item = state.items.firstOrNull { it.localId == localId } ?: return
+        // Auto-prefill applies only to new entries or newly added items (existingItemId == null).
+        if ((entryId != null && item.existingItemId != null) || state.isLoading || !aiAvailable ||
+            !autoDescribeEnabled
+        ) {
+            return
+        }
+        if (item.photoFileNames.isEmpty() || item.description.isNotBlank()) return
+        if (analysisJobsByLocalId[localId]?.isActive == true) return
+        val photoKey = item.photoFileNames.joinToString(",")
+        if (photoKey in autoAnalyzedPhotoSets) return
+
+        autoAnalyzedPhotoSets.add(photoKey)
+        savedStateHandle[KEY_AUTO_ANALYZED_PHOTO_KEYS] = ArrayList(autoAnalyzedPhotoSets)
+        startPhotoAnalysis(localId = localId, photoFileNames = item.photoFileNames, isManual = false)
+    }
+
+    private fun startPhotoAnalysis(localId: Int, photoFileNames: List<String>, isManual: Boolean) {
         val analyzer = photoAnalyzer ?: return
-        analysisJob?.cancel()
-        val previousDescription = _uiState.value.description
-        isAutoAnalysisInFlight = !isManual
-        _uiState.update {
-            it.copy(
-                isAnalyzingPhotos = true,
-                photoAnalysisError = null,
-                suggestedItemType = null
+        analysisJobsByLocalId.remove(localId)?.cancel()
+        val previousDescription = _uiState.value.items.firstOrNull { it.localId == localId }?.description.orEmpty()
+        if (!isManual) {
+            autoAnalysisInFlightByLocalId.add(localId)
+        } else {
+            autoAnalysisInFlightByLocalId.remove(localId)
+        }
+        _uiState.update { state ->
+            state.copy(
+                items = state.items.map { item ->
+                    if (item.localId == localId) {
+                        item.copy(
+                            isAnalyzingPhotos = true,
+                            photoAnalysisError = null,
+                            suggestedItemType = null
+                        )
+                    } else {
+                        item
+                    }
+                }
             )
         }
 
-        analysisJob = viewModelScope.launch {
+        analysisJobsByLocalId[localId] = viewModelScope.launch {
             try {
                 when (val result = analyzer.analyze(photoFileNames, locale)) {
                     is PhotoAnalysisResult.Success -> {
                         val suggestion = result.suggestion
                         var applied = false
                         _uiState.update { state ->
-                            if (!isManual && state.description.isNotBlank()) {
-                                return@update state.copy(isAnalyzingPhotos = false)
+                            val itemIndex = state.items.indexOfFirst { it.localId == localId }
+                            if (itemIndex < 0) return@update state
+                            val currentItem = state.items[itemIndex]
+                            if (!isManual && currentItem.description.isNotBlank()) {
+                                return@update state.copy(
+                                    items = state.items.mapIndexed { idx, item ->
+                                        if (idx == itemIndex) item.copy(isAnalyzingPhotos = false) else item
+                                    }
+                                )
                             }
                             applied = true
                             val typeSuggestion = suggestion.suggestedItemType?.takeIf {
-                                it != state.itemType && suggestion.typeConfidence == ItemTypeConfidence.HIGH
+                                it != currentItem.itemType && suggestion.typeConfidence == ItemTypeConfidence.HIGH
                             }
                             val undoEvent = if (
                                 isManual &&
                                 previousDescription.isNotBlank() &&
                                 previousDescription != suggestion.description
                             ) {
-                                DescriptionUndoEvent(++nextDescriptionUndoId, previousDescription)
+                                DescriptionUndoEvent(++nextDescriptionUndoId, itemIndex, previousDescription)
                             } else {
-                                null
+                                state.pendingDescriptionUndo
+                            }
+                            val updatedItems = state.items.mapIndexed { idx, item ->
+                                if (idx == itemIndex) {
+                                    item.copy(
+                                        description = suggestion.description,
+                                        isAnalyzingPhotos = false,
+                                        photoAnalysisError = null,
+                                        suggestedItemType = typeSuggestion
+                                    )
+                                } else {
+                                    item
+                                }
                             }
                             state.copy(
-                                description = suggestion.description,
-                                isAnalyzingPhotos = false,
-                                photoAnalysisError = null,
-                                suggestedItemType = typeSuggestion,
+                                items = updatedItems,
                                 pendingDescriptionUndo = undoEvent,
                                 hasUnsavedChanges = hasChanges(
-                                    itemType = state.itemType,
-                                    description = suggestion.description,
+                                    slot = state.slot,
                                     consumedAt = state.consumedAt,
                                     location = state.location,
-                                    photoFileNames = state.photoFileNames
+                                    items = updatedItems
                                 )
                             )
                         }
@@ -486,8 +725,20 @@ class EditorViewModel(
                     PhotoAnalysisResult.NoFoodDetected -> {
                         _uiState.update { state ->
                             state.copy(
-                                isAnalyzingPhotos = false,
-                                photoAnalysisError = if (isManual) PhotoAnalysisError.NoFoodDetected else null
+                                items = state.items.map { item ->
+                                    if (item.localId == localId) {
+                                        item.copy(
+                                            isAnalyzingPhotos = false,
+                                            photoAnalysisError = if (isManual) {
+                                                PhotoAnalysisError.NoFoodDetected
+                                            } else {
+                                                null
+                                            }
+                                        )
+                                    } else {
+                                        item
+                                    }
+                                }
                             )
                         }
                     }
@@ -496,26 +747,40 @@ class EditorViewModel(
                     PhotoAnalysisResult.Unavailable -> {
                         _uiState.update { state ->
                             state.copy(
-                                isAnalyzingPhotos = false,
-                                photoAnalysisError = if (isManual) PhotoAnalysisError.Failed else null
+                                items = state.items.map { item ->
+                                    if (item.localId == localId) {
+                                        item.copy(
+                                            isAnalyzingPhotos = false,
+                                            photoAnalysisError = if (isManual) PhotoAnalysisError.Failed else null
+                                        )
+                                    } else {
+                                        item
+                                    }
+                                }
                             )
                         }
                     }
                 }
             } finally {
-                isAutoAnalysisInFlight = false
-                _uiState.update { it.copy(isAnalyzingPhotos = false) }
+                autoAnalysisInFlightByLocalId.remove(localId)
+                _uiState.update { state ->
+                    state.copy(
+                        items = state.items.map { item ->
+                            if (item.localId == localId) item.copy(isAnalyzingPhotos = false) else item
+                        }
+                    )
+                }
             }
         }
     }
 
-    /** Throws away this editing session: its draft and any photos that were never saved to an item. */
+    /** Throws away this editing session: its draft and any photos that were never saved to an entry. */
     fun discardDraft() {
-        cancelPhotoAnalysis()
+        cancelAllPhotoAnalyses()
         val toDelete = uncommittedPhotoFileNames.toList()
         uncommittedPhotoFileNames.clear()
         savedStateHandle[KEY_DRAFT_UNCOMMITTED_PHOTOS] = ArrayList<String>()
-        itemRepository.discardDraft(draftId, pendingWrites = draftWriter)
+        entryRepository.discardDraft(draftId, pendingWrites = draftWriter)
         if (toDelete.isNotEmpty()) {
             photoStore?.deletePhotos(toDelete)
         }
@@ -525,29 +790,42 @@ class EditorViewModel(
         val state = _uiState.value
         if (!state.canSave) return
 
-        cancelPhotoAnalysis()
+        cancelAllPhotoAnalyses()
         _uiState.update { it.copy(isSaving = true, actionError = null) }
         viewModelScope.launch {
             try {
                 val removedPhotoFileNames = draftMutex.withLock {
-                    val removed = if (itemId == null) {
-                        itemRepository.createItem(
-                            type = state.itemType,
-                            description = state.description,
+                    val removed = if (entryId == null) {
+                        entryRepository.createEntry(
+                            slot = state.slot,
                             consumedAt = state.consumedAt,
                             location = state.location,
-                            photoFileNames = state.photoFileNames,
+                            items = state.items.map { item ->
+                                NewItemInput(
+                                    type = item.itemType,
+                                    origin = item.origin,
+                                    description = item.description,
+                                    photoFileNames = item.photoFileNames
+                                )
+                            },
                             discardDraftId = draftId
                         )
                         emptyList()
                     } else {
-                        itemRepository.updateItem(
-                            itemId = itemId,
-                            type = state.itemType,
-                            description = state.description,
+                        entryRepository.updateEntry(
+                            entryId = entryId,
+                            slot = state.slot,
                             consumedAt = state.consumedAt,
                             location = state.location,
-                            photoFileNames = state.photoFileNames,
+                            items = state.items.map { item ->
+                                UpdateItemInput(
+                                    id = item.existingItemId,
+                                    type = item.itemType,
+                                    origin = item.origin,
+                                    description = item.description,
+                                    photoFileNames = item.photoFileNames
+                                )
+                            },
                             discardDraftId = draftId
                         ).removedPhotoFileNames
                     }
@@ -571,17 +849,17 @@ class EditorViewModel(
     }
 
     fun delete() {
-        val targetId = itemId ?: return
+        val targetId = entryId ?: return
         if (_uiState.value.isSaving) return
 
-        cancelPhotoAnalysis()
+        cancelAllPhotoAnalyses()
         _uiState.update { it.copy(isSaving = true, actionError = null) }
         viewModelScope.launch {
             try {
                 val deleted = draftMutex.withLock {
-                    itemRepository.deleteItem(targetId, discardDraftId = draftId).also { draftClosed = true }
+                    entryRepository.deleteEntry(targetId, discardDraftId = draftId).also { draftClosed = true }
                 }
-                // Clean up any newly added uncommitted photos that weren't part of the saved item.
+                // Clean up any newly added uncommitted photos that weren't part of the saved entry.
                 val uncommittedToDelete = uncommittedPhotoFileNames.toList()
                 uncommittedPhotoFileNames.clear()
                 savedStateHandle[KEY_DRAFT_UNCOMMITTED_PHOTOS] = ArrayList<String>()
@@ -603,84 +881,171 @@ class EditorViewModel(
         }
     }
 
-    private fun restoreNewItemDraft() {
+    private fun updateItemAt(itemIndex: Int, transform: (EditorItemUiState) -> EditorItemUiState) {
+        _uiState.update { state ->
+            if (itemIndex !in state.items.indices) return@update state
+            val updatedItems = state.items.mapIndexed { idx, item ->
+                if (idx == itemIndex) transform(item) else item
+            }
+            state.copy(
+                items = updatedItems,
+                hasUnsavedChanges = hasChanges(
+                    slot = state.slot,
+                    consumedAt = state.consumedAt,
+                    location = state.location,
+                    items = updatedItems
+                )
+            )
+        }
+        persistDraft()
+    }
+
+    private fun restoreNewEntryDraft() {
         viewModelScope.launch {
-            val draft = loadRestoredDraft()?.takeIf { it.itemId == null }
+            val draft = loadRestoredDraft()?.takeIf { it.entryId == null }
             draft?.let { initialConsumedAt = it.initialConsumedAt }
-            val itemType = draft?.type ?: initialItemType
-            val description = draft?.description ?: ""
+            val slot = if (draft != null) draft.slot else initialSlot
             val consumedAt = draft?.consumedAt ?: initialConsumedAt
             val location = draft?.location
-            val photos = mergeAddedWhileLoading(restoredPhotoFileNames.orEmpty())
+            val restoredItems = if (draft != null && draft.items.isNotEmpty()) {
+                draft.items.map { item ->
+                    EditorItemUiState(
+                        localId = nextLocalItemId++,
+                        existingItemId = null,
+                        itemType = item.type,
+                        origin = item.origin,
+                        description = item.description,
+                        photoFileNames = item.photoFileNames,
+                        canAnalyzePhotos = aiAvailable && item.photoFileNames.isNotEmpty()
+                    )
+                }
+            } else {
+                listOf(
+                    EditorItemUiState(
+                        localId = nextLocalItemId++,
+                        itemType = initialItemType,
+                        photoFileNames = initialUncommitted,
+                        canAnalyzePhotos = aiAvailable && initialUncommitted.isNotEmpty()
+                    )
+                )
+            }
+            val mergedItems = applyPendingCameraAdditions(restoredItems)
             _uiState.value = EditorUiState(
                 isEditMode = false,
                 isLoading = false,
-                itemType = itemType,
-                description = description,
+                slot = slot,
                 consumedAt = consumedAt,
                 location = location,
-                photoFileNames = photos,
-                canAnalyzePhotos = aiAvailable && photos.isNotEmpty(),
+                items = mergedItems,
                 hasUnsavedChanges = hasChanges(
-                    itemType = itemType,
-                    description = description,
+                    slot = slot,
                     consumedAt = consumedAt,
                     location = location,
-                    photoFileNames = photos
+                    items = mergedItems
                 )
             )
             persistDraft()
-            maybeStartAutoAnalysis()
+            maybeStartAutoAnalysisForAll()
         }
     }
 
-    private fun loadItem(id: Long) {
+    private fun loadEntry(id: Long) {
         viewModelScope.launch {
-            val item = itemRepository.getItem(id)
-            if (item == null) {
+            val entry = entryRepository.getEntry(id)
+            if (entry == null) {
                 _uiState.update { it.copy(isLoading = false) }
                 _events.send(EditorEvent.NotFound)
                 return@launch
             }
-            baselineItemType = item.type
-            initialDescription = item.description
-            initialConsumedAt = item.consumedAt
-            initialLocation = item.location
-            initialSavedPhotos = item.photos.map { it.fileName }
-            val draft = loadRestoredDraft()?.takeIf { it.itemId == id }
-            val addedWhileLoading = _uiState.value.photoFileNames
-            val itemType = draft?.type ?: item.type
-            val description = draft?.description ?: item.description
-            val consumedAt = draft?.consumedAt ?: item.consumedAt
-            val location = if (draft != null) draft.location else item.location
-            val photos = mergeAddedWhileLoading(restoredPhotoFileNames ?: initialSavedPhotos)
+            baselineSlot = entry.slot
+            initialConsumedAt = entry.consumedAt
+            initialLocation = entry.location
+            baselineItems = entry.items.map { item ->
+                BaselineItemSnapshot(
+                    existingItemId = item.id,
+                    type = item.type,
+                    origin = item.origin,
+                    description = item.description,
+                    photoFileNames = item.photos.map { it.fileName }
+                )
+            }
+            val draft = loadRestoredDraft()?.takeIf { it.entryId == id }
+            val slot = if (draft != null) draft.slot else entry.slot
+            val consumedAt = draft?.consumedAt ?: entry.consumedAt
+            val location = if (draft != null) draft.location else entry.location
+            val loadedItems = if (draft != null && draft.items.isNotEmpty()) {
+                draft.items.map { item ->
+                    EditorItemUiState(
+                        localId = nextLocalItemId++,
+                        existingItemId = item.itemId,
+                        itemType = item.type,
+                        origin = item.origin,
+                        description = item.description,
+                        photoFileNames = item.photoFileNames,
+                        canAnalyzePhotos = aiAvailable && item.photoFileNames.isNotEmpty()
+                    )
+                }
+            } else {
+                val base = entry.items.map { item ->
+                    val photos = item.photos.map { it.fileName }
+                    EditorItemUiState(
+                        localId = nextLocalItemId++,
+                        existingItemId = item.id,
+                        itemType = item.type,
+                        origin = item.origin,
+                        description = item.description,
+                        photoFileNames = photos,
+                        canAnalyzePhotos = aiAvailable && photos.isNotEmpty()
+                    )
+                }
+                if (startWithNewItem) {
+                    base + EditorItemUiState(localId = nextLocalItemId++, itemType = initialItemType)
+                } else {
+                    base
+                }
+            }
+            val hadPendingCamera = pendingCameraAdditions.isNotEmpty()
+            val mergedItems = applyPendingCameraAdditions(loadedItems)
             _uiState.value = EditorUiState(
                 isEditMode = true,
                 isLoading = false,
-                itemType = itemType,
-                description = description,
+                slot = slot,
                 consumedAt = consumedAt,
                 location = location,
-                createdAt = item.createdAt,
-                updatedAt = item.updatedAt,
-                photoFileNames = photos,
-                canAnalyzePhotos = aiAvailable && photos.isNotEmpty(),
+                createdAt = entry.createdAt,
+                updatedAt = entry.updatedAt,
+                items = mergedItems,
                 hasUnsavedChanges = hasChanges(
-                    itemType = itemType,
-                    description = description,
+                    slot = slot,
                     consumedAt = consumedAt,
                     location = location,
-                    photoFileNames = photos
+                    items = mergedItems
                 )
             )
-            if (addedWhileLoading.isNotEmpty()) persistDraft()
+            if (hadPendingCamera || startWithNewItem) persistDraft()
         }
     }
 
-    private suspend fun loadRestoredDraft(): ItemDraft? {
+    private fun applyPendingCameraAdditions(baseItems: List<EditorItemUiState>): List<EditorItemUiState> {
+        if (pendingCameraAdditions.isEmpty() || baseItems.isEmpty()) return baseItems
+        val mutable = baseItems.toMutableList()
+        for ((index, files) in pendingCameraAdditions) {
+            val resolvedIndex = index.coerceIn(0, mutable.lastIndex)
+            val current = mutable[resolvedIndex]
+            val merged = (current.photoFileNames + files).distinct().take(EntryRepository.MAX_PHOTOS_PER_ITEM)
+            mutable[resolvedIndex] = current.copy(
+                photoFileNames = merged,
+                canAnalyzePhotos = aiAvailable && merged.isNotEmpty()
+            )
+        }
+        pendingCameraAdditions.clear()
+        return mutable
+    }
+
+    private suspend fun loadRestoredDraft(): EntryDraft? {
         if (!isRestoredSession) return null
         return try {
-            itemRepository.getDraft(draftId)
+            entryRepository.getDraft(draftId)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -688,57 +1053,71 @@ class EditorViewModel(
         }
     }
 
-    // Photos returned from the camera can arrive before loading finishes (e.g. after process death while
-    // capturing), so keep them on top of the saved or restored photo list.
-    private fun mergeAddedWhileLoading(basePhotos: List<String>): List<String> =
-        (basePhotos + _uiState.value.photoFileNames).distinct().take(ItemRepository.MAX_PHOTOS_PER_ITEM)
-
     private fun persistDraft() {
         val state = _uiState.value
         if (state.isLoading) return
-        savedStateHandle[KEY_DRAFT_PHOTOS] = ArrayList(state.photoFileNames)
+        savedStateHandle[KEY_HAS_DRAFT] = true
         savedStateHandle[KEY_DRAFT_UNCOMMITTED_PHOTOS] = ArrayList(uncommittedPhotoFileNames)
-        draftWrites.value = ItemDraft(
+        draftWrites.value = EntryDraft(
             id = draftId,
-            itemId = itemId,
-            type = state.itemType,
-            description = state.description,
+            entryId = entryId,
+            slot = state.slot,
             consumedAt = state.consumedAt,
             initialConsumedAt = initialConsumedAt,
-            location = state.location
+            location = state.location,
+            items = state.items.map { item ->
+                EntryDraftItem(
+                    itemId = item.existingItemId,
+                    type = item.itemType,
+                    origin = item.origin,
+                    description = item.description,
+                    photoFileNames = item.photoFileNames
+                )
+            }
         )
     }
 
     private fun hasChanges(
-        itemType: ItemType,
-        description: String,
+        slot: EntrySlot?,
         consumedAt: Instant,
-        location: ItemLocation?,
-        photoFileNames: List<String>
-    ): Boolean = if (itemId == null) {
-        itemType != baselineItemType ||
-            description.isNotBlank() ||
+        location: EntryLocation?,
+        items: List<EditorItemUiState>
+    ): Boolean = if (entryId == null) {
+        slot != baselineSlot ||
             consumedAt != initialConsumedAt ||
             location != null ||
-            photoFileNames.isNotEmpty()
+            items.size != 1 ||
+            items.first().itemType != initialItemType ||
+            items.first().origin != null ||
+            items.first().description.isNotBlank() ||
+            items.first().photoFileNames.isNotEmpty()
     } else {
-        itemType != baselineItemType ||
-            description.trim() != initialDescription ||
+        slot != baselineSlot ||
             consumedAt != initialConsumedAt ||
             location != initialLocation ||
-            photoFileNames != initialSavedPhotos
+            items.map {
+                BaselineItemSnapshot(
+                    existingItemId = it.existingItemId,
+                    type = it.itemType,
+                    origin = it.origin,
+                    description = it.description.trim(),
+                    photoFileNames = it.photoFileNames
+                )
+            } != baselineItems
     }
 
     companion object {
         private const val KEY_DRAFT_ID = "editor_draft_id"
-        private const val KEY_DRAFT_PHOTOS = "editor_draft_photos"
+        private const val KEY_HAS_DRAFT = "editor_has_draft"
         private const val KEY_DRAFT_UNCOMMITTED_PHOTOS = "editor_draft_uncommitted_photos"
-        private const val KEY_AUTO_ANALYZED_PHOTOS = "editor_auto_analyzed_photos"
+        private const val KEY_AUTO_ANALYZED_PHOTO_KEYS = "editor_auto_analyzed_photo_keys"
 
         fun factory(
-            itemId: Long?,
+            entryId: Long?,
             initialItemType: ItemType = ItemType.FOOD,
-            itemRepository: ItemRepository,
+            initialSlot: EntrySlot? = null,
+            startWithNewItem: Boolean = false,
+            entryRepository: EntryRepository,
             photoStore: PhotoStore? = null,
             photoAnalyzer: PhotoAnalyzer? = null,
             aiPreferencesStore: AiPreferencesStore? = null,
@@ -748,9 +1127,11 @@ class EditorViewModel(
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 EditorViewModel(
-                    itemId = itemId,
+                    entryId = entryId,
                     initialItemType = initialItemType,
-                    itemRepository = itemRepository,
+                    initialSlot = initialSlot,
+                    startWithNewItem = startWithNewItem,
+                    entryRepository = entryRepository,
                     photoStore = photoStore,
                     photoAnalyzer = photoAnalyzer,
                     aiPreferencesStore = aiPreferencesStore,

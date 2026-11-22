@@ -83,9 +83,12 @@ import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import fyi.morsel.R
+import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.ItemPhoto
 import fyi.morsel.data.ItemType
+import fyi.morsel.data.LogEntry
 import fyi.morsel.data.LogItem
+import fyi.morsel.data.Origin
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.MaxContentWidth
 import fyi.morsel.ui.theme.MorselTheme
@@ -116,8 +119,9 @@ fun LogScreen(
     onOpenDateInDayView: (LocalDate) -> Unit,
     onJumpToToday: (isTodayVisible: Boolean) -> Unit,
     onOpenSettings: () -> Unit,
-    onItemClick: (Long) -> Unit,
-    onDeleteItem: (Long) -> Unit,
+    onEntryClick: (Long) -> Unit,
+    onAddItemToEntry: (Long) -> Unit,
+    onDeleteEntry: (Long) -> Unit,
     onUndoDelete: () -> Unit,
     onDismissUndo: (Long) -> Unit,
     modifier: Modifier = Modifier
@@ -126,6 +130,7 @@ fun LogScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val mealDeletedMessage = stringResource(R.string.snackbar_meal_deleted)
     val drinkDeletedMessage = stringResource(R.string.snackbar_drink_deleted)
+    val entryDeletedMessage = stringResource(R.string.snackbar_entry_deleted)
     val undoLabel = stringResource(R.string.action_undo)
     val openLogMenuCd = stringResource(R.string.action_log_menu_open_cd)
     val closeLogMenuCd = stringResource(R.string.action_log_menu_close_cd)
@@ -241,9 +246,14 @@ fun LogScreen(
 
     LaunchedEffect(uiState.pendingUndo?.eventId) {
         val pending = uiState.pendingUndo ?: return@LaunchedEffect
-        val message = when (pending.item.type) {
-            ItemType.FOOD -> mealDeletedMessage
-            ItemType.DRINK -> drinkDeletedMessage
+        val singleItem = pending.entry.items.singleOrNull()
+        val message = when {
+            pending.entry.slot == null && singleItem != null -> when (singleItem.type) {
+                ItemType.FOOD -> mealDeletedMessage
+                ItemType.DRINK -> drinkDeletedMessage
+            }
+
+            else -> entryDeletedMessage
         }
         val result = snackbarHostState.showSnackbar(
             message = message,
@@ -456,8 +466,9 @@ fun LogScreen(
                                             zoneId = zoneId,
                                             imageLoader = imageLoader,
                                             isPinching = pinchState.isPinching,
-                                            onItemClick = onItemClick,
-                                            onDeleteItem = onDeleteItem,
+                                            onEntryClick = onEntryClick,
+                                            onAddItemToEntry = onAddItemToEntry,
+                                            onDeleteEntry = onDeleteEntry,
                                             modifier = Modifier.fillMaxSize()
                                         )
 
@@ -466,7 +477,7 @@ fun LogScreen(
                                             today = uiState.today,
                                             listState = weekListState,
                                             sidePadding = sidePadding,
-                                            onItemClick = onItemClick,
+                                            onEntryClick = onEntryClick,
                                             onOpenDateInDayView = onOpenDateInDayView,
                                             modifier = Modifier.fillMaxSize()
                                         )
@@ -712,30 +723,57 @@ private fun EmptyLogState(modifier: Modifier = Modifier) {
 private val PreviewNow: Instant = Instant.parse("2026-11-21T18:30:00Z")
 private val PreviewToday: LocalDate = LocalDate.of(2026, 11, 21)
 
-private fun previewItem(id: Long, type: ItemType, description: String, consumedAt: Instant, photoCount: Int = 0) =
-    LogItem(
-        id = id,
-        uuid = "00000000-0000-4000-8000-%012d".format(id),
-        type = type,
-        description = description,
-        consumedAt = consumedAt,
-        createdAt = consumedAt,
-        updatedAt = consumedAt,
-        photos = List(photoCount) { index ->
-            ItemPhoto(index.toLong(), id, "preview-$id-$index.enc", index, consumedAt)
-        }
+private fun previewEntry(
+    id: Long,
+    type: ItemType,
+    description: String,
+    consumedAt: Instant,
+    slot: EntrySlot? = null,
+    origin: Origin? = null,
+    photoCount: Int = 0
+) = LogEntry(
+    id = id,
+    uuid = "00000000-0000-4000-8000-%012d".format(id),
+    slot = slot,
+    consumedAt = consumedAt,
+    createdAt = consumedAt,
+    updatedAt = consumedAt,
+    items = listOf(
+        LogItem(
+            id = id * 10,
+            uuid = "00000000-0000-4000-9000-%012d".format(id),
+            entryId = id,
+            position = 0,
+            type = type,
+            origin = origin,
+            description = description,
+            createdAt = consumedAt,
+            updatedAt = consumedAt,
+            photos = List(photoCount) { index ->
+                ItemPhoto(index.toLong(), id * 10, "preview-$id-$index.enc", index, consumedAt)
+            }
+        )
     )
+)
 
-private fun previewItems(): List<LogItem> = listOf(
-    previewItem(3, ItemType.FOOD, "Sourdough toast with avocado and eggs", PreviewNow, photoCount = 3),
-    previewItem(2, ItemType.DRINK, "Oat milk latte", PreviewNow.minusSeconds(3 * 3600)),
-    previewItem(1, ItemType.FOOD, "Tonkotsu ramen", PreviewNow.minusSeconds(4 * 24 * 3600), 1)
+private fun previewEntries(): List<LogEntry> = listOf(
+    previewEntry(
+        3,
+        ItemType.FOOD,
+        "Sourdough toast with avocado and eggs",
+        PreviewNow,
+        slot = EntrySlot.BREAKFAST,
+        origin = Origin.HOMEMADE,
+        photoCount = 3
+    ),
+    previewEntry(2, ItemType.DRINK, "Oat milk latte", PreviewNow.minusSeconds(3 * 3600)),
+    previewEntry(1, ItemType.FOOD, "Tonkotsu ramen", PreviewNow.minusSeconds(4 * 24 * 3600), photoCount = 1)
 )
 
 @PreviewLightDark
 @Composable
 private fun LogScreenDayPreview() {
-    val items = previewItems()
+    val entries = previewEntries()
     MorselTheme(dynamicColor = false) {
         LogScreen(
             uiState = LogUiState(
@@ -745,16 +783,16 @@ private fun LogScreenDayPreview() {
                 anchorDate = PreviewToday,
                 showTypeFilter = true,
                 hasAnyItems = true,
-                daySections = CalendarProjector.buildDaySections(items, PreviewToday, ZoneOffset.UTC, true),
+                daySections = CalendarProjector.buildDaySections(entries, PreviewToday, ZoneOffset.UTC, true),
                 weekSections = CalendarProjector.buildWeekSections(
-                    items,
+                    entries,
                     PreviewToday,
                     ZoneOffset.UTC,
                     DayOfWeek.SUNDAY,
                     true
                 ),
                 monthSections = CalendarProjector.buildMonthSections(
-                    items,
+                    entries,
                     PreviewToday,
                     ZoneOffset.UTC,
                     DayOfWeek.SUNDAY
@@ -770,8 +808,9 @@ private fun LogScreenDayPreview() {
             onOpenDateInDayView = {},
             onJumpToToday = {},
             onOpenSettings = {},
-            onItemClick = {},
-            onDeleteItem = {},
+            onEntryClick = {},
+            onAddItemToEntry = {},
+            onDeleteEntry = {},
             onUndoDelete = {},
             onDismissUndo = {}
         )
@@ -781,7 +820,7 @@ private fun LogScreenDayPreview() {
 @Preview
 @Composable
 private fun LogScreenWeekPreview() {
-    val items = previewItems()
+    val entries = previewEntries()
     MorselTheme(dynamicColor = false) {
         LogScreen(
             uiState = LogUiState(
@@ -792,7 +831,7 @@ private fun LogScreenWeekPreview() {
                 showTypeFilter = true,
                 hasAnyItems = true,
                 weekSections = CalendarProjector.buildWeekSections(
-                    items,
+                    entries,
                     PreviewToday,
                     ZoneOffset.UTC,
                     DayOfWeek.SUNDAY,
@@ -809,8 +848,9 @@ private fun LogScreenWeekPreview() {
             onOpenDateInDayView = {},
             onJumpToToday = {},
             onOpenSettings = {},
-            onItemClick = {},
-            onDeleteItem = {},
+            onEntryClick = {},
+            onAddItemToEntry = {},
+            onDeleteEntry = {},
             onUndoDelete = {},
             onDismissUndo = {}
         )
@@ -820,7 +860,7 @@ private fun LogScreenWeekPreview() {
 @Preview
 @Composable
 private fun LogScreenMonthPreview() {
-    val items = previewItems()
+    val entries = previewEntries()
     MorselTheme(dynamicColor = false) {
         LogScreen(
             uiState = LogUiState(
@@ -831,7 +871,7 @@ private fun LogScreenMonthPreview() {
                 showTypeFilter = true,
                 hasAnyItems = true,
                 monthSections = CalendarProjector.buildMonthSections(
-                    items,
+                    entries,
                     PreviewToday,
                     ZoneOffset.UTC,
                     DayOfWeek.SUNDAY
@@ -847,8 +887,9 @@ private fun LogScreenMonthPreview() {
             onOpenDateInDayView = {},
             onJumpToToday = {},
             onOpenSettings = {},
-            onItemClick = {},
-            onDeleteItem = {},
+            onEntryClick = {},
+            onAddItemToEntry = {},
+            onDeleteEntry = {},
             onUndoDelete = {},
             onDismissUndo = {}
         )
@@ -871,8 +912,9 @@ private fun LogScreenEmptyPreview() {
             onOpenDateInDayView = {},
             onJumpToToday = {},
             onOpenSettings = {},
-            onItemClick = {},
-            onDeleteItem = {},
+            onEntryClick = {},
+            onAddItemToEntry = {},
+            onDeleteEntry = {},
             onUndoDelete = {},
             onDismissUndo = {}
         )

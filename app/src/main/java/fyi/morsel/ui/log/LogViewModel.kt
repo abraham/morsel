@@ -3,9 +3,9 @@ package fyi.morsel.ui.log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import fyi.morsel.data.ItemRepository
+import fyi.morsel.data.EntryRepository
 import fyi.morsel.data.ItemType
-import fyi.morsel.data.LogItem
+import fyi.morsel.data.LogEntry
 import java.time.Clock
 import java.time.LocalDate
 import java.time.ZoneId
@@ -30,7 +30,7 @@ private data class CalendarViewState(
     val scrollCommand: CalendarScrollCommand? = null
 )
 
-data class PendingUndoDelete(val eventId: Long, val item: LogItem)
+data class PendingUndoDelete(val eventId: Long, val entry: LogEntry)
 
 data class LogUiState(
     val isLoading: Boolean = true,
@@ -48,12 +48,12 @@ data class LogUiState(
 )
 
 class LogViewModel(
-    private val itemRepository: ItemRepository,
+    private val entryRepository: EntryRepository,
     private val clock: Clock = Clock.systemUTC(),
     zoneId: ZoneId = ZoneId.systemDefault(),
     locale: Locale = Locale.getDefault(),
     private val computationDispatcher: CoroutineDispatcher = Dispatchers.Default,
-    private val onFinalizeDelete: suspend (LogItem) -> Unit = {}
+    private val onFinalizeDelete: suspend (LogEntry) -> Unit = {}
 ) : ViewModel() {
     private var nextUndoEventId = 0L
     private var nextScrollCommandId = 0L
@@ -66,45 +66,52 @@ class LogViewModel(
     private val timeContext = MutableStateFlow(TimeContext(zoneId, locale, revision = 0))
 
     val uiState: StateFlow<LogUiState> = combine(
-        itemRepository.observeItems(),
+        entryRepository.observeEntries(),
         selectedFilter,
         calendarState,
         pendingUndo,
         timeContext
-    ) { items, filter, calendar, undo, time ->
+    ) { entries, filter, calendar, undo, time ->
         val today = clock.instant().atZone(time.zoneId).toLocalDate()
         val firstDayOfWeek = WeekFields.of(time.locale).firstDayOfWeek
-        val hasFood = items.any { it.type == ItemType.FOOD }
-        val hasDrink = items.any { it.type == ItemType.DRINK }
-        val filteredItems = if (filter == null) items else items.filter { it.type == filter }
-        val includeEmptyToday = filteredItems.isNotEmpty()
+        val hasFood = entries.any { it.hasFood }
+        val hasDrink = entries.any { it.hasDrink }
+        val filteredEntries = if (filter == null) {
+            entries
+        } else {
+            entries.mapNotNull { entry ->
+                val matchingItems = entry.items.filter { it.type == filter }
+                if (matchingItems.isEmpty()) null else entry.copy(items = matchingItems)
+            }
+        }
+        val includeEmptyToday = filteredEntries.isNotEmpty()
         LogUiState(
             isLoading = false,
             today = today,
             zoomLevel = calendar.zoomLevel,
             anchorDate = calendar.anchorDate,
             daySections = CalendarProjector.buildDaySections(
-                items = filteredItems,
+                entries = filteredEntries,
                 today = today,
                 zoneId = time.zoneId,
                 includeEmptyTodayAnchor = includeEmptyToday
             ),
             weekSections = CalendarProjector.buildWeekSections(
-                items = filteredItems,
+                entries = filteredEntries,
                 today = today,
                 zoneId = time.zoneId,
                 firstDayOfWeek = firstDayOfWeek,
                 includeEmptyCurrentWeek = includeEmptyToday
             ),
             monthSections = CalendarProjector.buildMonthSections(
-                items = filteredItems,
+                entries = filteredEntries,
                 today = today,
                 zoneId = time.zoneId,
                 firstDayOfWeek = firstDayOfWeek
             ),
             selectedFilter = filter,
             showTypeFilter = (hasFood && hasDrink) || filter != null,
-            hasAnyItems = items.isNotEmpty(),
+            hasAnyItems = entries.isNotEmpty(),
             pendingUndo = undo,
             scrollCommand = calendar.scrollCommand
         )
@@ -189,22 +196,22 @@ class LogViewModel(
         timeContext.update { TimeContext(zoneId, locale, it.revision + 1) }
     }
 
-    fun deleteItem(itemId: Long) {
+    fun deleteEntry(entryId: Long) {
         viewModelScope.launch {
-            val deleted = itemRepository.deleteItem(itemId) ?: return@launch
+            val deleted = entryRepository.deleteEntry(entryId) ?: return@launch
             showUndo(deleted)
         }
     }
 
-    fun onItemDeletedExternally(item: LogItem) {
-        showUndo(item)
+    fun onEntryDeletedExternally(entry: LogEntry) {
+        showUndo(entry)
     }
 
     fun undoDelete() {
         val current = pendingUndo.value ?: return
         pendingUndo.value = null
         viewModelScope.launch {
-            itemRepository.restoreItem(current.item)
+            entryRepository.restoreEntry(current.entry)
         }
     }
 
@@ -212,37 +219,37 @@ class LogViewModel(
         val current = pendingUndo.value
         if (current != null && current.eventId == eventId) {
             pendingUndo.value = null
-            finalizeDelete(current.item)
+            finalizeDelete(current.entry)
         }
     }
 
-    private fun showUndo(item: LogItem) {
+    private fun showUndo(entry: LogEntry) {
         val superseded = pendingUndo.value
         nextUndoEventId += 1
-        pendingUndo.value = PendingUndoDelete(eventId = nextUndoEventId, item = item)
+        pendingUndo.value = PendingUndoDelete(eventId = nextUndoEventId, entry = entry)
         if (superseded != null) {
-            finalizeDelete(superseded.item)
+            finalizeDelete(superseded.entry)
         }
     }
 
-    private fun finalizeDelete(item: LogItem) {
-        if (item.photos.isEmpty()) return
+    private fun finalizeDelete(entry: LogEntry) {
+        if (entry.allPhotoFileNames.isEmpty()) return
         viewModelScope.launch {
-            onFinalizeDelete(item)
+            onFinalizeDelete(entry)
         }
     }
 
     companion object {
         fun factory(
-            itemRepository: ItemRepository,
+            entryRepository: EntryRepository,
             clock: Clock = Clock.systemUTC(),
             zoneId: ZoneId = ZoneId.systemDefault(),
             locale: Locale = Locale.getDefault(),
-            onFinalizeDelete: suspend (LogItem) -> Unit = {}
+            onFinalizeDelete: suspend (LogEntry) -> Unit = {}
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T = LogViewModel(
-                itemRepository = itemRepository,
+                entryRepository = entryRepository,
                 clock = clock,
                 zoneId = zoneId,
                 locale = locale,

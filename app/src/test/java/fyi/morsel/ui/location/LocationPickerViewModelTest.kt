@@ -1,10 +1,11 @@
 package fyi.morsel.ui.location
 
-import fyi.morsel.data.FakeItemDao
-import fyi.morsel.data.ItemLocation
-import fyi.morsel.data.ItemRepository
+import fyi.morsel.data.EntryLocation
+import fyi.morsel.data.EntryRepository
+import fyi.morsel.data.FakeEntryDao
 import fyi.morsel.data.LocationSource
 import fyi.morsel.data.MutableClock
+import fyi.morsel.data.NewItemInput
 import fyi.morsel.data.OsmElementType
 import fyi.morsel.data.RecordingTransactionRunner
 import fyi.morsel.data.location.DeviceLocationResult
@@ -15,7 +16,7 @@ import fyi.morsel.data.osm.OsmGeocodingResult
 import fyi.morsel.data.osm.OsmPlace
 import fyi.morsel.data.osm.OsmReverseRequest
 import fyi.morsel.data.osm.OsmSearchRequest
-import fyi.morsel.data.toItemLocation
+import fyi.morsel.data.toEntryLocation
 import fyi.morsel.ui.MainDispatcherRule
 import java.time.Duration
 import java.time.Instant
@@ -38,7 +39,7 @@ class LocationPickerViewModelTest {
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
 
-    private lateinit var repository: ItemRepository
+    private lateinit var repository: EntryRepository
     private val geocoder = FakeGeocoder()
     private var nextFix: DeviceLocationResult = DeviceLocationResult.Unavailable
 
@@ -52,8 +53,8 @@ class LocationPickerViewModelTest {
 
     @Before
     fun setUp() {
-        repository = ItemRepository(
-            FakeItemDao(),
+        repository = EntryRepository(
+            FakeEntryDao(),
             RecordingTransactionRunner(),
             MutableClock(Instant.parse("2026-11-21T12:00:00Z"))
         )
@@ -61,9 +62,9 @@ class LocationPickerViewModelTest {
 
     @Test
     fun savedAndRecentPlaces_listEachPlaceOnceAndStarTogglesSaving() = runTest {
-        val home = ItemLocation(label = "Home", source = LocationSource.MANUAL)
-        repository.createItem(description = "Toast", location = home)
-        repository.createItem(description = "Latte", location = cafe.toItemLocation())
+        val home = EntryLocation(label = "Home", source = LocationSource.MANUAL)
+        repository.createEntry(location = home, items = listOf(NewItemInput(description = "Toast")))
+        repository.createEntry(location = cafe.toEntryLocation(), items = listOf(NewItemInput(description = "Latte")))
         repository.savePlace(label = "home")
         val viewModel = viewModel()
         collect(viewModel)
@@ -72,11 +73,11 @@ class LocationPickerViewModelTest {
         // "Home" matches the saved "home" case-insensitively, so it only appears once, as a saved place.
         assertEquals(listOf("Ritual Coffee Roasters"), viewModel.uiState.value.recentLocations.map { it.label })
 
-        viewModel.toggleSaved(cafe.toItemLocation())
-        assertTrue(viewModel.uiState.value.isSaved(cafe.toItemLocation()))
+        viewModel.toggleSaved(cafe.toEntryLocation())
+        assertTrue(viewModel.uiState.value.isSaved(cafe.toEntryLocation()))
         assertTrue(viewModel.uiState.value.recentLocations.isEmpty())
 
-        viewModel.toggleSaved(viewModel.uiState.value.savedPlaces.first { it.label == "home" }.toItemLocation())
+        viewModel.toggleSaved(viewModel.uiState.value.savedPlaces.first { it.label == "home" }.toEntryLocation())
         assertEquals(listOf("Ritual Coffee Roasters"), viewModel.uiState.value.savedPlaces.map { it.label })
         assertEquals(listOf("Home"), viewModel.uiState.value.recentLocations.map { it.label })
     }
@@ -161,7 +162,7 @@ class LocationPickerViewModelTest {
         assertEquals(LocationPrecision.COARSE, geocoder.reverses.single().precision)
         assertEquals(cafe, found.nearbyPlace)
         assertFalse(found.isLookingUp)
-        assertEquals(cafe.toItemLocation(LocationSource.CURRENT_LOCATION), found.toItemLocation())
+        assertEquals(cafe.toEntryLocation(LocationSource.CURRENT_LOCATION), found.toEntryLocation())
 
         viewModel.onQueryChange("coffee")
         viewModel.search()
@@ -170,7 +171,7 @@ class LocationPickerViewModelTest {
         // Without a nearby place (e.g. offline), the rounded coordinates become the location.
         geocoder.reverseResult = OsmGeocodingResult.NetworkError
         viewModel.useCurrentLocation()
-        val unnamed = (viewModel.uiState.value.currentLocation as CurrentLocationState.Found).toItemLocation()
+        val unnamed = (viewModel.uiState.value.currentLocation as CurrentLocationState.Found).toEntryLocation()
         assertEquals("37.7565, -122.4214", unnamed.label)
         assertEquals(LocationSource.CURRENT_LOCATION, unnamed.source)
     }

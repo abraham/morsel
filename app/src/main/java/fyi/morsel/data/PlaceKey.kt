@@ -29,11 +29,11 @@ sealed interface PlaceKey {
     }
 }
 
-fun ItemLocation.placeKey(): PlaceKey = PlaceKey.of(label, latitude, longitude, osmType, osmId)
+fun EntryLocation.placeKey(): PlaceKey = PlaceKey.of(label, latitude, longitude, osmType, osmId)
 
 fun SavedPlace.placeKey(): PlaceKey = PlaceKey.of(label, latitude, longitude, osmType, osmId)
 
-fun SavedPlace.toItemLocation(): ItemLocation = ItemLocation(
+fun SavedPlace.toEntryLocation(): EntryLocation = EntryLocation(
     label = label,
     address = address,
     latitude = latitude,

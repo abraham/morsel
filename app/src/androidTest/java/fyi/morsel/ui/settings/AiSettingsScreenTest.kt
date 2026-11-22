@@ -15,7 +15,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import fyi.morsel.MorselApp
-import fyi.morsel.data.ItemRepository
+import fyi.morsel.data.EntryRepository
 import fyi.morsel.data.RoomTransactionRunner
 import fyi.morsel.data.ai.GemmaModelArtifact
 import fyi.morsel.data.ai.GemmaModelDownloader
@@ -48,7 +48,7 @@ class AiSettingsScreenTest {
 
     private lateinit var context: Context
     private lateinit var database: MorselDatabase
-    private lateinit var repository: ItemRepository
+    private lateinit var repository: EntryRepository
     private lateinit var tempDir: File
     private val fixedClock = Clock.fixed(Instant.parse("2026-11-21T12:00:00Z"), ZoneOffset.UTC)
 
@@ -57,7 +57,7 @@ class AiSettingsScreenTest {
         composeRule.enableAccessibilityChecks()
         context = ApplicationProvider.getApplicationContext()
         database = Room.inMemoryDatabaseBuilder(context, MorselDatabase::class.java).build()
-        repository = ItemRepository(database.itemDao(), RoomTransactionRunner(database), fixedClock)
+        repository = EntryRepository(database.entryDao(), RoomTransactionRunner(database), fixedClock)
         tempDir = File(context.cacheDir, "ai_settings_ui_test_${UUID.randomUUID()}").apply { mkdirs() }
     }
 
@@ -77,7 +77,7 @@ class AiSettingsScreenTest {
         composeRule.setContent {
             MorselTheme(dynamicColor = false) {
                 MorselApp(
-                    itemRepository = repository,
+                    entryRepository = repository,
                     npuCapabilityDetector = unsupportedDetector,
                     clock = fixedClock,
                     fixedZoneId = ZoneOffset.UTC

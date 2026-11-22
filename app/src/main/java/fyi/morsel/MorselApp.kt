@@ -24,9 +24,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import coil3.ImageLoader
-import fyi.morsel.data.ItemRepository
+import fyi.morsel.data.EntryRepository
+import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.ItemType
-import fyi.morsel.data.LogItem
+import fyi.morsel.data.LogEntry
 import fyi.morsel.data.ai.AiModelCatalog
 import fyi.morsel.data.ai.AiPreferencesStore
 import fyi.morsel.data.ai.GemmaModelDownloader
@@ -77,15 +78,19 @@ data object LogRoute
 @Serializable
 data class CaptureRoute(
     val itemType: ItemType = ItemType.FOOD,
-    val maxPhotos: Int = ItemRepository.MAX_PHOTOS_PER_ITEM,
-    val returnToEditor: Boolean = false
+    val initialSlot: EntrySlot? = null,
+    val maxPhotos: Int = EntryRepository.MAX_PHOTOS_PER_ITEM,
+    val returnToEditor: Boolean = false,
+    val targetItemIndex: Int = 0
 )
 
 @Serializable
 data class EditorRoute(
-    val itemId: Long? = null,
+    val entryId: Long? = null,
     val initialItemType: ItemType = ItemType.FOOD,
-    val initialPhotoFileNames: List<String> = emptyList()
+    val initialSlot: EntrySlot? = null,
+    val initialPhotoFileNames: List<String> = emptyList(),
+    val startWithNewItem: Boolean = false
 )
 
 @Serializable
@@ -98,25 +103,26 @@ data object MealNotificationsRoute
 data object AiSettingsRoute
 
 private const val CAPTURED_PHOTOS_RESULT_KEY = "captured_photos_result"
+private const val CAPTURED_PHOTOS_TARGET_INDEX_KEY = "captured_photos_target_index"
 
 /**
  * Holds the editor → log undo handoff in memory across configuration changes without serializing
- * plaintext item content into Android IPC Bundles.
+ * plaintext entry content into Android IPC Bundles.
  */
 internal class PendingDeleteViewModel : ViewModel() {
-    private val _pendingDeletedItem = MutableStateFlow<LogItem?>(null)
-    val pendingDeletedItem: StateFlow<LogItem?> = _pendingDeletedItem.asStateFlow()
+    private val _pendingDeletedEntry = MutableStateFlow<LogEntry?>(null)
+    val pendingDeletedEntry: StateFlow<LogEntry?> = _pendingDeletedEntry.asStateFlow()
 
-    fun setPending(item: LogItem) {
-        _pendingDeletedItem.value = item
+    fun setPending(entry: LogEntry) {
+        _pendingDeletedEntry.value = entry
     }
 
-    fun consume(): LogItem? = _pendingDeletedItem.value.also { _pendingDeletedItem.value = null }
+    fun consume(): LogEntry? = _pendingDeletedEntry.value.also { _pendingDeletedEntry.value = null }
 }
 
 @Composable
 fun MorselApp(
-    itemRepository: ItemRepository,
+    entryRepository: EntryRepository,
     modifier: Modifier = Modifier,
     photoStore: PhotoStore? = null,
     imageLoader: ImageLoader? = null,
@@ -136,6 +142,7 @@ fun MorselApp(
     photoAnalyzer: PhotoAnalyzer? = null,
     aiDownloadScope: CoroutineScope? = null,
     logFoodTrigger: Int = 0,
+    logFoodSlot: EntrySlot? = null,
     onLogFoodTriggerConsumed: () -> Unit = {},
     clock: Clock = Clock.systemUTC(),
     // Null follows the device time zone, including changes while the app is running.
@@ -143,10 +150,11 @@ fun MorselApp(
 ) {
     val navController = rememberNavController()
     val pendingDeleteViewModel: PendingDeleteViewModel = viewModel()
-    val pendingDeletedItem by pendingDeleteViewModel.pendingDeletedItem.collectAsStateWithLifecycle()
+    val pendingDeletedEntry by pendingDeleteViewModel.pendingDeletedEntry.collectAsStateWithLifecycle()
 
     LaunchedEffect(logFoodTrigger) {
         if (logFoodTrigger <= 0) return@LaunchedEffect
+        val targetSlot = logFoodSlot
         onLogFoodTriggerConsumed()
         val currentDestination = navController.currentBackStackEntry?.destination
         val canOpenLogFood = currentDestination == null ||
@@ -160,14 +168,21 @@ fun MorselApp(
             navController.navigate(
                 CaptureRoute(
                     itemType = ItemType.FOOD,
-                    maxPhotos = ItemRepository.MAX_PHOTOS_PER_ITEM,
+                    initialSlot = targetSlot,
+                    maxPhotos = EntryRepository.MAX_PHOTOS_PER_ITEM,
                     returnToEditor = false
                 )
             ) {
                 popUpTo<LogRoute> { inclusive = false }
             }
         } else {
-            navController.navigate(EditorRoute(itemId = null, initialItemType = ItemType.FOOD)) {
+            navController.navigate(
+                EditorRoute(
+                    entryId = null,
+                    initialItemType = ItemType.FOOD,
+                    initialSlot = targetSlot
+                )
+            ) {
                 popUpTo<LogRoute> { inclusive = false }
             }
         }
@@ -192,12 +207,12 @@ fun MorselApp(
             val locale = LocalLocale.current.platformLocale
             val viewModel: LogViewModel = viewModel(
                 factory = LogViewModel.factory(
-                    itemRepository = itemRepository,
+                    entryRepository = entryRepository,
                     clock = clock,
                     zoneId = zoneId,
                     locale = locale,
-                    onFinalizeDelete = { deletedItem ->
-                        photoStore?.deletePhotos(deletedItem.photos.map { it.fileName })
+                    onFinalizeDelete = { deletedEntry ->
+                        photoStore?.deletePhotos(deletedEntry.allPhotoFileNames)
                     }
                 )
             )
@@ -207,10 +222,10 @@ fun MorselApp(
                 viewModel.onTimeChanged(zoneId = zoneId, locale = locale)
             }
 
-            LaunchedEffect(pendingDeletedItem) {
-                if (pendingDeletedItem == null) return@LaunchedEffect
+            LaunchedEffect(pendingDeletedEntry) {
+                if (pendingDeletedEntry == null) return@LaunchedEffect
                 val deleted = pendingDeleteViewModel.consume() ?: return@LaunchedEffect
-                viewModel.onItemDeletedExternally(deleted)
+                viewModel.onEntryDeletedExternally(deleted)
             }
 
             LogScreen(
@@ -222,16 +237,16 @@ fun MorselApp(
                         navController.navigate(
                             CaptureRoute(
                                 itemType = ItemType.FOOD,
-                                maxPhotos = ItemRepository.MAX_PHOTOS_PER_ITEM,
+                                maxPhotos = EntryRepository.MAX_PHOTOS_PER_ITEM,
                                 returnToEditor = false
                             )
                         )
                     } else {
-                        navController.navigate(EditorRoute(itemId = null, initialItemType = ItemType.FOOD))
+                        navController.navigate(EditorRoute(entryId = null, initialItemType = ItemType.FOOD))
                     }
                 },
                 onAddDrink = {
-                    navController.navigate(EditorRoute(itemId = null, initialItemType = ItemType.DRINK))
+                    navController.navigate(EditorRoute(entryId = null, initialItemType = ItemType.DRINK))
                 },
                 onFilterChange = viewModel::onFilterChange,
                 onZoomLevelChange = { level, focalDate, focalFraction ->
@@ -245,8 +260,11 @@ fun MorselApp(
                         launchSingleTop = true
                     }
                 },
-                onItemClick = { itemId -> navController.navigate(EditorRoute(itemId = itemId)) },
-                onDeleteItem = viewModel::deleteItem,
+                onEntryClick = { entryId -> navController.navigate(EditorRoute(entryId = entryId)) },
+                onAddItemToEntry = { entryId ->
+                    navController.navigate(EditorRoute(entryId = entryId, startWithNewItem = true))
+                },
+                onDeleteEntry = viewModel::deleteEntry,
                 onUndoDelete = viewModel::undoDelete,
                 onDismissUndo = viewModel::dismissUndo
             )
@@ -282,21 +300,29 @@ fun MorselApp(
                 onRemovePhoto = viewModel::removePhoto,
                 onSkip = {
                     viewModel.discardCapturedPhotos()
-                    navController.navigate(EditorRoute(itemId = null, initialItemType = route.itemType)) {
+                    navController.navigate(
+                        EditorRoute(
+                            entryId = null,
+                            initialItemType = route.itemType,
+                            initialSlot = route.initialSlot
+                        )
+                    ) {
                         popUpTo<CaptureRoute> { inclusive = true }
                     }
                 },
                 onNext = { fileNames ->
                     if (route.returnToEditor) {
-                        navController.previousBackStackEntry
-                            ?.savedStateHandle
-                            ?.set(CAPTURED_PHOTOS_RESULT_KEY, ArrayList(fileNames))
+                        navController.previousBackStackEntry?.savedStateHandle?.apply {
+                            set(CAPTURED_PHOTOS_TARGET_INDEX_KEY, route.targetItemIndex)
+                            set(CAPTURED_PHOTOS_RESULT_KEY, ArrayList(fileNames))
+                        }
                         navController.popBackStack()
                     } else {
                         navController.navigate(
                             EditorRoute(
-                                itemId = null,
+                                entryId = null,
                                 initialItemType = route.itemType,
+                                initialSlot = route.initialSlot,
                                 initialPhotoFileNames = fileNames
                             )
                         ) {
@@ -316,9 +342,11 @@ fun MorselApp(
             val locale = LocalLocale.current.platformLocale
             val viewModel: EditorViewModel = viewModel(
                 factory = EditorViewModel.factory(
-                    itemId = route.itemId,
+                    entryId = route.entryId,
                     initialItemType = route.initialItemType,
-                    itemRepository = itemRepository,
+                    initialSlot = route.initialSlot,
+                    startWithNewItem = route.startWithNewItem,
+                    entryRepository = entryRepository,
                     photoStore = photoStore,
                     photoAnalyzer = photoAnalyzer,
                     aiPreferencesStore = aiPreferencesStore,
@@ -339,8 +367,9 @@ fun MorselApp(
             val returnedPhotos by returnedPhotosFlow.collectAsStateWithLifecycle()
             LaunchedEffect(returnedPhotos) {
                 val added = returnedPhotos ?: return@LaunchedEffect
+                val targetIndex = backStackEntry.savedStateHandle.get<Int>(CAPTURED_PHOTOS_TARGET_INDEX_KEY) ?: 0
                 backStackEntry.savedStateHandle[CAPTURED_PHOTOS_RESULT_KEY] = null
-                viewModel.onPhotosAdded(added)
+                viewModel.onPhotosAdded(added, itemIndex = targetIndex)
             }
 
             LaunchedEffect(viewModel) {
@@ -350,7 +379,7 @@ fun MorselApp(
                         EditorEvent.NotFound -> navController.popBackStack()
 
                         is EditorEvent.Deleted -> {
-                            pendingDeleteViewModel.setPending(event.item)
+                            pendingDeleteViewModel.setPending(event.entry)
                             navController.popBackStack()
                         }
                     }
@@ -363,22 +392,28 @@ fun MorselApp(
                 zoneId = zoneId,
                 imageLoader = imageLoader,
                 canAddFromCamera = photoStore != null,
-                onItemTypeChange = viewModel::onItemTypeChange,
-                onDescriptionChange = viewModel::onDescriptionChange,
+                onSlotChange = viewModel::onSlotChange,
+                onItemTypeChange = { index, type -> viewModel.onItemTypeChange(type, itemIndex = index) },
+                onOriginChange = { index, origin -> viewModel.onOriginChange(origin, itemIndex = index) },
+                onDescriptionChange = { index, text -> viewModel.onDescriptionChange(text, itemIndex = index) },
                 onConsumedAtChange = viewModel::onConsumedAtChange,
-                onAddFromCamera = { remainingSlots ->
+                onAddFromCamera = { itemIndex, remainingSlots ->
+                    val targetType = uiState.items.getOrNull(itemIndex)?.itemType ?: ItemType.FOOD
                     navController.navigate(
                         CaptureRoute(
-                            itemType = uiState.itemType,
+                            itemType = targetType,
                             maxPhotos = remainingSlots,
-                            returnToEditor = true
+                            returnToEditor = true,
+                            targetItemIndex = itemIndex
                         )
                     )
                 },
-                onAddFromGallery = { uris ->
-                    viewModel.importPhotosFromPicker(uris)
+                onAddFromGallery = { index, uris ->
+                    viewModel.importPhotosFromPicker(uris, itemIndex = index)
                 },
-                onRemovePhoto = viewModel::onRemovePhoto,
+                onRemovePhoto = { index, fileName -> viewModel.onRemovePhoto(fileName, itemIndex = index) },
+                onAddItem = { viewModel.onAddItem() },
+                onRemoveItem = viewModel::onRemoveItem,
                 onEditLocation = { showLocationPicker = true },
                 onRemoveLocation = { viewModel.onLocationChange(null) },
                 onSave = viewModel::save,
@@ -387,10 +422,10 @@ fun MorselApp(
                     viewModel.discardDraft()
                     navController.popBackStack()
                 },
-                onDescribePhotos = viewModel::describePhotos,
-                onCancelPhotoAnalysis = viewModel::cancelPhotoAnalysis,
-                onAcceptSuggestedItemType = viewModel::onAcceptSuggestedItemType,
-                onDismissSuggestedItemType = viewModel::onDismissSuggestedItemType,
+                onDescribePhotos = { index -> viewModel.describePhotos(itemIndex = index) },
+                onCancelPhotoAnalysis = { index -> viewModel.cancelPhotoAnalysis(itemIndex = index) },
+                onAcceptSuggestedItemType = { index -> viewModel.onAcceptSuggestedItemType(itemIndex = index) },
+                onDismissSuggestedItemType = { index -> viewModel.onDismissSuggestedItemType(itemIndex = index) },
                 onUndoDescriptionReplace = viewModel::undoDescriptionReplace,
                 onDismissDescriptionUndo = viewModel::dismissDescriptionUndo
             )
@@ -399,7 +434,7 @@ fun MorselApp(
                 // Scoped to this editor entry, so it's created on first open and dropped with the editor.
                 val pickerViewModel: LocationPickerViewModel = viewModel(
                     factory = LocationPickerViewModel.factory(
-                        itemRepository = itemRepository,
+                        entryRepository = entryRepository,
                         geocodingClient = geocodingClient,
                         deviceLocationProvider = deviceLocationProvider
                     )

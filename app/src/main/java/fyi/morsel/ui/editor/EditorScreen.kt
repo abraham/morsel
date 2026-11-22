@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyRow
@@ -34,6 +35,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Place
@@ -46,10 +48,12 @@ import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -69,6 +73,7 @@ import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -99,15 +104,18 @@ import androidx.compose.ui.window.DialogProperties
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import fyi.morsel.R
-import fyi.morsel.data.ItemLocation
-import fyi.morsel.data.ItemRepository
+import fyi.morsel.data.EntryLocation
+import fyi.morsel.data.EntryRepository
+import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.ItemType
+import fyi.morsel.data.Origin
 import fyi.morsel.data.photo.EncryptedPhotoRequest
 import fyi.morsel.ui.common.DarkSystemBarsEffect
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.DayHeaderLabel
 import fyi.morsel.ui.common.IncognitoTextInput
 import fyi.morsel.ui.common.MaxContentWidth
+import fyi.morsel.ui.common.labelRes
 import fyi.morsel.ui.theme.MorselTheme
 import java.time.Clock
 import java.time.Instant
@@ -122,22 +130,26 @@ fun EditorScreen(
     zoneId: ZoneId,
     imageLoader: ImageLoader?,
     canAddFromCamera: Boolean,
-    onItemTypeChange: (ItemType) -> Unit,
-    onDescriptionChange: (String) -> Unit,
+    onSlotChange: (EntrySlot?) -> Unit,
+    onItemTypeChange: (Int, ItemType) -> Unit,
+    onOriginChange: (Int, Origin?) -> Unit,
+    onDescriptionChange: (Int, String) -> Unit,
     onConsumedAtChange: (Instant) -> Unit,
-    onAddFromCamera: (Int) -> Unit,
-    onAddFromGallery: (List<Uri>) -> Unit,
-    onRemovePhoto: (String) -> Unit,
+    onAddFromCamera: (Int, Int) -> Unit,
+    onAddFromGallery: (Int, List<Uri>) -> Unit,
+    onRemovePhoto: (Int, String) -> Unit,
+    onAddItem: () -> Unit,
+    onRemoveItem: (Int) -> Unit,
     onEditLocation: () -> Unit,
     onRemoveLocation: () -> Unit,
     onSave: () -> Unit,
     onDelete: () -> Unit,
     onDiscardAndNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
-    onDescribePhotos: () -> Unit = {},
-    onCancelPhotoAnalysis: () -> Unit = {},
-    onAcceptSuggestedItemType: () -> Unit = {},
-    onDismissSuggestedItemType: () -> Unit = {},
+    onDescribePhotos: (Int) -> Unit = {},
+    onCancelPhotoAnalysis: (Int) -> Unit = {},
+    onAcceptSuggestedItemType: (Int) -> Unit = {},
+    onDismissSuggestedItemType: (Int) -> Unit = {},
     onUndoDescriptionReplace: () -> Unit = {},
     onDismissDescriptionUndo: (Long) -> Unit = {}
 ) {
@@ -148,6 +160,8 @@ fun EditorScreen(
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
     var pickedUtcDateMillis by rememberSaveable { mutableStateOf<Long?>(null) }
     var fullScreenPhotoFileName by rememberSaveable { mutableStateOf<String?>(null) }
+    var fullScreenPhotoIsDrink by rememberSaveable { mutableStateOf(false) }
+    var galleryTargetItemIndex by rememberSaveable { mutableIntStateOf(0) }
 
     LaunchedEffect(uiState.pendingDescriptionUndo?.eventId) {
         val pending = uiState.pendingDescriptionUndo ?: return@LaunchedEffect
@@ -168,19 +182,23 @@ fun EditorScreen(
     val singlePhotoPicker = rememberLauncherForActivityResult(
         contract = remember { ActivityResultContracts.PickVisualMedia() }
     ) { uri ->
-        if (uri != null) onAddFromGallery(listOf(uri))
+        if (uri != null) onAddFromGallery(galleryTargetItemIndex, listOf(uri))
     }
 
-    val multiMax = uiState.remainingPhotoSlots.coerceAtLeast(2)
+    val maxPickerSlots = (uiState.items.getOrNull(galleryTargetItemIndex)?.remainingPhotoSlots ?: 1).coerceAtLeast(2)
     val multiPhotoPicker = rememberLauncherForActivityResult(
-        contract = remember(multiMax) { ActivityResultContracts.PickMultipleVisualMedia(maxItems = multiMax) }
+        contract = remember(maxPickerSlots) {
+            ActivityResultContracts.PickMultipleVisualMedia(maxItems = maxPickerSlots)
+        }
     ) { uris ->
-        if (uris.isNotEmpty()) onAddFromGallery(uris)
+        if (uris.isNotEmpty()) onAddFromGallery(galleryTargetItemIndex, uris)
     }
 
-    val launchGallery = {
+    val launchGalleryForItem: (Int) -> Unit = { itemIndex ->
+        galleryTargetItemIndex = itemIndex
+        val remaining = uiState.items.getOrNull(itemIndex)?.remainingPhotoSlots ?: 0
         val request = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-        if (uiState.remainingPhotoSlots <= 1) {
+        if (remaining <= 1) {
             singlePhotoPicker.launch(request)
         } else {
             multiPhotoPicker.launch(request)
@@ -200,17 +218,18 @@ fun EditorScreen(
         showDiscardDialog = true
     }
 
-    // Focus the description once for a new meal; not again after rotation, which would reopen a
-    // keyboard the user dismissed.
+    // Focus the description once for a new single-item entry; not again after rotation, which would
+    // reopen a keyboard the user dismissed.
     var hasAutoFocused by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(uiState.isEditMode, uiState.isLoading) {
-        if (!hasAutoFocused && !uiState.isEditMode && !uiState.isLoading) {
+        if (!hasAutoFocused && !uiState.isEditMode && !uiState.isLoading && uiState.isSingleItem) {
             focusRequester.requestFocus()
             hasAutoFocused = true
         }
     }
 
-    val isDrink = uiState.itemType == ItemType.DRINK
+    val isSingleDrink = uiState.isSingleItem && uiState.primaryItem.itemType == ItemType.DRINK
+    val isSingleEntry = uiState.isSingleItem
 
     Scaffold(
         modifier = modifier
@@ -222,9 +241,11 @@ fun EditorScreen(
                     Text(
                         text = stringResource(
                             when {
-                                uiState.isEditMode && isDrink -> R.string.editor_title_edit_drink
+                                !isSingleEntry && uiState.isEditMode -> R.string.editor_title_edit_entry
+                                !isSingleEntry -> R.string.editor_title_new_entry
+                                uiState.isEditMode && isSingleDrink -> R.string.editor_title_edit_drink
                                 uiState.isEditMode -> R.string.editor_title_edit
-                                isDrink -> R.string.editor_title_new_drink
+                                isSingleDrink -> R.string.editor_title_new_drink
                                 else -> R.string.editor_title_new
                             }
                         ),
@@ -248,7 +269,11 @@ fun EditorScreen(
                             Icon(
                                 imageVector = Icons.Filled.Delete,
                                 contentDescription = stringResource(
-                                    if (isDrink) R.string.action_delete_drink else R.string.action_delete
+                                    when {
+                                        !isSingleEntry || uiState.slot != null -> R.string.action_delete_entry
+                                        isSingleDrink -> R.string.action_delete_drink
+                                        else -> R.string.action_delete
+                                    }
                                 )
                             )
                         }
@@ -274,7 +299,11 @@ fun EditorScreen(
             val today = clock.instant().atZone(zoneId).toLocalDate()
             val consumedAtLabel = formatConsumedAtChipLabel(uiState.consumedAt, today, zoneId)
             val consumedAtCd = stringResource(
-                if (isDrink) R.string.editor_drunk_at_cd else R.string.editor_eaten_at_cd,
+                when {
+                    !isSingleEntry -> R.string.editor_time_cd
+                    isSingleDrink -> R.string.editor_drunk_at_cd
+                    else -> R.string.editor_eaten_at_cd
+                },
                 consumedAtLabel
             )
 
@@ -294,11 +323,17 @@ fun EditorScreen(
                     Text(
                         text = stringResource(
                             when (error) {
-                                EditorActionError.SaveFailed ->
-                                    if (isDrink) R.string.editor_save_error_drink else R.string.editor_save_error
+                                EditorActionError.SaveFailed -> when {
+                                    !isSingleEntry -> R.string.editor_save_error_entry
+                                    isSingleDrink -> R.string.editor_save_error_drink
+                                    else -> R.string.editor_save_error
+                                }
 
-                                EditorActionError.DeleteFailed ->
-                                    if (isDrink) R.string.editor_delete_error_drink else R.string.editor_delete_error
+                                EditorActionError.DeleteFailed -> when {
+                                    !isSingleEntry -> R.string.editor_delete_error_entry
+                                    isSingleDrink -> R.string.editor_delete_error_drink
+                                    else -> R.string.editor_delete_error
+                                }
                             }
                         ),
                         style = MaterialTheme.typography.bodyLarge,
@@ -307,85 +342,77 @@ fun EditorScreen(
                     )
                 }
 
-                ItemTypeSelector(
-                    selectedType = uiState.itemType,
+                uiState.items.forEachIndexed { index, item ->
+                    val content: @Composable () -> Unit = {
+                        EditorItemFields(
+                            item = item,
+                            itemIndex = index,
+                            showHeader = !isSingleEntry,
+                            canRemove = !isSingleEntry && !uiState.isSaving,
+                            isSaving = uiState.isSaving,
+                            canAddPhoto = uiState.canAddPhotoFor(index),
+                            canAddFromCamera = canAddFromCamera,
+                            hasImportError = uiState.photoImportError && index == galleryTargetItemIndex,
+                            imageLoader = imageLoader,
+                            descriptionFocusRequester = if (index == 0) focusRequester else null,
+                            onItemTypeChange = { type -> onItemTypeChange(index, type) },
+                            onOriginChange = { origin -> onOriginChange(index, origin) },
+                            onDescriptionChange = { text -> onDescriptionChange(index, text) },
+                            onAddFromCamera = { onAddFromCamera(index, item.remainingPhotoSlots) },
+                            onAddFromGallery = { launchGalleryForItem(index) },
+                            onViewPhoto = { fileName ->
+                                fullScreenPhotoIsDrink = item.itemType == ItemType.DRINK
+                                fullScreenPhotoFileName = fileName
+                            },
+                            onRemovePhoto = { fileName -> onRemovePhoto(index, fileName) },
+                            onRemoveItem = { onRemoveItem(index) },
+                            onDescribePhotos = { onDescribePhotos(index) },
+                            onCancelPhotoAnalysis = { onCancelPhotoAnalysis(index) },
+                            onAcceptSuggestedItemType = { onAcceptSuggestedItemType(index) },
+                            onDismissSuggestedItemType = { onDismissSuggestedItemType(index) }
+                        )
+                    }
+                    if (isSingleEntry) {
+                        content()
+                    } else {
+                        OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                            Box(modifier = Modifier.padding(12.dp)) {
+                                content()
+                            }
+                        }
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = onAddItem,
                     enabled = !uiState.isSaving,
-                    onSelectType = onItemTypeChange
-                )
-
-                uiState.suggestedItemType?.let { suggested ->
-                    ItemTypeSuggestionBanner(
-                        suggestedType = suggested,
-                        enabled = !uiState.isSaving,
-                        onAccept = onAcceptSuggestedItemType,
-                        onDismiss = onDismissSuggestedItemType
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
                     )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(text = stringResource(R.string.action_add_another_item))
                 }
 
-                EditorPhotoSection(
-                    itemType = uiState.itemType,
-                    photoFileNames = uiState.photoFileNames,
-                    imageLoader = imageLoader,
-                    canAddPhoto = uiState.canAddPhoto,
-                    canAddFromCamera = canAddFromCamera,
-                    hasImportError = uiState.photoImportError,
-                    onAddFromCamera = { onAddFromCamera(uiState.remainingPhotoSlots) },
-                    onAddFromGallery = launchGallery,
-                    onViewPhoto = { fileName -> fullScreenPhotoFileName = fileName },
-                    onRemovePhoto = onRemovePhoto
+                EntrySlotSelector(
+                    selectedSlot = uiState.slot,
+                    enabled = !uiState.isSaving,
+                    onSelectSlot = onSlotChange
                 )
-
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    IncognitoTextInput {
-                        OutlinedTextField(
-                            value = uiState.description,
-                            onValueChange = onDescriptionChange,
-                            label = {
-                                Text(
-                                    text = stringResource(
-                                        if (isDrink) {
-                                            R.string.editor_description_label_drink
-                                        } else {
-                                            R.string.editor_description_label
-                                        }
-                                    )
-                                )
-                            },
-                            placeholder = {
-                                Text(
-                                    text = stringResource(
-                                        if (isDrink) {
-                                            R.string.editor_description_placeholder_drink
-                                        } else {
-                                            R.string.editor_description_placeholder
-                                        }
-                                    )
-                                )
-                            },
-                            minLines = 4,
-                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                            textStyle = MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .focusRequester(focusRequester)
-                        )
-                    }
-
-                    if (uiState.isAnalyzingPhotos || uiState.canAnalyzePhotos || uiState.photoAnalysisError != null) {
-                        PhotoAnalysisBar(
-                            isAnalyzing = uiState.isAnalyzingPhotos,
-                            canAnalyze = uiState.canAnalyzePhotos && !uiState.isSaving,
-                            error = uiState.photoAnalysisError,
-                            onDescribePhotos = onDescribePhotos,
-                            onCancel = onCancelPhotoAnalysis
-                        )
-                    }
-                }
 
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = stringResource(
-                            if (isDrink) R.string.editor_drunk_at_label else R.string.editor_eaten_at_label
+                            when {
+                                !isSingleEntry -> R.string.editor_time_label
+                                isSingleDrink -> R.string.editor_drunk_at_label
+                                else -> R.string.editor_eaten_at_label
+                            }
                         ),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -531,7 +558,7 @@ fun EditorScreen(
                     model = EncryptedPhotoRequest(fileName = previewFileName, thumbnail = false),
                     imageLoader = imageLoader,
                     contentDescription = stringResource(
-                        if (isDrink) R.string.drink_photo_cd else R.string.meal_photo_cd
+                        if (fullScreenPhotoIsDrink) R.string.drink_photo_cd else R.string.meal_photo_cd
                     ),
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize()
@@ -552,6 +579,202 @@ fun EditorScreen(
                         contentDescription = stringResource(R.string.editor_close_photo_cd)
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditorItemFields(
+    item: EditorItemUiState,
+    itemIndex: Int,
+    showHeader: Boolean,
+    canRemove: Boolean,
+    isSaving: Boolean,
+    canAddPhoto: Boolean,
+    canAddFromCamera: Boolean,
+    hasImportError: Boolean,
+    imageLoader: ImageLoader?,
+    descriptionFocusRequester: FocusRequester?,
+    onItemTypeChange: (ItemType) -> Unit,
+    onOriginChange: (Origin?) -> Unit,
+    onDescriptionChange: (String) -> Unit,
+    onAddFromCamera: () -> Unit,
+    onAddFromGallery: () -> Unit,
+    onViewPhoto: (String) -> Unit,
+    onRemovePhoto: (String) -> Unit,
+    onRemoveItem: () -> Unit,
+    onDescribePhotos: () -> Unit,
+    onCancelPhotoAnalysis: () -> Unit,
+    onAcceptSuggestedItemType: () -> Unit,
+    onDismissSuggestedItemType: () -> Unit
+) {
+    val isDrink = item.itemType == ItemType.DRINK
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        if (showHeader) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = stringResource(R.string.editor_item_header, itemIndex + 1),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (canRemove) {
+                    IconButton(onClick = onRemoveItem) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = stringResource(R.string.action_remove_item_cd)
+                        )
+                    }
+                }
+            }
+        }
+
+        ItemTypeSelector(
+            selectedType = item.itemType,
+            enabled = !isSaving,
+            onSelectType = onItemTypeChange
+        )
+
+        item.suggestedItemType?.let { suggested ->
+            ItemTypeSuggestionBanner(
+                suggestedType = suggested,
+                enabled = !isSaving,
+                onAccept = onAcceptSuggestedItemType,
+                onDismiss = onDismissSuggestedItemType
+            )
+        }
+
+        EditorPhotoSection(
+            itemType = item.itemType,
+            photoFileNames = item.photoFileNames,
+            imageLoader = imageLoader,
+            canAddPhoto = canAddPhoto,
+            canAddFromCamera = canAddFromCamera,
+            hasImportError = hasImportError,
+            onAddFromCamera = onAddFromCamera,
+            onAddFromGallery = onAddFromGallery,
+            onViewPhoto = onViewPhoto,
+            onRemovePhoto = onRemovePhoto
+        )
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            IncognitoTextInput {
+                OutlinedTextField(
+                    value = item.description,
+                    onValueChange = onDescriptionChange,
+                    label = {
+                        Text(
+                            text = stringResource(
+                                if (isDrink) {
+                                    R.string.editor_description_label_drink
+                                } else {
+                                    R.string.editor_description_label
+                                }
+                            )
+                        )
+                    },
+                    placeholder = {
+                        Text(
+                            text = stringResource(
+                                if (isDrink) {
+                                    R.string.editor_description_placeholder_drink
+                                } else {
+                                    R.string.editor_description_placeholder
+                                }
+                            )
+                        )
+                    },
+                    minLines = if (showHeader) 3 else 4,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    textStyle = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .let { base ->
+                            if (descriptionFocusRequester != null) {
+                                base.focusRequester(descriptionFocusRequester)
+                            } else {
+                                base
+                            }
+                        }
+                )
+            }
+
+            if (item.isAnalyzingPhotos || item.canAnalyzePhotos || item.photoAnalysisError != null) {
+                PhotoAnalysisBar(
+                    isAnalyzing = item.isAnalyzingPhotos,
+                    canAnalyze = item.canAnalyzePhotos && !isSaving,
+                    error = item.photoAnalysisError,
+                    onDescribePhotos = onDescribePhotos,
+                    onCancel = onCancelPhotoAnalysis
+                )
+            }
+        }
+
+        OriginSelector(
+            selectedOrigin = item.origin,
+            enabled = !isSaving,
+            onSelectOrigin = onOriginChange
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EntrySlotSelector(selectedSlot: EntrySlot?, enabled: Boolean, onSelectSlot: (EntrySlot?) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = stringResource(R.string.editor_slot_label),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            EntrySlot.entries.forEach { slot ->
+                val selected = selectedSlot == slot
+                FilterChip(
+                    selected = selected,
+                    onClick = { onSelectSlot(if (selected) null else slot) },
+                    enabled = enabled,
+                    label = { Text(text = stringResource(slot.labelRes())) },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OriginSelector(selectedOrigin: Origin?, enabled: Boolean, onSelectOrigin: (Origin?) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = stringResource(R.string.editor_origin_label),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Origin.entries.forEach { origin ->
+                val selected = selectedOrigin == origin
+                FilterChip(
+                    selected = selected,
+                    onClick = { onSelectOrigin(if (selected) null else origin) },
+                    enabled = enabled,
+                    label = { Text(text = stringResource(origin.labelRes())) },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                )
             }
         }
     }
@@ -756,7 +979,7 @@ private fun EditorPhotoSection(
             text = stringResource(
                 R.string.editor_photos_label,
                 photoFileNames.size,
-                ItemRepository.MAX_PHOTOS_PER_ITEM
+                EntryRepository.MAX_PHOTOS_PER_ITEM
             ),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -871,7 +1094,7 @@ private fun EditorPhotoSection(
 
 @Composable
 private fun EditorLocationSection(
-    location: ItemLocation?,
+    location: EntryLocation?,
     enabled: Boolean,
     onEditLocation: () -> Unit,
     onRemoveLocation: () -> Unit
@@ -965,8 +1188,15 @@ private fun EditorScreenNewItemPreview() {
             uiState = EditorUiState(
                 isEditMode = false,
                 isLoading = false,
-                itemType = ItemType.FOOD,
-                description = "Pad thai with tofu",
+                slot = EntrySlot.DINNER,
+                items = listOf(
+                    EditorItemUiState(
+                        localId = 0,
+                        itemType = ItemType.FOOD,
+                        origin = Origin.HOMEMADE,
+                        description = "Pad thai with tofu"
+                    )
+                ),
                 consumedAt = PreviewNow,
                 hasUnsavedChanges = true
             ),
@@ -974,12 +1204,16 @@ private fun EditorScreenNewItemPreview() {
             zoneId = ZoneOffset.UTC,
             imageLoader = null,
             canAddFromCamera = true,
-            onItemTypeChange = {},
-            onDescriptionChange = {},
+            onSlotChange = {},
+            onItemTypeChange = { _, _ -> },
+            onOriginChange = { _, _ -> },
+            onDescriptionChange = { _, _ -> },
             onConsumedAtChange = {},
-            onAddFromCamera = {},
-            onAddFromGallery = {},
-            onRemovePhoto = {},
+            onAddFromCamera = { _, _ -> },
+            onAddFromGallery = { _, _ -> },
+            onRemovePhoto = { _, _ -> },
+            onAddItem = {},
+            onRemoveItem = {},
             onEditLocation = {},
             onRemoveLocation = {},
             onSave = {},
@@ -997,8 +1231,13 @@ private fun EditorScreenNewDrinkPreview() {
             uiState = EditorUiState(
                 isEditMode = false,
                 isLoading = false,
-                itemType = ItemType.DRINK,
-                description = "Oat milk cortado",
+                items = listOf(
+                    EditorItemUiState(
+                        localId = 0,
+                        itemType = ItemType.DRINK,
+                        description = "Oat milk cortado"
+                    )
+                ),
                 consumedAt = PreviewNow,
                 hasUnsavedChanges = true
             ),
@@ -1006,12 +1245,16 @@ private fun EditorScreenNewDrinkPreview() {
             zoneId = ZoneOffset.UTC,
             imageLoader = null,
             canAddFromCamera = true,
-            onItemTypeChange = {},
-            onDescriptionChange = {},
+            onSlotChange = {},
+            onItemTypeChange = { _, _ -> },
+            onOriginChange = { _, _ -> },
+            onDescriptionChange = { _, _ -> },
             onConsumedAtChange = {},
-            onAddFromCamera = {},
-            onAddFromGallery = {},
-            onRemovePhoto = {},
+            onAddFromCamera = { _, _ -> },
+            onAddFromGallery = { _, _ -> },
+            onRemovePhoto = { _, _ -> },
+            onAddItem = {},
+            onRemoveItem = {},
             onEditLocation = {},
             onRemoveLocation = {},
             onSave = {},
@@ -1029,11 +1272,25 @@ private fun EditorScreenEditWithErrorPreview() {
             uiState = EditorUiState(
                 isEditMode = true,
                 isLoading = false,
-                description = "Tonkotsu ramen",
+                slot = EntrySlot.LUNCH,
+                items = listOf(
+                    EditorItemUiState(
+                        localId = 0,
+                        existingItemId = 1L,
+                        description = "Tonkotsu ramen",
+                        origin = Origin.DINING_OUT,
+                        photoFileNames = listOf("preview-1.enc", "preview-2.enc")
+                    ),
+                    EditorItemUiState(
+                        localId = 1,
+                        existingItemId = 2L,
+                        itemType = ItemType.DRINK,
+                        description = "Green tea"
+                    )
+                ),
                 consumedAt = PreviewNow,
                 createdAt = PreviewNow,
                 updatedAt = PreviewNow.plusSeconds(600),
-                photoFileNames = listOf("preview-1.enc", "preview-2.enc"),
                 hasUnsavedChanges = true,
                 actionError = EditorActionError.SaveFailed
             ),
@@ -1041,12 +1298,16 @@ private fun EditorScreenEditWithErrorPreview() {
             zoneId = ZoneOffset.UTC,
             imageLoader = null,
             canAddFromCamera = true,
-            onItemTypeChange = {},
-            onDescriptionChange = {},
+            onSlotChange = {},
+            onItemTypeChange = { _, _ -> },
+            onOriginChange = { _, _ -> },
+            onDescriptionChange = { _, _ -> },
             onConsumedAtChange = {},
-            onAddFromCamera = {},
-            onAddFromGallery = {},
-            onRemovePhoto = {},
+            onAddFromCamera = { _, _ -> },
+            onAddFromGallery = { _, _ -> },
+            onRemovePhoto = { _, _ -> },
+            onAddItem = {},
+            onRemoveItem = {},
             onEditLocation = {},
             onRemoveLocation = {},
             onSave = {},

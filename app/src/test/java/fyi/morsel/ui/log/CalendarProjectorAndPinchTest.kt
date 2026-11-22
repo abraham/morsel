@@ -1,6 +1,8 @@
 package fyi.morsel.ui.log
 
+import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.ItemType
+import fyi.morsel.data.LogEntry
 import fyi.morsel.data.LogItem
 import java.time.DayOfWeek
 import java.time.Instant
@@ -20,14 +22,14 @@ class CalendarProjectorAndPinchTest {
 
     @Test
     fun buildDaySections_insertsTodayAnchorBetweenFutureAndPastAndMarksMonthBoundaries() {
-        val items = listOf(
-            item(1, ItemType.FOOD, "Tomorrow brunch", Instant.parse("2026-11-22T15:00:00Z")),
-            item(2, ItemType.FOOD, "Earlier Nov", Instant.parse("2026-11-18T15:00:00Z")),
-            item(3, ItemType.DRINK, "October tea", Instant.parse("2026-10-30T15:00:00Z"))
+        val entries = listOf(
+            entry(1, ItemType.FOOD, "Tomorrow brunch", Instant.parse("2026-11-22T15:00:00Z")),
+            entry(2, ItemType.FOOD, "Earlier Nov", Instant.parse("2026-11-18T15:00:00Z")),
+            entry(3, ItemType.DRINK, "October tea", Instant.parse("2026-10-30T15:00:00Z"))
         )
 
         val sections = CalendarProjector.buildDaySections(
-            items = items,
+            entries = entries,
             today = today,
             zoneId = ZoneOffset.UTC,
             includeEmptyTodayAnchor = true
@@ -43,20 +45,20 @@ class CalendarProjectorAndPinchTest {
             sections.map { it.date }
         )
         assertTrue(sections[1].isToday)
-        assertTrue(sections[1].items.isEmpty())
+        assertTrue(sections[1].entries.isEmpty())
         assertEquals(listOf(false, false, false, true), sections.map { it.showMonthHeader })
     }
 
     @Test
     fun buildWeekSections_respectsLocaleFirstDayOfWeek() {
         // Sunday 2026-11-15 belongs to Nov 15-21 for Sunday-start (US) and Nov 9-15 for Monday-start (DE/UK).
-        val items = listOf(
-            item(1, ItemType.FOOD, "Saturday dinner", Instant.parse("2026-11-21T18:00:00Z")),
-            item(2, ItemType.FOOD, "Sunday breakfast", Instant.parse("2026-11-15T10:00:00Z"))
+        val entries = listOf(
+            entry(1, ItemType.FOOD, "Saturday dinner", Instant.parse("2026-11-21T18:00:00Z")),
+            entry(2, ItemType.FOOD, "Sunday breakfast", Instant.parse("2026-11-15T10:00:00Z"))
         )
 
         val usWeeks = CalendarProjector.buildWeekSections(
-            items = items,
+            entries = entries,
             today = today,
             zoneId = ZoneOffset.UTC,
             firstDayOfWeek = DayOfWeek.SUNDAY,
@@ -68,7 +70,7 @@ class CalendarProjectorAndPinchTest {
         assertTrue(usWeeks.single().isCurrentWeek)
 
         val euWeeks = CalendarProjector.buildWeekSections(
-            items = items,
+            entries = entries,
             today = today,
             zoneId = ZoneOffset.UTC,
             firstDayOfWeek = DayOfWeek.MONDAY,
@@ -84,16 +86,47 @@ class CalendarProjectorAndPinchTest {
     }
 
     @Test
-    fun buildMonthSections_buildsContinuousGridsWithLeadingCellsLeapYearsAndCounts() {
+    fun buildMonthSections_buildsContinuousGridsWithLeadingCellsLeapYearsAndCountsAcrossMultiItemEntries() {
         val leapToday = LocalDate.of(2024, 3, 5)
-        val items = listOf(
-            item(1, ItemType.FOOD, "March meal", Instant.parse("2024-03-05T12:00:00Z")),
-            item(2, ItemType.DRINK, "March coffee", Instant.parse("2024-03-05T14:00:00Z")),
-            item(3, ItemType.FOOD, "Jan soup", Instant.parse("2024-01-10T12:00:00Z"))
+        val marchTime = Instant.parse("2024-03-05T12:00:00Z")
+        val entries = listOf(
+            LogEntry(
+                id = 1,
+                uuid = "00000000-0000-4000-8000-000000000001",
+                slot = EntrySlot.LUNCH,
+                consumedAt = marchTime,
+                createdAt = marchTime,
+                updatedAt = marchTime,
+                items = listOf(
+                    LogItem(
+                        id = 10,
+                        uuid = "00000000-0000-4000-9000-000000000010",
+                        entryId = 1,
+                        position = 0,
+                        type = ItemType.FOOD,
+                        description = "March meal",
+                        createdAt = marchTime,
+                        updatedAt = marchTime,
+                        photos = emptyList()
+                    ),
+                    LogItem(
+                        id = 11,
+                        uuid = "00000000-0000-4000-9000-000000000011",
+                        entryId = 1,
+                        position = 1,
+                        type = ItemType.DRINK,
+                        description = "March coffee",
+                        createdAt = marchTime,
+                        updatedAt = marchTime,
+                        photos = emptyList()
+                    )
+                )
+            ),
+            entry(3, ItemType.FOOD, "Jan soup", Instant.parse("2024-01-10T12:00:00Z"))
         )
 
         val months = CalendarProjector.buildMonthSections(
-            items = items,
+            entries = entries,
             today = leapToday,
             zoneId = ZoneOffset.UTC,
             firstDayOfWeek = DayOfWeek.SUNDAY
@@ -111,7 +144,7 @@ class CalendarProjectorAndPinchTest {
         assertEquals(1, march5.drinkCount)
         assertEquals(2, march5.totalCount)
 
-        // Leap year February 2024 has 29 days, even with 0 logged items.
+        // Leap year February 2024 has 29 days, even with 0 logged entries.
         assertEquals(29, months[1].days.size)
         assertTrue(months[1].days.all { it.totalCount == 0 })
     }
@@ -120,38 +153,43 @@ class CalendarProjectorAndPinchTest {
     fun dstTransitions_keep23HourAnd25HourDaysAsSingleLocalDays() {
         val chicago = ZoneId.of("America/Chicago")
         // 2026-03-08 (23h spring-forward) and 2026-11-01 (25h fall-back) in America/Chicago.
-        val items = listOf(
-            item(1, ItemType.FOOD, "Before fall-back", ZonedDateTime.of(2026, 11, 1, 0, 30, 0, 0, chicago).toInstant()),
-            item(
+        val entries = listOf(
+            entry(
+                1,
+                ItemType.FOOD,
+                "Before fall-back",
+                ZonedDateTime.of(2026, 11, 1, 0, 30, 0, 0, chicago).toInstant()
+            ),
+            entry(
                 2,
                 ItemType.DRINK,
                 "After fall-back",
                 ZonedDateTime.of(2026, 11, 1, 23, 30, 0, 0, chicago).toInstant()
             ),
-            item(3, ItemType.FOOD, "Spring morning", ZonedDateTime.of(2026, 3, 8, 7, 0, 0, 0, chicago).toInstant()),
-            item(4, ItemType.DRINK, "Spring evening", ZonedDateTime.of(2026, 3, 8, 22, 0, 0, 0, chicago).toInstant())
+            entry(3, ItemType.FOOD, "Spring morning", ZonedDateTime.of(2026, 3, 8, 7, 0, 0, 0, chicago).toInstant()),
+            entry(4, ItemType.DRINK, "Spring evening", ZonedDateTime.of(2026, 3, 8, 22, 0, 0, 0, chicago).toInstant())
         )
 
         val sections = CalendarProjector.buildDaySections(
-            items = items,
+            entries = entries,
             today = LocalDate.of(2026, 11, 1),
             zoneId = chicago,
             includeEmptyTodayAnchor = true
         )
 
         assertEquals(listOf(LocalDate.of(2026, 11, 1), LocalDate.of(2026, 3, 8)), sections.map { it.date })
-        assertEquals(2, sections[0].items.size)
-        assertEquals(2, sections[1].items.size)
+        assertEquals(2, sections[0].entries.size)
+        assertEquals(2, sections[1].entries.size)
     }
 
     @Test
     fun targetIndexLookup_findsExactOrNearestPopulatedAnchorPreferringMoreRecentOnTies() {
-        val items = listOf(
-            item(1, ItemType.FOOD, "Nov 20", Instant.parse("2026-11-20T12:00:00Z")),
-            item(2, ItemType.FOOD, "Nov 16", Instant.parse("2026-11-16T12:00:00Z"))
+        val entries = listOf(
+            entry(1, ItemType.FOOD, "Nov 20", Instant.parse("2026-11-20T12:00:00Z")),
+            entry(2, ItemType.FOOD, "Nov 16", Instant.parse("2026-11-16T12:00:00Z"))
         )
         val daySections = CalendarProjector.buildDaySections(
-            items = items,
+            entries = entries,
             today = today,
             zoneId = ZoneOffset.UTC,
             includeEmptyTodayAnchor = false
@@ -161,7 +199,7 @@ class CalendarProjectorAndPinchTest {
         assertEquals(0, CalendarProjector.findDayTargetIndex(daySections, LocalDate.of(2026, 11, 18)))
         assertEquals(1, CalendarProjector.findDayTargetIndex(daySections, LocalDate.of(2026, 11, 17)))
 
-        val monthSections = CalendarProjector.buildMonthSections(items, today, ZoneOffset.UTC, DayOfWeek.SUNDAY)
+        val monthSections = CalendarProjector.buildMonthSections(entries, today, ZoneOffset.UTC, DayOfWeek.SUNDAY)
         assertEquals(0, CalendarProjector.findMonthTargetIndex(monthSections, LocalDate.of(2027, 1, 1)))
         assertEquals(
             monthSections.lastIndex,
@@ -206,14 +244,24 @@ class CalendarProjectorAndPinchTest {
         assertEquals(0.96f, monthZoomOut.visualScale, 0.001f)
     }
 
-    private fun item(id: Long, type: ItemType, description: String, consumedAt: Instant) = LogItem(
+    private fun entry(id: Long, type: ItemType, description: String, consumedAt: Instant) = LogEntry(
         id = id,
         uuid = "00000000-0000-4000-8000-%012d".format(id),
-        type = type,
-        description = description,
         consumedAt = consumedAt,
         createdAt = consumedAt,
         updatedAt = consumedAt,
-        photos = emptyList()
+        items = listOf(
+            LogItem(
+                id = id * 10,
+                uuid = "00000000-0000-4000-9000-%012d".format(id),
+                entryId = id,
+                position = 0,
+                type = type,
+                description = description,
+                createdAt = consumedAt,
+                updatedAt = consumedAt,
+                photos = emptyList()
+            )
+        )
     )
 }
