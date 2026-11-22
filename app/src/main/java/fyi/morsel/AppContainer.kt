@@ -5,6 +5,7 @@ import android.util.Log
 import coil3.ImageLoader
 import fyi.morsel.data.EncryptedStorage
 import fyi.morsel.data.EntryRepository
+import fyi.morsel.data.PlannedEntryRepository
 import fyi.morsel.data.RoomTransactionRunner
 import fyi.morsel.data.StorageStatus
 import fyi.morsel.data.ai.AiPreferencesStore
@@ -102,6 +103,15 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
                     }
                 }
             }
+        )
+    }
+
+    val plannedEntryRepository: PlannedEntryRepository by lazy {
+        PlannedEntryRepository(
+            plannedEntryDao = database.plannedEntryDao(),
+            entryRepository = entryRepository,
+            transactionRunner = RoomTransactionRunner(database),
+            clock = clock
         )
     }
 

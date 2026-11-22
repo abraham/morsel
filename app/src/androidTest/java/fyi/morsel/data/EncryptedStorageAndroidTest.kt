@@ -15,6 +15,8 @@ import fyi.morsel.data.ai.SystemDownloadStatus
 import fyi.morsel.data.db.DatabaseKeyProvider
 import fyi.morsel.data.db.EntryEntity
 import fyi.morsel.data.db.MorselDatabase
+import fyi.morsel.data.db.PlannedEntryEntity
+import fyi.morsel.data.db.PlannedEntryItemEntity
 import fyi.morsel.data.photo.TinkStreamingPhotoCipher
 import java.io.File
 import java.util.Locale
@@ -85,6 +87,18 @@ class EncryptedStorageAndroidTest {
                 updatedAt = 1
             )
         )
+        val plannedId = database().plannedEntryDao().insertPlannedEntry(
+            PlannedEntryEntity(
+                uuid = "00000000-0000-4000-a000-000000000001",
+                plannedDate = "2026-11-22",
+                slot = EntrySlot.BREAKFAST.name,
+                createdAt = 1,
+                updatedAt = 1
+            )
+        )
+        database().plannedEntryDao().insertPlannedEntryItems(
+            listOf(PlannedEntryItemEntity(plannedEntryId = plannedId, position = 0, description = "Oatmeal"))
+        )
         // As if the app restarted after the Keystore lost the KEK.
         closeDatabase()
 
@@ -99,6 +113,7 @@ class EncryptedStorageAndroidTest {
         assertEquals(StorageStatus.Ready, storage.status.value)
         val dao = database().entryDao()
         assertTrue(dao.observeEntriesWithItemsAndPhotos().first().isEmpty())
+        assertTrue(database().plannedEntryDao().observeAllPlannedEntries().first().isEmpty())
         dao.insertEntry(
             EntryEntity(
                 uuid = "00000000-0000-4000-8000-000000000002",

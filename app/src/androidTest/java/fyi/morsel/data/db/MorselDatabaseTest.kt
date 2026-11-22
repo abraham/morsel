@@ -9,7 +9,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import fyi.morsel.data.EncryptionTestFixture
 import fyi.morsel.data.EntryRepository
+import fyi.morsel.data.EntrySlot
+import fyi.morsel.data.ItemType
 import fyi.morsel.data.NewItemInput
+import fyi.morsel.data.PlannedEntryRepository
+import fyi.morsel.data.PlannedEntryStatus
+import fyi.morsel.data.PlannedItemInput
 import fyi.morsel.data.RoomTransactionRunner
 import fyi.morsel.data.crypto.KeyEncryptionKeys
 import fyi.morsel.data.crypto.UnrecoverableKeyException
@@ -17,6 +22,8 @@ import fyi.morsel.data.crypto.WrappedSecret
 import java.io.File
 import java.time.Clock
 import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneOffset
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
@@ -285,6 +292,141 @@ class MorselDatabaseTest {
         } finally {
             context.deleteDatabase(migrationDbName)
         }
+    }
+
+    @Test
+    fun migrate3To4_addsPlannedEntriesAndEnforcesForeignKeysPreservingExistingRows() {
+        val migrationDbName = "migration-3-to-4-${UUID.randomUUID()}.db"
+        try {
+            migrationHelper.createDatabase(migrationDbName, 3).apply {
+                execSQL(
+                    "INSERT INTO entries (id, uuid, slot, consumed_at, created_at, updated_at) " +
+                        "VALUES (10, '00000000-0000-4000-8000-000000000010', 'BREAKFAST', 1000, 1001, 1002)"
+                )
+                execSQL(
+                    "INSERT INTO items (id, uuid, entry_id, position, type, origin, description, " +
+                        "created_at, updated_at) VALUES " +
+                        "(20, '00000000-0000-4000-9000-000000000020', 10, 0, 'FOOD', 'HOMEMADE', " +
+                        "'Granola and yogurt', 1001, 1002)"
+                )
+                close()
+            }
+
+            val migrated = migrationHelper.runMigrationsAndValidate(
+                migrationDbName,
+                4,
+                true,
+                MorselDatabase.MIGRATION_3_4
+            )
+            migrated.execSQL("PRAGMA foreign_keys = ON")
+
+            // Existing entries and items remain intact.
+            migrated.query("SELECT id, description FROM items").use { cursor ->
+                assertEquals(1, cursor.count)
+                assertTrue(cursor.moveToFirst())
+                assertEquals(20L, cursor.getLong(0))
+                assertEquals("Granola and yogurt", cursor.getString(1))
+            }
+
+            // Insert a planned entry linked to entry 10 with a child item.
+            migrated.execSQL(
+                "INSERT INTO planned_entries (id, uuid, batch_id, planned_date, slot, planned_time, status, " +
+                    "logged_entry_id, logged_as_planned, created_at, updated_at) VALUES " +
+                    "(1, '00000000-0000-4000-a000-000000000001', '00000000-0000-4000-b000-000000000001', " +
+                    "'2026-11-22', 'BREAKFAST', '08:00', 'LOGGED', 10, 1, 1001, 1002)"
+            )
+            migrated.execSQL(
+                "INSERT INTO planned_entry_items (id, planned_entry_id, position, type, description) " +
+                    "VALUES (1, 1, 0, 'FOOD', 'Granola and yogurt')"
+            )
+
+            // Deleting the linked entry sets logged_entry_id to NULL while preserving LOGGED status.
+            migrated.execSQL("DELETE FROM entries WHERE id = 10")
+            migrated.query("SELECT status, logged_entry_id, logged_as_planned FROM planned_entries WHERE id = 1")
+                .use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals("LOGGED", cursor.getString(0))
+                    assertTrue(cursor.isNull(1))
+                    assertEquals(1, cursor.getInt(2))
+                }
+
+            // Deleting the planned entry cascades to planned_entry_items.
+            migrated.execSQL("DELETE FROM planned_entries WHERE id = 1")
+            migrated.query("SELECT COUNT(*) FROM planned_entry_items").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(0, cursor.getInt(0))
+            }
+
+            migrated.close()
+        } finally {
+            context.deleteDatabase(migrationDbName)
+        }
+    }
+
+    @Test
+    fun plannedEntries_roundTripLogUndoAndForeignKeysInEncryptedDatabase() = runTest {
+        val db = database!!
+        val clock = Clock.fixed(Instant.parse("2026-11-22T14:00:00Z"), ZoneOffset.UTC)
+        val txRunner = RoomTransactionRunner(db)
+        val entryRepo = EntryRepository(db.entryDao(), txRunner, clock)
+        val planRepo = PlannedEntryRepository(db.plannedEntryDao(), entryRepo, txRunner, clock)
+
+        val batch = planRepo.createPlannedEntries(
+            dates = listOf(LocalDate.of(2026, 11, 22), LocalDate.of(2026, 11, 23)),
+            slot = EntrySlot.BREAKFAST,
+            plannedTime = LocalTime.of(8, 0),
+            items = listOf(
+                PlannedItemInput(ItemType.FOOD, "Granola, frozen blueberries, and greek yogurt"),
+                PlannedItemInput(ItemType.DRINK, "Black coffee")
+            )
+        )
+        assertEquals(2, batch.plannedEntryIds.size)
+
+        // 1-tap log and immediate Undo revert cleanly inside one transaction.
+        val firstId = batch.plannedEntryIds[0]
+        val logged = planRepo.logPlannedEntry(firstId, zoneId = ZoneOffset.UTC)
+        assertNotNull(entryRepo.getEntry(logged.entryId))
+        assertEquals(PlannedEntryStatus.LOGGED, planRepo.getPlannedEntry(firstId)!!.status)
+
+        val undone = planRepo.undoLogPlannedEntry(firstId)
+        assertEquals(logged.entryId, undone?.id)
+        assertNull(entryRepo.getEntry(logged.entryId))
+        assertEquals(PlannedEntryStatus.PLANNED, planRepo.getPlannedEntry(firstId)!!.status)
+
+        // Log again, then delete the logged entry directly -> ON DELETE SET NULL keeps LOGGED status.
+        val relogged = planRepo.logPlannedEntry(firstId, zoneId = ZoneOffset.UTC)
+        entryRepo.deleteEntry(relogged.entryId)
+        val afterEntryDelete = planRepo.getPlannedEntry(firstId)!!
+        assertEquals(PlannedEntryStatus.LOGGED, afterEntryDelete.status)
+        assertNull(afterEntryDelete.loggedEntryId)
+
+        // Recent suggestions query works across real items + planned_entry_items tables.
+        val suggestions = planRepo.getRecentMealSuggestions(zoneId = ZoneOffset.UTC)
+        assertEquals(
+            setOf("Granola, frozen blueberries, and greek yogurt", "Black coffee"),
+            suggestions.map { it.description }.toSet()
+        )
+    }
+
+    @Test(expected = SQLiteConstraintException::class)
+    fun plannedEntryItems_enforceUniquePlannedEntryIdAndPosition() = runTest {
+        val dao = database!!.plannedEntryDao()
+        val now = 1_795_200_000_000L
+        val plannedId = dao.insertPlannedEntry(
+            PlannedEntryEntity(
+                uuid = "00000000-0000-4000-a000-000000000099",
+                plannedDate = "2026-11-22",
+                slot = EntrySlot.BREAKFAST.name,
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+        dao.insertPlannedEntryItems(
+            listOf(
+                PlannedEntryItemEntity(plannedEntryId = plannedId, position = 0, description = "Toast"),
+                PlannedEntryItemEntity(plannedEntryId = plannedId, position = 0, description = "Coffee")
+            )
+        )
     }
 
     @Test
