@@ -19,8 +19,14 @@ import fyi.morsel.data.RoomTransactionRunner
 import fyi.morsel.data.crypto.KeyEncryptionKeys
 import fyi.morsel.data.crypto.UnrecoverableKeyException
 import fyi.morsel.data.crypto.WrappedSecret
+import fyi.morsel.data.notifications.MealReminderSlot
+import fyi.morsel.data.signals.SignalEntrySource
+import fyi.morsel.data.signals.SignalEventDraft
+import fyi.morsel.data.signals.SignalEventRepository
+import fyi.morsel.data.signals.SignalEventType
 import java.io.File
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -361,6 +367,161 @@ class MorselDatabaseTest {
         } finally {
             context.deleteDatabase(migrationDbName)
         }
+    }
+
+    @Test
+    fun migrate4To5_addsSignalEventsAndIndicesPreservingExistingRows() {
+        val migrationDbName = "migration-4-to-5-${UUID.randomUUID()}.db"
+        try {
+            migrationHelper.createDatabase(migrationDbName, 4).apply {
+                execSQL(
+                    "INSERT INTO entries (id, uuid, slot, consumed_at, created_at, updated_at) " +
+                        "VALUES (10, '00000000-0000-4000-8000-000000000010', 'LUNCH', 1000, 1001, 1002)"
+                )
+                execSQL(
+                    "INSERT INTO items (id, uuid, entry_id, position, type, origin, description, " +
+                        "created_at, updated_at) VALUES " +
+                        "(20, '00000000-0000-4000-9000-000000000020', 10, 0, 'FOOD', 'HOMEMADE', " +
+                        "'Lentil soup', 1001, 1002)"
+                )
+                execSQL(
+                    "INSERT INTO item_photos (id, item_id, file_name, position, created_at) " +
+                        "VALUES (30, 20, 'soup.enc', 0, 1001)"
+                )
+                execSQL(
+                    "INSERT INTO entry_drafts (id, entry_id, slot, consumed_at, initial_consumed_at, updated_at) " +
+                        "VALUES ('draft-1', NULL, 'DINNER', 2000, 2000, 2001)"
+                )
+                execSQL(
+                    "INSERT INTO entry_draft_items (id, draft_id, item_id, position, type, origin, description, " +
+                        "photo_file_names) VALUES (40, 'draft-1', NULL, 0, 'FOOD', NULL, 'Draft pasta', '')"
+                )
+                execSQL(
+                    "INSERT INTO saved_places (id, label, created_at, updated_at) " +
+                        "VALUES (50, 'Home', 1000, 1000)"
+                )
+                close()
+            }
+
+            val migrated = migrationHelper.runMigrationsAndValidate(
+                migrationDbName,
+                5,
+                true,
+                MorselDatabaseMigrations.MIGRATION_4_5
+            )
+
+            // Existing entries, items, photos, drafts, and saved places remain intact.
+            migrated.query("SELECT id, description FROM items").use { cursor ->
+                assertEquals(1, cursor.count)
+                assertTrue(cursor.moveToFirst())
+                assertEquals(20L, cursor.getLong(0))
+                assertEquals("Lentil soup", cursor.getString(1))
+            }
+            migrated.query("SELECT file_name FROM item_photos WHERE id = 30").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("soup.enc", cursor.getString(0))
+            }
+            migrated.query("SELECT description FROM entry_draft_items WHERE draft_id = 'draft-1'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("Draft pasta", cursor.getString(0))
+            }
+            migrated.query("SELECT label FROM saved_places WHERE id = 50").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("Home", cursor.getString(0))
+            }
+
+            // signal_events table and its required indices exist and accept typed rows.
+            val indices = mutableSetOf<String>()
+            migrated.query("PRAGMA index_list('signal_events')").use { cursor ->
+                val nameIndex = cursor.getColumnIndexOrThrow("name")
+                while (cursor.moveToNext()) {
+                    indices += cursor.getString(nameIndex)
+                }
+            }
+            assertTrue("idx_signal_events_occurred_at" in indices)
+            assertTrue("idx_signal_events_type_occurred_at" in indices)
+
+            migrated.execSQL(
+                "INSERT INTO signal_events (event_type, occurred_at, utc_offset_minutes, item_type, " +
+                    "entry_source, slot_id, duration_ms, count_value, bool_flag) VALUES " +
+                    "('ENTRY_SAVED', 5000, -360, 'FOOD', 'CAMERA_FIRST', 'LUNCH', 120000, 1, 1)"
+            )
+            migrated.query("SELECT event_type, entry_source, bool_flag FROM signal_events").use { cursor ->
+                assertEquals(1, cursor.count)
+                assertTrue(cursor.moveToFirst())
+                assertEquals("ENTRY_SAVED", cursor.getString(0))
+                assertEquals("CAMERA_FIRST", cursor.getString(1))
+                assertEquals(1, cursor.getInt(2))
+            }
+
+            migrated.close()
+        } finally {
+            context.deleteDatabase(migrationDbName)
+        }
+    }
+
+    @Test
+    fun signalEvents_roundTripAndPruningInEncryptedDatabase() = runTest {
+        val db = database!!
+        val now = Instant.parse("2026-11-22T18:00:00Z")
+        val repository = SignalEventRepository(
+            signalEventDao = db.signalEventDao(),
+            transactionRunner = RoomTransactionRunner(db),
+            clock = Clock.fixed(now, ZoneOffset.UTC),
+            zoneIdProvider = { ZoneOffset.UTC },
+            maxAge = Duration.ofDays(365),
+            maxRows = 2
+        )
+
+        // Old event (> 365 days) + 3 recent events -> pruneNow leaves only the 2 newest.
+        repository.recordEvent(
+            SignalEventDraft.reminderFired(
+                slot = MealReminderSlot.BREAKFAST,
+                exactAlarm = true,
+                occurredAt = now.minus(Duration.ofDays(400))
+            )
+        )
+        repository.recordEvent(
+            SignalEventDraft.entrySaved(
+                primaryItemType = ItemType.FOOD,
+                entrySource = SignalEntrySource.TEXT_FIRST,
+                slot = EntrySlot.LUNCH,
+                logDelayMs = 180_000L,
+                itemCount = 2,
+                hasLocation = true,
+                occurredAt = now.minus(Duration.ofMinutes(30))
+            )
+        )
+        repository.recordEvent(
+            SignalEventDraft.entrySaved(
+                primaryItemType = ItemType.DRINK,
+                entrySource = SignalEntrySource.CAMERA_FIRST,
+                slot = EntrySlot.AFTERNOON_SNACK,
+                logDelayMs = 60_000L,
+                itemCount = 1,
+                hasLocation = false,
+                occurredAt = now.minus(Duration.ofMinutes(15))
+            )
+        )
+        repository.recordEvent(
+            SignalEventDraft.reminderTapped(
+                slot = MealReminderSlot.DINNER,
+                occurredAt = now.minus(Duration.ofMinutes(5))
+            )
+        )
+
+        assertEquals(2, repository.pruneNow())
+
+        val remaining = repository.observeEventsBetween(Instant.EPOCH, now.plus(Duration.ofMinutes(1))).first()
+        assertEquals(
+            listOf(SignalEventType.ENTRY_SAVED, SignalEventType.REMINDER_TAPPED),
+            remaining.map { it.eventType }
+        )
+        assertEquals(SignalEntrySource.CAMERA_FIRST, remaining[0].entrySource)
+        assertEquals(60_000L, remaining[0].durationMs)
+
+        assertEquals(2, repository.clearAll())
+        assertTrue(repository.getEventsBetween(Instant.EPOCH, now.plus(Duration.ofMinutes(1))).isEmpty())
     }
 
     @Test

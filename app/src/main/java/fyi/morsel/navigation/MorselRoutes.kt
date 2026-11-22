@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import fyi.morsel.data.EntryRepository
 import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.ItemType
+import fyi.morsel.data.signals.SignalEntrySource
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
 
@@ -17,7 +18,8 @@ data class CaptureRoute(
     val plannedEntryId: Long? = null,
     val maxPhotos: Int = EntryRepository.MAX_PHOTOS_PER_ITEM,
     val returnToEditor: Boolean = false,
-    val targetItemIndex: Int = 0
+    val targetItemIndex: Int = 0,
+    val entrySource: SignalEntrySource = SignalEntrySource.CAMERA_FIRST
 )
 
 @Serializable
@@ -27,7 +29,8 @@ data class EditorRoute(
     val initialSlot: EntrySlot? = null,
     val plannedEntryId: Long? = null,
     val initialPhotoFileNames: List<String> = emptyList(),
-    val startWithNewItem: Boolean = false
+    val startWithNewItem: Boolean = false,
+    val entrySource: SignalEntrySource = SignalEntrySource.TEXT_FIRST
 )
 
 @Serializable
@@ -39,6 +42,9 @@ data class PlanMealRoute(
 
 @Serializable
 data object SettingsRoute
+
+@Serializable
+data object SignalsRoute
 
 @Serializable
 data object MealNotificationsRoute

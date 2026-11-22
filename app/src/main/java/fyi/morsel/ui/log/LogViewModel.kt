@@ -10,7 +10,12 @@ import fyi.morsel.data.ItemType
 import fyi.morsel.data.LogEntry
 import fyi.morsel.data.PlannedEntry
 import fyi.morsel.data.PlannedEntryRepository
+import fyi.morsel.data.signals.NoOpSignalEventCollector
+import fyi.morsel.data.signals.SignalEntrySource
+import fyi.morsel.data.signals.SignalEventCollector
+import fyi.morsel.data.signals.SignalEventDraft
 import java.time.Clock
+import java.time.Duration
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.WeekFields
@@ -75,6 +80,7 @@ class LogViewModel(
     zoneId: ZoneId = ZoneId.systemDefault(),
     locale: Locale = Locale.getDefault(),
     private val computationDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val signalEventCollector: SignalEventCollector = NoOpSignalEventCollector,
     private val onFinalizeDelete: suspend (LogEntry) -> Unit = {}
 ) : ViewModel() {
     private var nextUndoEventId = 0L
@@ -243,6 +249,13 @@ class LogViewModel(
     fun deleteEntry(entryId: Long) {
         viewModelScope.launch {
             val deleted = entryRepository.deleteEntry(entryId) ?: return@launch
+            signalEventCollector.record(
+                SignalEventDraft.entryDeleted(
+                    primaryItemType = deleted.items.firstOrNull()?.type ?: ItemType.FOOD,
+                    slot = deleted.slot,
+                    itemCount = deleted.items.size
+                )
+            )
             showUndo(deleted)
         }
     }
@@ -256,6 +269,13 @@ class LogViewModel(
         pendingUndo.value = null
         viewModelScope.launch {
             entryRepository.restoreEntry(current.entry)
+            signalEventCollector.record(
+                SignalEventDraft.entryDeleteUndone(
+                    primaryItemType = current.entry.items.firstOrNull()?.type ?: ItemType.FOOD,
+                    slot = current.entry.slot,
+                    itemCount = current.entry.items.size
+                )
+            )
         }
     }
 
@@ -272,7 +292,20 @@ class LogViewModel(
         val zone = timeContext.value.zoneId
         viewModelScope.launch {
             try {
-                repo.logPlannedEntry(plannedEntryId = plannedEntryId, zoneId = zone)
+                val result = repo.logPlannedEntry(plannedEntryId = plannedEntryId, zoneId = zone)
+                val loggedEntry = entryRepository.getEntry(result.entryId)
+                if (loggedEntry != null) {
+                    signalEventCollector.record(
+                        SignalEventDraft.entrySaved(
+                            primaryItemType = loggedEntry.items.firstOrNull()?.type ?: ItemType.FOOD,
+                            entrySource = SignalEntrySource.TEXT_FIRST,
+                            slot = loggedEntry.slot,
+                            logDelayMs = Duration.between(loggedEntry.consumedAt, loggedEntry.createdAt).toMillis(),
+                            itemCount = loggedEntry.items.size,
+                            hasLocation = loggedEntry.location != null
+                        )
+                    )
+                }
                 nextUndoEventId += 1
                 pendingPlanUndo.value = PendingPlanUndo.LoggedPlannedEntry(
                     eventId = nextUndoEventId,
@@ -384,6 +417,7 @@ class LogViewModel(
             clock: Clock = Clock.systemUTC(),
             zoneId: ZoneId = ZoneId.systemDefault(),
             locale: Locale = Locale.getDefault(),
+            signalEventCollector: SignalEventCollector = NoOpSignalEventCollector,
             onFinalizeDelete: suspend (LogEntry) -> Unit = {}
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
@@ -393,6 +427,7 @@ class LogViewModel(
                     clock = clock,
                     zoneId = zoneId,
                     locale = locale,
+                    signalEventCollector = signalEventCollector,
                     onFinalizeDelete = onFinalizeDelete
                 )
             }

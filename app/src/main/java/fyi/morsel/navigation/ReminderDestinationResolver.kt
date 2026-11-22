@@ -6,6 +6,7 @@ import fyi.morsel.data.EntryRepository
 import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.PlannedEntryRepository
+import fyi.morsel.data.signals.SignalEntrySource
 import java.time.Clock
 import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
@@ -46,7 +47,8 @@ internal class ReminderDestinationResolver(
                     initialSlot = slot,
                     plannedEntryId = matchedPlanId,
                     maxPhotos = EntryRepository.MAX_PHOTOS_PER_ITEM,
-                    returnToEditor = false
+                    returnToEditor = false,
+                    entrySource = SignalEntrySource.NOTIFICATION_DEEP_LINK
                 )
             )
         } else {
@@ -55,7 +57,8 @@ internal class ReminderDestinationResolver(
                     entryId = null,
                     initialItemType = ItemType.FOOD,
                     initialSlot = slot,
-                    plannedEntryId = matchedPlanId
+                    plannedEntryId = matchedPlanId,
+                    entrySource = SignalEntrySource.NOTIFICATION_DEEP_LINK
                 )
             )
         }
@@ -66,6 +69,7 @@ internal class ReminderDestinationResolver(
         fun canOpenFrom(destination: NavDestination?): Boolean = destination == null ||
             destination.hasRoute<LogRoute>() ||
             destination.hasRoute<SettingsRoute>() ||
+            destination.hasRoute<SignalsRoute>() ||
             destination.hasRoute<MealNotificationsRoute>() ||
             destination.hasRoute<AiSettingsRoute>()
     }

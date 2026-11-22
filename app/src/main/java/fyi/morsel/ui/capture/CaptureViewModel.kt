@@ -10,10 +10,15 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import fyi.morsel.data.EntryRepository
+import fyi.morsel.data.ItemType
 import fyi.morsel.data.PlannedEntryRepository
 import fyi.morsel.data.PlannedEntryStatus
 import fyi.morsel.data.photo.PhotoStore
 import fyi.morsel.data.photo.fitPhotos
+import fyi.morsel.data.signals.NoOpSignalEventCollector
+import fyi.morsel.data.signals.SignalEntrySource
+import fyi.morsel.data.signals.SignalEventCollector
+import fyi.morsel.data.signals.SignalEventDraft
 import fyi.morsel.ui.editor.PlannedEntryBannerUiState
 import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
@@ -53,6 +58,8 @@ class CaptureViewModel(
     private val returnToEditor: Boolean = false,
     private val plannedEntryRepository: PlannedEntryRepository? = null,
     private val zoneId: ZoneId = ZoneId.systemDefault(),
+    private val entrySource: SignalEntrySource = SignalEntrySource.CAMERA_FIRST,
+    private val signalEventCollector: SignalEventCollector = NoOpSignalEventCollector,
     private val logError: (String, Throwable) -> Unit = { message, e -> Log.e(TAG, message, e) }
 ) : ViewModel() {
     private val cappedMaxPhotos = maxPhotos.coerceIn(1, EntryRepository.MAX_PHOTOS_PER_ITEM)
@@ -117,8 +124,21 @@ class CaptureViewModel(
 
         viewModelScope.launch {
             try {
+                val planSnapshot = planRepo.getPlannedEntry(targetPlanId)
                 discardCapturedPhotos()
                 planRepo.logPlannedEntry(plannedEntryId = targetPlanId, zoneId = zoneId)
+                if (planSnapshot != null) {
+                    signalEventCollector.record(
+                        SignalEventDraft.entrySaved(
+                            primaryItemType = planSnapshot.items.firstOrNull()?.type ?: ItemType.FOOD,
+                            entrySource = entrySource,
+                            slot = planSnapshot.slot,
+                            logDelayMs = 0L,
+                            itemCount = planSnapshot.items.size,
+                            hasLocation = false
+                        )
+                    )
+                }
                 _events.send(CaptureEvent.PlannedEntryLogged(plannedEntryId = targetPlanId))
             } catch (e: CancellationException) {
                 throw e
@@ -231,7 +251,9 @@ class CaptureViewModel(
             plannedEntryId: Long? = null,
             returnToEditor: Boolean = false,
             plannedEntryRepository: PlannedEntryRepository? = null,
-            zoneId: ZoneId = ZoneId.systemDefault()
+            zoneId: ZoneId = ZoneId.systemDefault(),
+            entrySource: SignalEntrySource = SignalEntrySource.CAMERA_FIRST,
+            signalEventCollector: SignalEventCollector = NoOpSignalEventCollector
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 CaptureViewModel(
@@ -241,7 +263,9 @@ class CaptureViewModel(
                     plannedEntryId = plannedEntryId,
                     returnToEditor = returnToEditor,
                     plannedEntryRepository = plannedEntryRepository,
-                    zoneId = zoneId
+                    zoneId = zoneId,
+                    entrySource = entrySource,
+                    signalEventCollector = signalEventCollector
                 )
             }
         }

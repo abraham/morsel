@@ -9,6 +9,7 @@ import fyi.morsel.data.MutableClock
 import fyi.morsel.data.PlannedEntryRepository
 import fyi.morsel.data.PlannedItemInput
 import fyi.morsel.data.RecordingTransactionRunner
+import fyi.morsel.data.signals.SignalEntrySource
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -44,6 +45,7 @@ class ReminderDestinationResolverTest {
         assertEquals(batch.plannedEntryIds.single(), route.plannedEntryId)
         assertEquals(EntryRepository.MAX_PHOTOS_PER_ITEM, route.maxPhotos)
         assertEquals(false, route.returnToEditor)
+        assertEquals(SignalEntrySource.NOTIFICATION_DEEP_LINK, route.entrySource)
     }
 
     @Test
@@ -70,6 +72,7 @@ class ReminderDestinationResolverTest {
         assertEquals(ItemType.FOOD, route.initialItemType)
         assertEquals(EntrySlot.DINNER, route.initialSlot)
         assertEquals(batch.plannedEntryIds.single(), route.plannedEntryId)
+        assertEquals(SignalEntrySource.NOTIFICATION_DEEP_LINK, route.entrySource)
     }
 
     @Test

@@ -32,6 +32,7 @@ class AppStartupCoordinatorTest {
                 setOf("a.enc")
             },
             sweepOrphanPhotos = { referenced -> events += "sweepOrphans:${referenced.joinToString(",")}" },
+            pruneSignalEvents = { events += "pruneSignals" },
             logWarning = { _, _ -> }
         )
 
@@ -54,6 +55,7 @@ class AppStartupCoordinatorTest {
                 "sweepDrafts",
                 "referencedPhotos",
                 "sweepOrphans:a.enc",
+                "pruneSignals",
                 "reschedule"
             ),
             events

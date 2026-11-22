@@ -15,6 +15,7 @@ import fyi.morsel.data.ai.SystemDownloadStatus
 import fyi.morsel.data.ai.UnsupportedReason
 import fyi.morsel.data.notifications.InMemoryMealReminderStore
 import fyi.morsel.data.notifications.MealReminderSlot
+import fyi.morsel.data.signals.InMemorySignalsPreferencesStore
 import fyi.morsel.ui.MainDispatcherRule
 import java.io.File
 import java.security.MessageDigest
@@ -43,6 +44,7 @@ class SettingsViewModelTest {
         val reminderStore = InMemoryMealReminderStore()
         reminderStore.setEnabled(MealReminderSlot.BREAKFAST, true)
         reminderStore.setEnabled(MealReminderSlot.DINNER, true)
+        val signalsStore = InMemorySignalsPreferencesStore()
 
         val viewModel = SettingsViewModel(
             mealReminderStore = reminderStore,
@@ -52,7 +54,8 @@ class SettingsViewModelTest {
                     NpuCapability.Unsupported(socModel = "Tensor G4", reason = UnsupportedReason.UNSUPPORTED_SOC)
             },
             downloader = null,
-            initialNotificationsAllowed = false
+            initialNotificationsAllowed = false,
+            signalsPreferencesStore = signalsStore
         )
         val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect {}
@@ -62,6 +65,11 @@ class SettingsViewModelTest {
         assertEquals(2, viewModel.uiState.value.enabledReminderCount)
         assertTrue(viewModel.uiState.value.notificationsBlocked)
         assertEquals(SettingsAiStatus.Unavailable, viewModel.uiState.value.aiStatus)
+        assertTrue(viewModel.uiState.value.signalsActionCollectionEnabled)
+
+        signalsStore.setActionCollectionEnabled(false)
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.signalsActionCollectionEnabled)
 
         viewModel.onNotificationsAllowedChanged(true)
         assertFalse(viewModel.uiState.value.notificationsBlocked)

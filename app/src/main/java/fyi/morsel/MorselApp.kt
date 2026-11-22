@@ -14,6 +14,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import fyi.morsel.data.EntrySlot
+import fyi.morsel.data.notifications.MealReminderSlot
+import fyi.morsel.data.signals.SignalEventDraft
 import fyi.morsel.navigation.AiSettingsRoute
 import fyi.morsel.navigation.CaptureRoute
 import fyi.morsel.navigation.CapturedPhotosNavResult
@@ -25,6 +27,7 @@ import fyi.morsel.navigation.PlanMealRoute
 import fyi.morsel.navigation.ReminderDestination
 import fyi.morsel.navigation.ReminderDestinationResolver
 import fyi.morsel.navigation.SettingsRoute
+import fyi.morsel.navigation.SignalsRoute
 import fyi.morsel.ui.capture.CaptureDestination
 import fyi.morsel.ui.common.SystemTimeChangedEffect
 import fyi.morsel.ui.editor.EditorDestination
@@ -33,6 +36,7 @@ import fyi.morsel.ui.plan.PlanMealDestination
 import fyi.morsel.ui.settings.AiSettingsDestination
 import fyi.morsel.ui.settings.MealNotificationsDestination
 import fyi.morsel.ui.settings.SettingsDestination
+import fyi.morsel.ui.signals.SignalsDestination
 import java.time.ZoneId
 
 @Composable
@@ -138,6 +142,11 @@ fun MorselApp(
         composable<SettingsRoute> {
             SettingsDestination(
                 dependencies = dependencies,
+                onOpenSignals = {
+                    navController.navigate(SignalsRoute) {
+                        launchSingleTop = true
+                    }
+                },
                 onOpenMealNotifications = {
                     navController.navigate(MealNotificationsRoute) {
                         launchSingleTop = true
@@ -148,6 +157,15 @@ fun MorselApp(
                         launchSingleTop = true
                     }
                 },
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable<SignalsRoute> {
+            SignalsDestination(
+                dependencies = dependencies,
+                zoneId = zoneId,
+                timeRevision = timeRevision,
                 onNavigateBack = { navController.popBackStack() }
             )
         }
@@ -170,6 +188,11 @@ fun MorselApp(
     LaunchedEffect(logFoodTrigger) {
         if (logFoodTrigger <= 0) return@LaunchedEffect
         val targetSlot = logFoodSlot
+        if (targetSlot != null) {
+            dependencies.signalEventCollector.record(
+                SignalEventDraft.reminderTapped(MealReminderSlot.fromEntrySlot(targetSlot))
+            )
+        }
         if (!ReminderDestinationResolver.canOpenFrom(navController.currentBackStackEntry?.destination)) {
             onLogFoodTriggerConsumed()
             return@LaunchedEffect

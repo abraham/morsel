@@ -44,6 +44,11 @@ import fyi.morsel.data.photo.MorselImageLoader
 import fyi.morsel.data.photo.PhotoStore
 import fyi.morsel.data.photo.TinkStreamingPhotoCipher
 import fyi.morsel.data.photo.WrappedPhotoKeysetSource
+import fyi.morsel.data.signals.DefaultSignalEventCollector
+import fyi.morsel.data.signals.SharedPreferencesSignalsPreferencesStore
+import fyi.morsel.data.signals.SignalEventCollector
+import fyi.morsel.data.signals.SignalEventRepository
+import fyi.morsel.data.signals.SignalsPreferencesStore
 import java.time.Clock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -73,7 +78,8 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
         val entryRepository: EntryRepository,
         val entryDraftRepository: EntryDraftRepository,
         val savedPlaceRepository: SavedPlaceRepository,
-        val plannedEntryRepository: PlannedEntryRepository
+        val plannedEntryRepository: PlannedEntryRepository,
+        val signalEventRepository: SignalEventRepository
     )
 
     private val databaseLock = Any()
@@ -120,12 +126,18 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             transactionRunner = transactionRunner,
             clock = clock
         )
+        val signalEvents = SignalEventRepository(
+            signalEventDao = db.signalEventDao(),
+            transactionRunner = transactionRunner,
+            clock = clock
+        )
         return DatabaseGraph(
             database = db,
             entryRepository = entries,
             entryDraftRepository = drafts,
             savedPlaceRepository = places,
-            plannedEntryRepository = planned
+            plannedEntryRepository = planned,
+            signalEventRepository = signalEvents
         )
     }
 
@@ -143,6 +155,22 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
 
     val plannedEntryRepository: PlannedEntryRepository
         get() = getOrCreateDatabaseGraph().plannedEntryRepository
+
+    val signalEventRepository: SignalEventRepository
+        get() = getOrCreateDatabaseGraph().signalEventRepository
+
+    val signalsPreferencesStore: SignalsPreferencesStore by lazy {
+        SharedPreferencesSignalsPreferencesStore(appContext)
+    }
+
+    val signalEventCollector: SignalEventCollector by lazy {
+        DefaultSignalEventCollector(
+            scope = applicationScope,
+            preferencesStore = signalsPreferencesStore,
+            repositoryProvider = { signalEventRepository },
+            isStorageReady = { storage.status.value == StorageStatus.Ready }
+        )
+    }
 
     val mealReminderStore: MealReminderStore by lazy {
         SharedPreferencesMealReminderStore(appContext)
@@ -180,7 +208,8 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             postReminder = { slot ->
                 MealReminderNotifications.postReminder(appContext, slot)
             },
-            clock = clock
+            clock = clock,
+            signalEventCollector = signalEventCollector
         )
     }
 
@@ -277,6 +306,7 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             photosDirectory.value.deleteRecursively()
             npuLibsRootDirectory.value.deleteRecursively()
             mealReminderScheduler.cancelAllAndClear()
+            signalsPreferencesStore.clear()
             photoAnalyzer.unloadAndAwait()
             gemmaModelDownloader.clearAll()
         }
@@ -291,7 +321,8 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             storageStatus = storage.status,
             sweepAbandonedDrafts = { entryDraftRepository.sweepAbandonedDrafts() },
             getReferencedPhotoFileNames = { entryRepository.getAllReferencedPhotoFileNames() },
-            sweepOrphanPhotos = { referenced -> photoStore.sweepOrphans(referenced) }
+            sweepOrphanPhotos = { referenced -> photoStore.sweepOrphans(referenced) },
+            pruneSignalEvents = { signalEventRepository.pruneIfDue() }
         )
     }
 
@@ -302,6 +333,9 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             entryDraftRepository = dbGraph.entryDraftRepository,
             savedPlaceRepository = dbGraph.savedPlaceRepository,
             plannedEntryRepository = dbGraph.plannedEntryRepository,
+            signalEventRepository = dbGraph.signalEventRepository,
+            signalsPreferencesStore = signalsPreferencesStore,
+            signalEventCollector = signalEventCollector,
             photoStore = photoStore,
             imageLoader = imageLoader,
             geocodingClient = osmGeocodingClient,

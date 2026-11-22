@@ -14,6 +14,8 @@ import fyi.morsel.data.ai.ModelDownloadState
 import fyi.morsel.data.ai.NpuCapability
 import fyi.morsel.data.ai.NpuCapabilityDetector
 import fyi.morsel.data.notifications.MealReminderStore
+import fyi.morsel.data.signals.InMemorySignalsPreferencesStore
+import fyi.morsel.data.signals.SignalsPreferencesStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -24,7 +26,8 @@ import kotlinx.coroutines.launch
 data class SettingsUiState(
     val enabledReminderCount: Int = 0,
     val notificationsBlocked: Boolean = false,
-    val aiStatus: SettingsAiStatus = SettingsAiStatus.Checking
+    val aiStatus: SettingsAiStatus = SettingsAiStatus.Checking,
+    val signalsActionCollectionEnabled: Boolean = true
 )
 
 class SettingsViewModel(
@@ -33,6 +36,7 @@ class SettingsViewModel(
     private val npuCapabilityDetector: NpuCapabilityDetector,
     private val downloader: GemmaModelDownloader?,
     initialNotificationsAllowed: Boolean,
+    private val signalsPreferencesStore: SignalsPreferencesStore = InMemorySignalsPreferencesStore(),
     private val artifactResolver: (NpuCapability.Supported) -> GemmaModelArtifact? = AiModelCatalog::findForCapability
 ) : ViewModel() {
     private val notificationsAllowed = MutableStateFlow(initialNotificationsAllowed)
@@ -40,12 +44,15 @@ class SettingsViewModel(
     private val fallbackDownloadState = MutableStateFlow<ModelDownloadState>(ModelDownloadState.Idle)
 
     val uiState: StateFlow<SettingsUiState> = combine(
-        mealReminderStore.schedule,
-        notificationsAllowed,
-        aiPreferencesStore.preferences,
+        combine(
+            mealReminderStore.schedule,
+            notificationsAllowed,
+            aiPreferencesStore.preferences
+        ) { schedule, allowed, aiPrefs -> Triple(schedule, allowed, aiPrefs) },
         downloader?.state ?: fallbackDownloadState,
-        npuCapability
-    ) { schedule, allowed, aiPrefs, downloadState, capability ->
+        npuCapability,
+        signalsPreferencesStore.preferences
+    ) { (schedule, allowed, aiPrefs), downloadState, capability, signalsPrefs ->
         SettingsUiState(
             enabledReminderCount = schedule.enabledCount,
             notificationsBlocked = !allowed,
@@ -53,7 +60,8 @@ class SettingsViewModel(
                 capability = capability,
                 downloadState = downloadState,
                 aiPreferences = aiPrefs
-            )
+            ),
+            signalsActionCollectionEnabled = signalsPrefs.actionCollectionEnabled
         )
     }.stateIn(
         scope = viewModelScope,
@@ -61,7 +69,8 @@ class SettingsViewModel(
         initialValue = SettingsUiState(
             enabledReminderCount = mealReminderStore.schedule.value.enabledCount,
             notificationsBlocked = !initialNotificationsAllowed,
-            aiStatus = SettingsAiStatus.Checking
+            aiStatus = SettingsAiStatus.Checking,
+            signalsActionCollectionEnabled = signalsPreferencesStore.preferences.value.actionCollectionEnabled
         )
     )
 
@@ -69,6 +78,7 @@ class SettingsViewModel(
         viewModelScope.launch {
             mealReminderStore.getSchedule()
             aiPreferencesStore.getPreferences()
+            signalsPreferencesStore.getPreferences()
             val detected = npuCapabilityDetector.detect()
             npuCapability.value = detected
             val artifact = (detected as? NpuCapability.Supported)?.let(artifactResolver)
@@ -120,7 +130,8 @@ class SettingsViewModel(
             aiPreferencesStore: AiPreferencesStore,
             npuCapabilityDetector: NpuCapabilityDetector,
             downloader: GemmaModelDownloader?,
-            initialNotificationsAllowed: Boolean
+            initialNotificationsAllowed: Boolean,
+            signalsPreferencesStore: SignalsPreferencesStore = InMemorySignalsPreferencesStore()
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 SettingsViewModel(
@@ -128,7 +139,8 @@ class SettingsViewModel(
                     aiPreferencesStore = aiPreferencesStore,
                     npuCapabilityDetector = npuCapabilityDetector,
                     downloader = downloader,
-                    initialNotificationsAllowed = initialNotificationsAllowed
+                    initialNotificationsAllowed = initialNotificationsAllowed,
+                    signalsPreferencesStore = signalsPreferencesStore
                 )
             }
         }

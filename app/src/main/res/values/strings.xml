@@ -359,4 +359,137 @@
     <string name="plan_meal_parse_with_gemma">Parse with Gemma</string>
     <string name="plan_meal_parsing_with_gemma">Parsing with Gemma…</string>
     <string name="plan_meal_gemma_parse_error">Couldn’t parse that with Gemma. Try rephrasing or fill in the fields below.</string>
+    <string name="settings_signals_title">Signals</string>
+    <string name="settings_signals_summary">Meal consistency, rhythm &amp; habits</string>
+    <string name="settings_signals_summary_paused">Action recording paused</string>
+    <string name="signals_title">Signals</string>
+    <string name="signals_settings_cd">Signal settings</string>
+    <string name="signals_window_7d">7 days</string>
+    <string name="signals_window_30d">30 days</string>
+    <string name="signals_window_90d">90 days</string>
+    <string name="signals_empty_title">Signals appear as you log</string>
+    <string name="signals_empty_body">Meal timing, eating windows, places, and logging habits calculate privately on your device once you start logging food and drinks.</string>
+    <string name="signals_empty_window_title">No entries in the last %1$s</string>
+    <string name="signals_empty_window_body">Try a wider date range above to see patterns from earlier entries.</string>
+    <string name="signals_card_info_cd">How %1$s is calculated</string>
+    <string name="signals_info_sheet_heading">How this is calculated</string>
+    <string name="signals_info_privacy_note">All calculations happen locally on your device. Nothing is sent off your phone.</string>
+    <string name="signals_info_source_label">Data source</string>
+    <string name="signals_info_method_label">Calculation</string>
+    <string name="signals_info_source_derived">Your encrypted meal and drink log</string>
+    <string name="signals_info_source_actions">Encrypted local action events (and your log timestamps as fallback)</string>
+
+    <string name="signals_meal_timing_title">Meal timing consistency</string>
+    <string name="signals_meal_timing_headline">%1$s · %2$d/100</string>
+    <string name="signals_meal_timing_band_very_consistent">Very consistent</string>
+    <string name="signals_meal_timing_band_consistent">Consistent</string>
+    <string name="signals_meal_timing_band_variable">Somewhat variable</string>
+    <string name="signals_meal_timing_band_irregular">Irregular</string>
+    <string name="signals_meal_timing_spread">±%1$d min</string>
+    <string name="signals_meal_timing_drift_later">Weekends trend +%1$d min later than weekdays</string>
+    <string name="signals_meal_timing_drift_earlier">Weekends trend %1$d min earlier than weekdays</string>
+    <string name="signals_meal_timing_drift_similar">Weekday and weekend meal times are similar</string>
+    <string name="signals_meal_timing_sample_size">Based on %1$s</string>
+    <string name="signals_meal_timing_insufficient">Log at least 3 days of meals to see timing consistency.</string>
+    <string name="signals_meal_timing_plot_cd">%1$s typical time %2$s, typical spread plus or minus %3$s, middle half between %4$s and %5$s across %6$s</string>
+    <string name="signals_info_meal_timing_method">Uses the median meal start time and Median Absolute Deviation (MAD) for Breakfast, Lunch, and Dinner across days with at least 3 samples per meal, so an occasional off-schedule meal doesn’t skew your score. Weekend drift compares weekend and weekday medians when both have at least 2 samples.</string>
+
+    <string name="signals_eating_window_title">Daily eating window</string>
+    <string name="signals_eating_window_headline">%1$s median span</string>
+    <string name="signals_eating_window_bounds">First food %1$s · Last food %2$s</string>
+    <string name="signals_eating_window_overnight_and_late">Overnight gap: %1$s · Late nights (after %2$s): %3$d/%4$d</string>
+    <string name="signals_eating_window_sample_size">Based on %1$s with 2+ food entries</string>
+    <string name="signals_eating_window_axis_range">%1$s–%2$s</string>
+    <string name="signals_eating_window_bar_cd">Median eating window from %1$s to %2$s, spanning %3$s with a %4$s overnight gap on a 4 AM to 4 AM logical day. Late-night threshold set to %5$s.</string>
+    <string name="signals_eating_window_insufficient">Log at least 3 days with 2 or more food entries to see your daily eating window.</string>
+    <string name="signals_info_eating_window_method">Measures the median span between your first and last food entry on days with at least 2 food entries. Days roll over at 4:00 AM local time so a late-night snack after midnight stays on the previous evening rather than looking like early breakfast.</string>
+
+    <string name="signals_rhythm_title">Logging rhythm</string>
+    <string name="signals_rhythm_headline">%1$d of %2$s logged (%3$d%%)</string>
+    <string name="signals_rhythm_runs">Current run: %1$s · Longest: %2$s</string>
+    <string name="signals_rhythm_gap">Longest pause since first log: %1$s</string>
+    <string name="signals_rhythm_averages">Avg %1$s entries/active day (%2$s items) · %3$d%% with photos</string>
+    <string name="signals_rhythm_insufficient">Log an entry in this window to see your logging rhythm.</string>
+    <plurals name="signals_days_count">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
+    <plurals name="signals_minutes_count">
+        <item quantity="one">%1$d minute</item>
+        <item quantity="other">%1$d minutes</item>
+    </plurals>
+    <plurals name="signals_drinks_count">
+        <item quantity="one">%1$d drink</item>
+        <item quantity="other">%1$d drinks</item>
+    </plurals>
+    <plurals name="signals_visits_count">
+        <item quantity="one">%1$d visit</item>
+        <item quantity="other">%1$d visits</item>
+    </plurals>
+    <plurals name="signals_prefills_count">
+        <item quantity="one">%1$d prefill</item>
+        <item quantity="other">%1$d prefills</item>
+    </plurals>
+    <plurals name="signals_meals_count">
+        <item quantity="one">%1$d meal</item>
+        <item quantity="other">%1$d meals</item>
+    </plurals>
+    <plurals name="signals_entries_count">
+        <item quantity="one">%1$d entry</item>
+        <item quantity="other">%1$d entries</item>
+    </plurals>
+    <string name="signals_info_rhythm_method">Counts active calendar days in the selected window, consecutive-day runs (keeping yesterday’s run active until the day ends), average entries and items per active day, and the share of entries with at least one photo.</string>
+
+    <string name="signals_cadence_title">Food &amp; drink cadence</string>
+    <string name="signals_cadence_headline">%1$s · %2$s</string>
+    <plurals name="signals_food_count">
+        <item quantity="one">%1$d food</item>
+        <item quantity="other">%1$d food</item>
+    </plurals>
+    <string name="signals_cadence_drinks_with_spacing">Avg %1$s drinks/active day · ~%2$s apart</string>
+    <string name="signals_cadence_drinks_only">Avg %1$s drinks/active day</string>
+    <string name="signals_cadence_tod_legend">Morning %1$d%% · Afternoon %2$d%% · Evening %3$d%%</string>
+    <string name="signals_cadence_tod_bar_cd">Drink timing: %1$d%% morning, %2$d%% afternoon, %3$d%% evening</string>
+    <string name="signals_cadence_insufficient">Log food or drinks in this window to see your cadence.</string>
+    <string name="signals_info_cadence_method">Counts logged food and drink items, average drinks per active logging day, median spacing between drink entries on days with 2 or more drinks, and time-of-day distribution (Morning 4 AM–12 PM, Afternoon 12 PM–6 PM, Evening 6 PM–4 AM) once at least 3 drinks are logged.</string>
+
+    <string name="signals_places_title">Places &amp; dining habits</string>
+    <string name="signals_places_headline">%1$d%% of entries have a place</string>
+    <string name="signals_places_row_rank">%1$d. %2$s</string>
+    <string name="signals_places_row_count">%1$d (%2$d%%)</string>
+    <string name="signals_places_bar_cd">%1$s: %2$s, %3$d%% of place-tagged entries</string>
+    <string name="signals_places_split_home">Home %1$d%% · Other places %2$d%%</string>
+    <string name="signals_places_split_primary">Most frequent (%1$s) %2$d%% · Other places %3$d%%</string>
+    <string name="signals_places_split_bar_cd">%1$s accounts for %2$d%% of visits; other places account for %3$d%%</string>
+    <string name="signals_places_origin_prefix">Origin: %1$s</string>
+    <string name="signals_places_origin_item">%1$s %2$d%%</string>
+    <string name="signals_places_untagged">Tag places on entries to see dining habits.</string>
+    <string name="signals_places_insufficient">Log entries in this window to see places and dining habits.</string>
+    <string name="signals_info_places_method">Counts place-tagged entries as visits (so a multi-item meal at one restaurant counts as one visit), groups matching locations by place identity, ranks your top 5 places, and summarizes Home vs. other places and optional item origins.</string>
+
+    <string name="signals_habits_title">Logging habits</string>
+    <string name="signals_habits_timeliness">Median log delay: %1$s (%2$d%% in the moment · %3$s)</string>
+    <string name="signals_habits_capture_mix">Capture: %1$d%% camera · %2$d%% text · %3$d%% notif</string>
+    <string name="signals_habits_edit_undo">Edits: %1$d · Deletes: %2$d (undone: %3$d)</string>
+    <string name="signals_habits_reminders">Reminders: sent %1$d · tapped %2$d → logged %3$d · auto-skipped %4$d</string>
+    <string name="signals_habits_ai_full">On-device AI: %1$d%% kept · %2$s median (%3$s)</string>
+    <string name="signals_habits_ai_latency_only">On-device AI: %1$s · %2$s median</string>
+    <string name="signals_habits_ai_count_only">On-device AI: %1$s</string>
+    <string name="signals_habits_ai_breakdown">Unchanged: %1$d · Edited: %2$d · Cleared: %3$d · Cancelled: %4$d</string>
+    <string name="signals_habits_ai_type_suggestions">Type suggestions: accepted %1$d · dismissed %2$d</string>
+    <string name="signals_habits_paused_message">Action recording is paused. Derived log signals above stay active.</string>
+    <string name="signals_habits_resume_action">Signal settings</string>
+    <string name="signals_habits_insufficient">Log at least 3 entries in this window to see logging habits.</string>
+    <string name="signals_info_habits_method">Combines lightweight, non-text local action events (entry path, edits, reminder taps, and AI prefills) with your log timestamps. “In the moment” counts entries logged within 15 minutes of when you ate or drank.</string>
+
+    <string name="signals_settings_sheet_title">Signal settings</string>
+    <string name="signals_settings_record_title">Record logging actions</string>
+    <string name="signals_settings_record_body">Save lightweight, non-text events (capture flow, reminder taps, AI prefills) in your encrypted database. Pausing keeps derived log signals active.</string>
+    <string name="signals_settings_record_cd">Record logging actions</string>
+    <string name="signals_settings_late_night_title">Late-night threshold</string>
+    <string name="signals_settings_late_night_body">Food logged at or after this time counts toward late-night days in your eating window.</string>
+    <string name="signals_settings_clear_button">Clear recorded actions</string>
+    <string name="signals_settings_clear_dialog_title">Clear recorded action history?</string>
+    <string name="signals_settings_clear_dialog_body">This permanently deletes recorded local action events (capture flow, reminder taps, and AI stats). Your logged meals, drinks, photos, and saved places will not be affected.</string>
+    <string name="signals_settings_clear_confirm">Clear actions</string>
 </resources>

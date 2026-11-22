@@ -14,12 +14,23 @@ interface EntryDao {
     fun observeEntriesWithItemsAndPhotos(): Flow<List<EntryWithItemsAndPhotos>>
 
     @Transaction
+    @Query(
+        "SELECT * FROM entries " +
+            "WHERE consumed_at >= :startMillis AND consumed_at <= :endMillis " +
+            "ORDER BY consumed_at DESC, created_at DESC, id DESC"
+    )
+    fun observeEntriesConsumedBetween(startMillis: Long, endMillis: Long): Flow<List<EntryWithItemsAndPhotos>>
+
+    @Transaction
     @Query("SELECT * FROM entries WHERE id = :entryId")
     fun observeEntryWithItemsAndPhotos(entryId: Long): Flow<EntryWithItemsAndPhotos?>
 
     @Transaction
     @Query("SELECT * FROM entries WHERE id = :entryId")
     suspend fun getEntryWithItemsAndPhotos(entryId: Long): EntryWithItemsAndPhotos?
+
+    @Query("SELECT EXISTS(SELECT 1 FROM entries)")
+    fun observeHasAnyEntries(): Flow<Boolean>
 
     @Query(
         "SELECT EXISTS(" +

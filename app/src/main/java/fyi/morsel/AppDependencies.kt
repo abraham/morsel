@@ -19,6 +19,11 @@ import fyi.morsel.data.notifications.MealReminderScheduler
 import fyi.morsel.data.notifications.MealReminderStore
 import fyi.morsel.data.osm.OsmGeocodingClient
 import fyi.morsel.data.photo.PhotoStore
+import fyi.morsel.data.signals.InMemorySignalsPreferencesStore
+import fyi.morsel.data.signals.NoOpSignalEventCollector
+import fyi.morsel.data.signals.SignalEventCollector
+import fyi.morsel.data.signals.SignalEventRepository
+import fyi.morsel.data.signals.SignalsPreferencesStore
 import java.time.Clock
 import kotlinx.coroutines.CoroutineScope
 
@@ -36,6 +41,9 @@ data class AppDependencies(
     val entryDraftRepository: EntryDraftRepository? = null,
     val savedPlaceRepository: SavedPlaceRepository? = null,
     val plannedEntryRepository: PlannedEntryRepository? = null,
+    val signalEventRepository: SignalEventRepository? = null,
+    val signalsPreferencesStore: SignalsPreferencesStore = InMemorySignalsPreferencesStore(),
+    val signalEventCollector: SignalEventCollector = NoOpSignalEventCollector,
     val photoStore: PhotoStore? = null,
     val imageLoader: ImageLoader? = null,
     // Null hides place search (e.g. in tests); offline-only mode is enforced by the client itself.

@@ -19,6 +19,7 @@ internal class AppStartupCoordinator(
     private val sweepAbandonedDrafts: suspend () -> Unit,
     private val getReferencedPhotoFileNames: suspend () -> Set<String>,
     private val sweepOrphanPhotos: suspend (Set<String>) -> Unit,
+    private val pruneSignalEvents: suspend () -> Unit = {},
     private val logWarning: (String, Throwable) -> Unit = { message, e -> Log.w(TAG, message, e) }
 ) {
     suspend fun run() {
@@ -42,6 +43,7 @@ internal class AppStartupCoordinator(
             sweepAbandonedDrafts()
             val referenced = getReferencedPhotoFileNames()
             sweepOrphanPhotos(referenced)
+            pruneSignalEvents()
             if (hasEnabledReminders()) {
                 rescheduleReminders()
             }

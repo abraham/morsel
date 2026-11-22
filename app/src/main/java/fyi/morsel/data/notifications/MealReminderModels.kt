@@ -23,6 +23,14 @@ enum class MealReminderSlot(val id: String, val notificationId: Int, val default
 
     companion object {
         fun fromId(id: String?): MealReminderSlot? = entries.firstOrNull { it.id == id }
+
+        fun fromEntrySlot(slot: EntrySlot): MealReminderSlot = when (slot) {
+            EntrySlot.BREAKFAST -> BREAKFAST
+            EntrySlot.MORNING_SNACK -> MORNING_SNACK
+            EntrySlot.LUNCH -> LUNCH
+            EntrySlot.AFTERNOON_SNACK -> AFTERNOON_SNACK
+            EntrySlot.DINNER -> DINNER
+        }
     }
 }
 

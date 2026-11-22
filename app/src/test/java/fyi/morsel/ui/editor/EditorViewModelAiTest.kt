@@ -13,7 +13,11 @@ import fyi.morsel.data.ai.ItemTypeConfidence
 import fyi.morsel.data.ai.PhotoAnalysisResult
 import fyi.morsel.data.ai.PhotoAnalysisSuggestion
 import fyi.morsel.data.ai.PhotoAnalyzer
+import fyi.morsel.data.signals.AiPrefillOutcome
+import fyi.morsel.data.signals.RecordingSignalEventCollector
+import fyi.morsel.data.signals.SignalEventType
 import fyi.morsel.ui.MainDispatcherRule
+import java.time.Duration
 import java.time.Instant
 import java.util.Locale
 import kotlinx.coroutines.CompletableDeferred
@@ -201,6 +205,78 @@ class EditorViewModelAiTest {
         viewModel.describePhotos()
         assertEquals("Lunch", viewModel.uiState.value.primaryItem.description)
         assertEquals(PhotoAnalysisError.Failed, viewModel.uiState.value.primaryItem.photoAnalysisError)
+    }
+
+    @Test
+    fun aiPhotoAnalysis_recordsGeneratedCancelledOutcomeAndTypeSuggestionSignals() = runTest {
+        val signals = RecordingSignalEventCollector()
+        val pending = CompletableDeferred<PhotoAnalysisResult>()
+        val analyzer = FakePhotoAnalyzer(available = true) { pending.await() }
+        val viewModel = EditorViewModel(
+            entryId = null,
+            initialItemType = ItemType.FOOD,
+            entryRepository = repository,
+            photoAnalyzer = analyzer,
+            aiPreferencesStore = InMemoryAiPreferencesStore(AiPreferences(autoDescribePhotos = true)),
+            initialPhotoFileNames = listOf("a.enc"),
+            clock = clock,
+            savedStateHandle = SavedStateHandle(),
+            signalEventCollector = signals
+        )
+
+        // Cancel auto-prefill by typing -> AI_PREFILL_CANCELLED with cancelledByTyping = true.
+        clock.advance(Duration.ofMillis(750))
+        viewModel.onDescriptionChange("Iced matcha")
+        val cancelledByTyping = signals.recorded.single()
+        assertEquals(SignalEventType.AI_PREFILL_CANCELLED, cancelledByTyping.eventType)
+        assertEquals(750L, cancelledByTyping.durationMs)
+        assertEquals(true, cancelledByTyping.boolFlag)
+
+        // Manual describe -> AI_PREFILL_GENERATED, accept type chip -> AI_TYPE_SUGGESTION_OUTCOME,
+        // edit description and save -> ENTRY_SAVED + AI_PREFILL_OUTCOME(AI_EDITED).
+        val generatedAnalyzer = FakePhotoAnalyzer(available = true) {
+            clock.advance(Duration.ofMillis(1_200))
+            PhotoAnalysisResult.Success(
+                PhotoAnalysisSuggestion(
+                    description = "Iced matcha latte",
+                    suggestedItemType = ItemType.DRINK,
+                    typeConfidence = ItemTypeConfidence.HIGH
+                )
+            )
+        }
+        val secondSignals = RecordingSignalEventCollector()
+        val vm2 = EditorViewModel(
+            entryId = null,
+            initialItemType = ItemType.FOOD,
+            entryRepository = repository,
+            photoAnalyzer = generatedAnalyzer,
+            aiPreferencesStore = InMemoryAiPreferencesStore(AiPreferences(autoDescribePhotos = false)),
+            initialPhotoFileNames = listOf("b.enc", "c.enc"),
+            clock = clock,
+            savedStateHandle = SavedStateHandle(),
+            signalEventCollector = secondSignals
+        )
+        vm2.describePhotos()
+        vm2.onAcceptSuggestedItemType()
+        vm2.onDescriptionChange("Iced oat matcha latte")
+        vm2.save()
+
+        assertEquals(
+            listOf(
+                SignalEventType.AI_PREFILL_GENERATED,
+                SignalEventType.AI_TYPE_SUGGESTION_OUTCOME,
+                SignalEventType.ENTRY_SAVED,
+                SignalEventType.AI_PREFILL_OUTCOME
+            ),
+            secondSignals.recorded.map { it.eventType }
+        )
+        assertEquals(1_200L, secondSignals.recorded[0].durationMs)
+        assertEquals(2, secondSignals.recorded[0].countValue)
+        assertEquals(false, secondSignals.recorded[0].boolFlag)
+        assertEquals(ItemType.DRINK, secondSignals.recorded[1].itemType)
+        assertEquals(true, secondSignals.recorded[1].boolFlag)
+        assertEquals(AiPrefillOutcome.AI_EDITED, secondSignals.recorded[3].aiPrefillOutcome)
+        assertEquals(false, secondSignals.recorded[3].boolFlag)
     }
 
     private class FakePhotoAnalyzer(

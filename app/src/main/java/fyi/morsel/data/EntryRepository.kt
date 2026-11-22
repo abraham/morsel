@@ -33,10 +33,16 @@ class EntryRepository(
         entries.map { it.toDomain() }
     }
 
+    fun observeEntriesBetween(startInclusive: Instant, endInclusive: Instant): Flow<List<LogEntry>> =
+        entryDao.observeEntriesConsumedBetween(startInclusive.toEpochMilli(), endInclusive.toEpochMilli())
+            .map { entries -> entries.map { it.toDomain() } }
+
     fun observeEntry(entryId: Long): Flow<LogEntry?> =
         entryDao.observeEntryWithItemsAndPhotos(entryId).map { it?.toDomain() }
 
     suspend fun getEntry(entryId: Long): LogEntry? = entryDao.getEntryWithItemsAndPhotos(entryId)?.toDomain()
+
+    fun observeHasAnyEntries(): Flow<Boolean> = entryDao.observeHasAnyEntries()
 
     suspend fun hasFoodConsumedBetween(startInclusive: Instant, endInclusive: Instant): Boolean =
         entryDao.hasFoodConsumedBetween(startInclusive.toEpochMilli(), endInclusive.toEpochMilli())

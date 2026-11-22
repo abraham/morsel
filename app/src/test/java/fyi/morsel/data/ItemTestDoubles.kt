@@ -57,10 +57,18 @@ class FakeEntryDao(private val onEntryDeleted: (Long) -> Unit = {}) : EntryDao {
 
     override fun observeEntriesWithItemsAndPhotos(): Flow<List<EntryWithItemsAndPhotos>> = state.map { snapshotAll() }
 
+    override fun observeEntriesConsumedBetween(
+        startMillis: Long,
+        endMillis: Long
+    ): Flow<List<EntryWithItemsAndPhotos>> =
+        state.map { snapshotAll().filter { it.entry.consumedAt in startMillis..endMillis } }
+
     override fun observeEntryWithItemsAndPhotos(entryId: Long): Flow<EntryWithItemsAndPhotos?> =
         state.map { snapshotOne(entryId) }
 
     override suspend fun getEntryWithItemsAndPhotos(entryId: Long): EntryWithItemsAndPhotos? = snapshotOne(entryId)
+
+    override fun observeHasAnyEntries(): Flow<Boolean> = state.map { entries.isNotEmpty() }
 
     override suspend fun hasFoodConsumedBetween(startMillis: Long, endMillis: Long): Boolean =
         items.values.any { item ->

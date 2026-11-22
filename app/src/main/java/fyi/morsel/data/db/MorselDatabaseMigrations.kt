@@ -423,5 +423,33 @@ internal object MorselDatabaseMigrations {
         }
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+    val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `signal_events` (
+                    `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    `event_type` TEXT NOT NULL,
+                    `occurred_at` INTEGER NOT NULL,
+                    `utc_offset_minutes` INTEGER NOT NULL,
+                    `item_type` TEXT,
+                    `entry_source` TEXT,
+                    `slot_id` TEXT,
+                    `duration_ms` INTEGER,
+                    `count_value` INTEGER,
+                    `bool_flag` INTEGER
+                )
+                """.trimIndent()
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `idx_signal_events_occurred_at` ON `signal_events` (`occurred_at`)"
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `idx_signal_events_type_occurred_at` " +
+                    "ON `signal_events` (`event_type`, `occurred_at`)"
+            )
+        }
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
 }

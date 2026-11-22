@@ -49,7 +49,9 @@ internal fun EditorDestination(
             clock = dependencies.clock,
             plannedEntryId = route.plannedEntryId,
             plannedEntryRepository = dependencies.plannedEntryRepository,
-            zoneId = zoneId
+            zoneId = zoneId,
+            entrySource = route.entrySource,
+            signalEventCollector = dependencies.signalEventCollector
         )
     )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
