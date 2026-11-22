@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -114,6 +115,7 @@ fun LogScreen(
     onAnchorDateChange: (LocalDate) -> Unit,
     onOpenDateInDayView: (LocalDate) -> Unit,
     onJumpToToday: (isTodayVisible: Boolean) -> Unit,
+    onOpenSettings: () -> Unit,
     onItemClick: (Long) -> Unit,
     onDeleteItem: (Long) -> Unit,
     onUndoDelete: () -> Unit,
@@ -297,6 +299,12 @@ fun LogScreen(
                             onSelectLevel = { level ->
                                 onZoomLevelChange(level, visibleAnchorDate, 0f)
                             }
+                        )
+                    }
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(
+                            imageVector = Icons.Filled.Settings,
+                            contentDescription = stringResource(R.string.action_open_settings)
                         )
                     }
                 }
@@ -761,6 +769,7 @@ private fun LogScreenDayPreview() {
             onAnchorDateChange = {},
             onOpenDateInDayView = {},
             onJumpToToday = {},
+            onOpenSettings = {},
             onItemClick = {},
             onDeleteItem = {},
             onUndoDelete = {},
@@ -799,6 +808,7 @@ private fun LogScreenWeekPreview() {
             onAnchorDateChange = {},
             onOpenDateInDayView = {},
             onJumpToToday = {},
+            onOpenSettings = {},
             onItemClick = {},
             onDeleteItem = {},
             onUndoDelete = {},
@@ -836,6 +846,7 @@ private fun LogScreenMonthPreview() {
             onAnchorDateChange = {},
             onOpenDateInDayView = {},
             onJumpToToday = {},
+            onOpenSettings = {},
             onItemClick = {},
             onDeleteItem = {},
             onUndoDelete = {},
@@ -859,6 +870,7 @@ private fun LogScreenEmptyPreview() {
             onAnchorDateChange = {},
             onOpenDateInDayView = {},
             onJumpToToday = {},
+            onOpenSettings = {},
             onItemClick = {},
             onDeleteItem = {},
             onUndoDelete = {},

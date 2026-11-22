@@ -418,4 +418,26 @@ class MealLoggingUiTest {
         composeRule.onNodeWithContentDescription("Calendar view: Day. Change view").assertIsDisplayed()
         composeRule.onNodeWithText("Today salad").assertIsDisplayed()
     }
+
+    @Test
+    fun settingsButton_opensEmptySettingsScreenAndNavigatesBack() {
+        composeRule.setContent {
+            MorselTheme(dynamicColor = false) {
+                MorselApp(
+                    itemRepository = repository,
+                    clock = fixedClock,
+                    fixedZoneId = ZoneOffset.UTC
+                )
+            }
+        }
+
+        awaitDisplayed("Nothing logged yet")
+
+        composeRule.onNodeWithContentDescription("Settings").assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("Settings").assertIsDisplayed()
+        composeRule.onNodeWithText("Nothing logged yet").assertDoesNotExist()
+
+        composeRule.onNodeWithContentDescription("Back").performClick()
+        awaitDisplayed("Nothing logged yet")
+    }
 }

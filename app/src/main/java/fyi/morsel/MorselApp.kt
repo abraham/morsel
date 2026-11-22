@@ -34,6 +34,7 @@ import fyi.morsel.ui.location.LocationPickerSheet
 import fyi.morsel.ui.location.LocationPickerViewModel
 import fyi.morsel.ui.log.LogScreen
 import fyi.morsel.ui.log.LogViewModel
+import fyi.morsel.ui.settings.SettingsScreen
 import java.time.Clock
 import java.time.ZoneId
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,6 +58,9 @@ data class EditorRoute(
     val initialItemType: ItemType = ItemType.FOOD,
     val initialPhotoFileNames: List<String> = emptyList()
 )
+
+@Serializable
+data object SettingsRoute
 
 private const val CAPTURED_PHOTOS_RESULT_KEY = "captured_photos_result"
 
@@ -159,6 +163,11 @@ fun MorselApp(
                 onAnchorDateChange = viewModel::onAnchorDateChange,
                 onOpenDateInDayView = viewModel::onOpenDateInDayView,
                 onJumpToToday = viewModel::onJumpToToday,
+                onOpenSettings = {
+                    navController.navigate(SettingsRoute) {
+                        launchSingleTop = true
+                    }
+                },
                 onItemClick = { itemId -> navController.navigate(EditorRoute(itemId = itemId)) },
                 onDeleteItem = viewModel::deleteItem,
                 onUndoDelete = viewModel::undoDelete,
@@ -321,6 +330,12 @@ fun MorselApp(
                     onDismiss = { showLocationPicker = false }
                 )
             }
+        }
+
+        composable<SettingsRoute> {
+            SettingsScreen(
+                onNavigateBack = { navController.popBackStack() }
+            )
         }
     }
 }
