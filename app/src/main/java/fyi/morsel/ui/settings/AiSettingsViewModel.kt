@@ -80,8 +80,19 @@ class AiSettingsViewModel(
             val artifact = (capability as? NpuCapability.Supported)?.let(artifactResolver)
             if (artifact != null && downloader != null) {
                 val currentState = downloader.state.value
-                if (currentState !is ModelDownloadState.Downloading && currentState !is ModelDownloadState.Verifying) {
+                val refreshed = if (currentState !is ModelDownloadState.Downloading &&
+                    currentState !is ModelDownloadState.Verifying
+                ) {
                     downloader.refreshInstalledState(artifact)
+                } else {
+                    currentState
+                }
+                // Re-attach polling if DownloadManager is still running a download from a prior session.
+                if (refreshed is ModelDownloadState.Downloading && activeDownloadJob?.isActive != true) {
+                    val scope = downloadScope ?: viewModelScope
+                    activeDownloadJob = scope.launch {
+                        downloader.download(artifact, allowMetered = true)
+                    }
                 }
             }
             localState.update {
@@ -122,6 +133,12 @@ class AiSettingsViewModel(
     fun onCancelDownload() {
         activeDownloadJob?.cancel()
         activeDownloadJob = null
+        val artifact = localState.value.artifact ?: return
+        val activeDownloader = downloader ?: return
+        val scope = downloadScope ?: viewModelScope
+        scope.launch {
+            activeDownloader.cancelDownload(artifact)
+        }
     }
 
     fun onWifiOnlyChange(enabled: Boolean) {

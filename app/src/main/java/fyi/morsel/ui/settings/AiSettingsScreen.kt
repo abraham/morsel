@@ -430,12 +430,16 @@ private fun SupportedModelSection(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Text(
-                    text = stringResource(
-                        R.string.ai_settings_downloading_progress,
-                        downloadedText,
-                        formattedTotalSize,
-                        percent
-                    ),
+                    text = if (downloadState.waitingForWifi) {
+                        stringResource(R.string.ai_settings_waiting_for_wifi)
+                    } else {
+                        stringResource(
+                            R.string.ai_settings_downloading_progress,
+                            downloadedText,
+                            formattedTotalSize,
+                            percent
+                        )
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

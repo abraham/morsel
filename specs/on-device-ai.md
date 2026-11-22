@@ -198,41 +198,39 @@ data class GemmaModelArtifact(
 
 ## 4. Model Download, Integrity Verification & Storage
 
-### 4.1 Direct HTTPS Download (`GemmaModelDownloader`)
+### 4.1 System `DownloadManager` Delivery (`GemmaModelDownloader`)
 
-- **Transport:** Uses HTTPS-only `HttpURLConnection` (honoring Morsel's existing `network_security_config.xml` — no cleartext, system CAs only, no cookies, no HTTP disk cache).
+- **Transport:** Uses Android's system [`DownloadManager`](https://developer.android.com/reference/android/app/DownloadManager) against pinned HTTPS Hugging Face URLs so multi-gigabyte model transfers survive screen-off, Doze, network transitions, and process death without requiring foreground-service permissions.
 - **Network constraints:**
-  - Uses Morsel's existing `android.permission.INTERNET` permission.
-  - Because `android.permission.ACCESS_NETWORK_STATE` is currently removed via `tools:node="remove"` in `AndroidManifest.xml`, implementing Wi-Fi-only detection requires either:
-    - Re-allowing `ACCESS_NETWORK_STATE` in `AndroidManifest.xml` and `verifyReleaseManifestPrivacy` solely to check `ConnectivityManager.isActiveNetworkMetered` before starting a ~2.6 GB download, OR
-    - Showing a clear `"~2.6 GB download — use Wi-Fi to avoid mobile data charges"` confirmation dialog if `ACCESS_NETWORK_STATE` stays omitted.
-  - The recommended path for good user UX on multi-gigabyte downloads is allowing `ACCESS_NETWORK_STATE` solely for `isActiveNetworkMetered` checks and explicitly documenting it in `verifyReleaseManifestPrivacy`.
-- **Preflight free-space check:** Checks `StatFs(modelsDir.path).availableBytes >= artifact.expectedSizeBytes + FREE_SPACE_HEADROOM_BYTES` (`512 MB`) before starting; if insufficient, shows an actionable `"Not enough storage space"` error with the required amount.
-- **Resumable streaming download:**
-  - Streams to a temporary sibling file (`<fileName>.part`) inside `context.noBackupFilesDir/ai_models/`.
-  - Supports resuming interrupted downloads via `If-Range` / `Range: bytes=<existingBytes>-` (falling back to restarting from byte 0 if the server responds `200 OK` instead of `206 Partial Content` or if `existingBytes > expectedSizeBytes`).
-  - Rejects redirects to non-HTTPS URLs and enforces an upper bound of `artifact.expectedSizeBytes` bytes read so a misbehaving server cannot fill disk.
-  - Updates progress throttled to UI-friendly intervals (`>= 100 ms` or `>= 1%` delta).
+  - Uses `android.permission.INTERNET` and `android.permission.ACCESS_NETWORK_STATE` (allowed in `verifyReleaseManifestPrivacy` solely for `ConnectivityManager.isActiveNetworkMetered` pre-checks).
+  - Sets `Request.setAllowedOverMetered(allowMetered || !wifiOnly)` and `Request.setAllowedOverRoaming(false)`.
+  - When **Download on Wi-Fi only** is enabled and the active network is metered, surfaces an explicit confirmation dialog before enqueuing.
+- **Preflight free-space check:** Checks `StatFs(modelsDir.path).availableBytes >= artifact.expectedSizeBytes + FREE_SPACE_HEADROOM_BYTES` (`512 MB`) before enqueuing; if insufficient, shows an actionable `"Not enough storage space"` error with the required amount.
+- **Destination & process-death resumption:**
+  - Writes to app-private external storage via `Request.setDestinationInExternalFilesDir(context, null, "ai_models/<fileName>.part")` (required because `DownloadManager` cannot write to internal storage; requires zero storage permissions on Android 14+).
+  - Persists the active `DownloadManager` ID (`pendingDownloadId`) and `pendingArtifactId` in `AiPreferencesStore` so re-opening Settings or `AiSettingsScreen` re-attaches progress tracking or completes verification if `DownloadManager` finished while the app was closed.
+  - Deletes any stale `.part` file before enqueuing so `DownloadManager` never creates auto-suffixed duplicates.
+  - Explicit user cancellation calls `DownloadManager.remove(downloadId)` and clears the pending download record.
 - **Atomic verification & commit:**
-  1. Verifies final file length equals `artifact.expectedSizeBytes`.
+  1. When `DownloadManager` reports `STATUS_SUCCESSFUL`, verifies final file length equals `artifact.expectedSizeBytes`.
   2. Streams `<fileName>.part` through `MessageDigest.getInstance("SHA-256")` off the main thread and compares constant-time against `artifact.sha256Hex`.
   3. On mismatch: deletes `<fileName>.part`, leaves no broken model behind, and surfaces a `"Download verification failed. Try again."` error.
-  4. On match: atomically moves `<fileName>.part` to `<fileName>` and persists the active artifact metadata in `AiPreferencesStore`.
+  4. On match: atomically moves `<fileName>.part` to `<fileName>` inside `getExternalFilesDir(null)/ai_models/` and persists `installedArtifactId` in `AiPreferencesStore`.
 
 ### 4.2 On-Disk Storage & Encryption Alignment
 
-| Artifact                   | Location (app-private)                    | Sensitivity & Backup Policy                                         |
-| -------------------------- | ----------------------------------------- | ------------------------------------------------------------------- |
-| Downloaded Gemma model     | `noBackupFilesDir/ai_models/<file>`       | Public static weights; excluded from OS backups via `noBackupFiles` |
-| LiteRT-LM compiled cache   | `noBackupFilesDir/ai_cache/`              | Static hardware shader/graph cache only; zero user data             |
-| AI settings & model status | `SharedPreferences` (`morsel_ai_prefs`)   | Only toggles & active artifact ID; zero meal data; off-main-thread  |
-| Decrypted photo for vision | **RAM only** (`ByteArray`, never on disk) | Passed via `Content.ImageBytes`, zeroed immediately after inference |
+| Artifact                   | Location (app-private)                       | Sensitivity & Backup Policy                                                     |
+| -------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------- |
+| Downloaded Gemma model     | `getExternalFilesDir(null)/ai_models/<file>` | Public static weights; excluded from OS backups via `data_extraction_rules.xml` |
+| LiteRT-LM compiled cache   | `noBackupFilesDir/ai_cache/`                 | Static hardware shader/graph cache only; zero user data                         |
+| AI settings & model status | `SharedPreferences` (`morsel_ai_prefs`)      | Only toggles, active artifact ID, and pending download ID; zero meal data       |
+| Decrypted photo for vision | **RAM only** (`ByteArray`, never on disk)    | Passed via `Content.ImageBytes`, zeroed immediately after inference             |
 
 - **Zero plaintext leakage:**
   - `Content.ImageFile` MUST NOT be used for user meal photos.
   - LiteRT-LM `Conversation` objects MUST NEVER persist transcripts or KV-cache state to disk; each photo analysis creates a fresh ephemeral `Conversation` and calls `close()` in `finally`.
 - **Storage reset cleanup:**
-  - `EncryptedStorage.reset()` (`AppContainer.storage.wipe`) MUST close any loaded `Engine`, delete `noBackupFilesDir/ai_models/` and `noBackupFilesDir/ai_cache/`, and clear `morsel_ai_prefs`.
+  - `EncryptedStorage.reset()` (`AppContainer.storage.wipe`) MUST cancel any pending `DownloadManager` download, close any loaded `Engine`, delete `getExternalFilesDir(null)/ai_models/` and `noBackupFilesDir/ai_cache/`, and clear `morsel_ai_prefs`.
 - **StrictMode compliance:**
   - All `SharedPreferences` access, `StatFs` calls, SHA-256 verification, model file I/O, and `Engine` initialization MUST execute off the main thread.
 

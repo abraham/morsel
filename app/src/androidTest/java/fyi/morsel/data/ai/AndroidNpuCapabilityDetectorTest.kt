@@ -59,13 +59,16 @@ class AndroidNpuCapabilityDetectorTest {
             first.setWifiOnlyDownload(false)
             first.setAutoDescribePhotos(false)
             first.setInstalledArtifactId("gemma-4-e2b-it-google-tensor-g5")
+            first.setPendingDownload(42L, "gemma-4-e2b-it-google-tensor-g5")
 
             val reloaded = SharedPreferencesAiPreferencesStore(context, prefsName = prefsName)
             assertEquals(
                 AiPreferences(
                     wifiOnlyDownload = false,
                     autoDescribePhotos = false,
-                    installedArtifactId = "gemma-4-e2b-it-google-tensor-g5"
+                    installedArtifactId = "gemma-4-e2b-it-google-tensor-g5",
+                    pendingDownloadId = 42L,
+                    pendingArtifactId = "gemma-4-e2b-it-google-tensor-g5"
                 ),
                 reloaded.getPreferences()
             )

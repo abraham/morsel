@@ -1,15 +1,7 @@
 package fyi.morsel.data.ai
 
-import com.sun.net.httpserver.HttpServer
-import java.io.ByteArrayInputStream
 import java.io.File
-import java.io.IOException
-import java.io.InputStream
-import java.net.HttpURLConnection
-import java.net.InetSocketAddress
 import java.security.MessageDigest
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -36,14 +28,25 @@ class GemmaModelDownloaderTest {
     }
 
     @Test
-    fun download_verifiesSha256CommitsAtomicallyAndRefreshesInstalledState() = runTest {
+    fun download_enqueuesWithDownloadManagerPollsProgressVerifiesSha256AndCommits() = runTest {
         val payload = ByteArray(1024) { index -> (index * 31).toByte() }
         val artifact = testArtifact(payload)
         val prefs = InMemoryAiPreferencesStore()
         val modelsDir = tempFolder.newFolder("ai_models")
         val cacheDir = tempFolder.newFolder("ai_cache")
-        val transport = FakeDownloadTransport(payload)
-        val downloader = createDownloader(modelsDir, cacheDir, prefs, transport)
+        val client = FakeDownloadClient(
+            modelsDir = modelsDir,
+            payloadToWrite = payload,
+            statusSequence = ArrayDeque(
+                listOf(
+                    SystemDownloadStatus.PENDING,
+                    SystemDownloadStatus.RUNNING,
+                    SystemDownloadStatus.PAUSED_WAITING_FOR_WIFI,
+                    SystemDownloadStatus.SUCCESSFUL
+                )
+            )
+        )
+        val downloader = createDownloader(modelsDir, cacheDir, prefs, client)
 
         val result = downloader.download(artifact)
         assertTrue(result is ModelDownloadState.Ready)
@@ -51,84 +54,87 @@ class GemmaModelDownloaderTest {
         assertArrayEquals(payload, finalFile.readBytes())
         assertFalse(downloader.partFileFor(artifact).exists())
         assertEquals(artifact.id, prefs.getPreferences().installedArtifactId)
+        assertNull(prefs.getPreferences().pendingDownloadId)
+        assertEquals("ai_models/${artifact.fileName}.part", client.enqueuedRequests.single().destinationRelativePath)
+        assertFalse(client.enqueuedRequests.single().allowMetered)
 
-        // Fresh downloader instance recognizes the committed artifact without hitting the network.
-        val reloaded = createDownloader(modelsDir, cacheDir, prefs, transport)
+        // Fresh downloader recognizes the committed artifact without re-enqueuing.
+        val reloaded = createDownloader(modelsDir, cacheDir, prefs, client)
         assertEquals(ModelDownloadState.Ready(artifact.id, finalFile), reloaded.refreshInstalledState(artifact))
-        assertEquals(1, transport.requests.size)
+        assertEquals(1, client.enqueuedRequests.size)
+    }
+
+    @Test
+    fun refreshInstalledState_completesVerificationWhenDownloadFinishedDuringProcessDeath() = runTest {
+        val payload = "downloaded-in-background".encodeToByteArray()
+        val artifact = testArtifact(payload)
+        val modelsDir = tempFolder.newFolder("ai_models")
+        val cacheDir = tempFolder.newFolder("ai_cache")
+        File(modelsDir, "${artifact.fileName}.part").writeBytes(payload)
+
+        // Simulate a restarted process with a persisted DownloadManager ID that already succeeded.
+        val prefs = InMemoryAiPreferencesStore(
+            AiPreferences(pendingDownloadId = 77L, pendingArtifactId = artifact.id)
+        )
+        val client = FakeDownloadClient(
+            modelsDir = modelsDir,
+            payloadToWrite = payload,
+            statusSequence = ArrayDeque(listOf(SystemDownloadStatus.SUCCESSFUL))
+        )
+        val downloader = createDownloader(modelsDir, cacheDir, prefs, client)
+
+        val refreshed = downloader.refreshInstalledState(artifact)
+        assertTrue(refreshed is ModelDownloadState.Ready)
+        assertArrayEquals(payload, downloader.modelFileFor(artifact).readBytes())
+        assertEquals(artifact.id, prefs.getPreferences().installedArtifactId)
+        assertNull(prefs.getPreferences().pendingDownloadId)
+        assertTrue(client.enqueuedRequests.isEmpty())
     }
 
     @Test
     fun download_blocksMeteredNetworkUnlessAllowedAndChecksFreeSpace() = runTest {
         val payload = "gemma-model-bytes".encodeToByteArray()
         val artifact = testArtifact(payload)
+        val modelsDir = tempFolder.newFolder("ai_models")
         val prefs = InMemoryAiPreferencesStore(AiPreferences(wifiOnlyDownload = true))
-        val transport = FakeDownloadTransport(payload)
+        val client = FakeDownloadClient(modelsDir, payload)
         var metered = true
         var freeBytes = 10L * 1024L * 1024L * 1024L
 
         val downloader = GemmaModelDownloader(
-            modelsDirectory = lazyOf(tempFolder.newFolder("ai_models")),
+            modelsDirectory = lazyOf(modelsDir),
             cacheDirectory = lazyOf(tempFolder.newFolder("ai_cache")),
             preferencesStore = prefs,
-            transport = transport,
+            downloadClient = client,
             isMeteredNetwork = { metered },
-            availableSpaceBytes = { freeBytes }
+            availableSpaceBytes = { freeBytes },
+            pollIntervalMs = 0L
         )
 
         assertEquals(
             ModelDownloadState.Failed(artifact.id, ModelDownloadError.METERED_NETWORK_BLOCKED),
             downloader.download(artifact, allowMetered = false)
         )
-        assertTrue(transport.requests.isEmpty())
+        assertTrue(client.enqueuedRequests.isEmpty())
 
-        // Insufficient free space fails before opening a stream.
+        // Insufficient free space fails before enqueuing.
         metered = false
         freeBytes = GemmaModelDownloader.FREE_SPACE_HEADROOM_BYTES
         assertEquals(
             ModelDownloadState.Failed(artifact.id, ModelDownloadError.INSUFFICIENT_STORAGE),
             downloader.download(artifact)
         )
-        assertTrue(transport.requests.isEmpty())
+        assertTrue(client.enqueuedRequests.isEmpty())
 
-        // Explicit allowMetered override succeeds when storage is sufficient.
+        // Explicit allowMetered override passes allowMetered = true to DownloadManager.
         metered = true
         freeBytes = payload.size + GemmaModelDownloader.FREE_SPACE_HEADROOM_BYTES
         assertTrue(downloader.download(artifact, allowMetered = true) is ModelDownloadState.Ready)
+        assertTrue(client.enqueuedRequests.single().allowMetered)
     }
 
     @Test
-    fun download_resumesPartialFileViaRangeAndFallsBackWhenServerIgnoresRange() = runTest {
-        val payload = ByteArray(2048) { it.toByte() }
-        val artifact = testArtifact(payload)
-        val modelsDir = tempFolder.newFolder("ai_models")
-        val cacheDir = tempFolder.newFolder("ai_cache")
-        val prefs = InMemoryAiPreferencesStore()
-
-        // Seed the first half as a previously interrupted .part file.
-        val partFile = File(modelsDir, "${artifact.fileName}.part")
-        partFile.writeBytes(payload.copyOfRange(0, 1024))
-
-        val resumingTransport = FakeDownloadTransport(payload, supportsRange = true)
-        val downloader = createDownloader(modelsDir, cacheDir, prefs, resumingTransport)
-
-        val result = downloader.download(artifact)
-        assertTrue(result is ModelDownloadState.Ready)
-        assertEquals(listOf(1024L), resumingTransport.requests)
-        assertArrayEquals(payload, downloader.modelFileFor(artifact).readBytes())
-
-        // Now verify fallback when server returns 200 OK instead of 206 Partial Content.
-        downloader.deleteModel(artifact)
-        partFile.writeBytes(payload.copyOfRange(0, 512))
-        val nonRangeTransport = FakeDownloadTransport(payload, supportsRange = false)
-        val fallbackDownloader = createDownloader(modelsDir, cacheDir, prefs, nonRangeTransport)
-        assertTrue(fallbackDownloader.download(artifact) is ModelDownloadState.Ready)
-        assertEquals(listOf(512L), nonRangeTransport.requests)
-        assertArrayEquals(payload, fallbackDownloader.modelFileFor(artifact).readBytes())
-    }
-
-    @Test
-    fun download_deletesCorruptOrOversizedPartFileOnVerificationFailure() = runTest {
+    fun download_deletesCorruptPartFileOnSha256MismatchAndMapsSystemFailures() = runTest {
         val expectedPayload = "expected-valid-gemma".encodeToByteArray()
         val corruptPayload = "corrupted-bad-gemma!".encodeToByteArray()
         val artifact = testArtifact(expectedPayload)
@@ -136,7 +142,8 @@ class GemmaModelDownloaderTest {
         val cacheDir = tempFolder.newFolder("ai_cache")
         val prefs = InMemoryAiPreferencesStore()
 
-        val corruptDownloader = createDownloader(modelsDir, cacheDir, prefs, FakeDownloadTransport(corruptPayload))
+        val corruptClient = FakeDownloadClient(modelsDir, corruptPayload)
+        val corruptDownloader = createDownloader(modelsDir, cacheDir, prefs, corruptClient)
         assertEquals(
             ModelDownloadState.Failed(artifact.id, ModelDownloadError.VERIFICATION_FAILED),
             corruptDownloader.download(artifact)
@@ -145,116 +152,60 @@ class GemmaModelDownloaderTest {
         assertFalse(corruptDownloader.modelFileFor(artifact).exists())
         assertNull(prefs.getPreferences().installedArtifactId)
 
-        // Oversized stream is cut off and deleted immediately.
-        val oversizedPayload = expectedPayload + ByteArray(64)
-        val oversizedDownloader = createDownloader(modelsDir, cacheDir, prefs, FakeDownloadTransport(oversizedPayload))
-        assertEquals(
-            ModelDownloadState.Failed(artifact.id, ModelDownloadError.VERIFICATION_FAILED),
-            oversizedDownloader.download(artifact)
+        val failedSpaceClient = FakeDownloadClient(
+            modelsDir = modelsDir,
+            payloadToWrite = expectedPayload,
+            statusSequence = ArrayDeque(listOf(SystemDownloadStatus.FAILED_INSUFFICIENT_SPACE))
         )
-        assertFalse(oversizedDownloader.partFileFor(artifact).exists())
+        val failedDownloader = createDownloader(modelsDir, cacheDir, prefs, failedSpaceClient)
+        assertEquals(
+            ModelDownloadState.Failed(artifact.id, ModelDownloadError.INSUFFICIENT_STORAGE),
+            failedDownloader.download(artifact)
+        )
+        assertEquals(listOf(1L), failedSpaceClient.removedIds)
     }
 
     @Test
-    fun cancellation_preservesPartialFileAndClearAllDeletesModelsCacheAndPrefs() = runTest {
-        val payload = ByteArray(4096) { it.toByte() }
+    fun cancelDownloadAndClearAll_removeDownloadManagerEntriesAndCleanStorage() = runTest {
+        val payload = "gemma-cancel-test".encodeToByteArray()
         val artifact = testArtifact(payload)
         val modelsDir = tempFolder.newFolder("ai_models")
         val cacheDir = tempFolder.newFolder("ai_cache")
         File(cacheDir, "compiled.cache").writeBytes(byteArrayOf(1, 2, 3))
-        val prefs = InMemoryAiPreferencesStore()
+        val partFile = File(modelsDir, "${artifact.fileName}.part").apply { writeBytes(byteArrayOf(9, 8)) }
+        val prefs = InMemoryAiPreferencesStore(
+            AiPreferences(pendingDownloadId = 55L, pendingArtifactId = artifact.id)
+        )
+        val client = FakeDownloadClient(modelsDir, payload)
+        val downloader = createDownloader(modelsDir, cacheDir, prefs, client)
 
-        lateinit var cancelJob: () -> Unit
-        val cancellingStream = object : InputStream() {
-            private var pos = 0
-            override fun read(): Int = if (pos < payload.size) payload[pos++].toInt() and 0xFF else -1
-            override fun read(b: ByteArray, off: Int, len: Int): Int {
-                if (pos >= 512) {
-                    cancelJob()
-                    throw CancellationException("user cancelled")
-                }
-                val chunk = minOf(len, 512 - pos)
-                System.arraycopy(payload, pos, b, off, chunk)
-                pos += chunk
-                return chunk
-            }
-        }
-        val cancelTransport = object : ModelDownloadTransport {
-            override suspend fun openStream(url: String, rangeStartByte: Long): ModelDownloadResponse =
-                ModelDownloadResponse(
-                    statusCode = HttpURLConnection.HTTP_OK,
-                    contentLength = payload.size.toLong(),
-                    body = cancellingStream,
-                    closeable = AutoCloseable {}
-                )
-        }
-        val downloader = createDownloader(modelsDir, cacheDir, prefs, cancelTransport)
-
-        val job = launch { downloader.download(artifact) }
-        cancelJob = { job.cancel() }
-        job.join()
-        assertTrue(job.isCancelled)
-        assertTrue(downloader.partFileFor(artifact).exists())
+        downloader.cancelDownload(artifact)
+        assertEquals(listOf(55L), client.removedIds)
+        assertNull(prefs.getPreferences().pendingDownloadId)
+        assertFalse(partFile.exists())
         assertEquals(ModelDownloadState.Idle, downloader.state.value)
 
+        prefs.setPendingDownload(88L, artifact.id)
         downloader.clearAll()
+        assertEquals(listOf(55L, 88L), client.removedIds)
         assertFalse(modelsDir.exists())
         assertFalse(cacheDir.exists())
         assertEquals(AiPreferences(), prefs.getPreferences())
-    }
-
-    @Test
-    fun urlConnectionTransport_rejectsCleartextAndFollowsValidRedirects() = runTest {
-        val httpsOnly = UrlConnectionModelDownloadTransport(userAgent = "Morsel/test", requireHttps = true)
-        var rejected = false
-        try {
-            httpsOnly.openStream("http://example.com/model.litertlm")
-        } catch (_: IOException) {
-            rejected = true
-        }
-        assertTrue("Cleartext HTTP URL must be rejected", rejected)
-
-        // Verify redirect + Range header forwarding against a local loopback server (HTTP allowed for test).
-        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        val payload = "0123456789abcdef".encodeToByteArray()
-        var receivedRange: String? = null
-        server.createContext("/redirect") { exchange ->
-            exchange.responseHeaders.add("Location", "/target")
-            exchange.sendResponseHeaders(302, -1)
-            exchange.close()
-        }
-        server.createContext("/target") { exchange ->
-            receivedRange = exchange.requestHeaders.getFirst("Range")
-            val slice = payload.copyOfRange(6, payload.size)
-            exchange.sendResponseHeaders(HttpURLConnection.HTTP_PARTIAL, slice.size.toLong())
-            exchange.responseBody.use { it.write(slice) }
-        }
-        server.start()
-        try {
-            val transport = UrlConnectionModelDownloadTransport(userAgent = "Morsel/test", requireHttps = false)
-            val url = "http://127.0.0.1:${server.address.port}/redirect"
-            transport.openStream(url, rangeStartByte = 6L).use { response ->
-                assertEquals(HttpURLConnection.HTTP_PARTIAL, response.statusCode)
-                assertEquals("bytes=6-", receivedRange)
-                assertEquals("6789abcdef", response.body!!.readBytes().decodeToString())
-            }
-        } finally {
-            server.stop(0)
-        }
     }
 
     private fun createDownloader(
         modelsDir: File,
         cacheDir: File,
         prefs: AiPreferencesStore,
-        transport: ModelDownloadTransport
+        client: ModelDownloadClient
     ): GemmaModelDownloader = GemmaModelDownloader(
         modelsDirectory = lazyOf(modelsDir),
         cacheDirectory = lazyOf(cacheDir),
         preferencesStore = prefs,
-        transport = transport,
+        downloadClient = client,
         isMeteredNetwork = { false },
-        availableSpaceBytes = { 10L * 1024L * 1024L * 1024L }
+        availableSpaceBytes = { 10L * 1024L * 1024L * 1024L },
+        pollIntervalMs = 0L
     )
 
     private fun testArtifact(payload: ByteArray): GemmaModelArtifact = GemmaModelArtifact(
@@ -272,27 +223,54 @@ class GemmaModelDownloaderTest {
     private fun sha256Hex(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
-    private class FakeDownloadTransport(private val payload: ByteArray, private val supportsRange: Boolean = true) :
-        ModelDownloadTransport {
-        val requests = ArrayList<Long>()
+    private data class EnqueuedRequest(
+        val artifact: GemmaModelArtifact,
+        val destinationRelativePath: String,
+        val allowMetered: Boolean
+    )
 
-        override suspend fun openStream(url: String, rangeStartByte: Long): ModelDownloadResponse {
-            requests += rangeStartByte
-            if (supportsRange && rangeStartByte > 0L) {
-                val slice = payload.copyOfRange(rangeStartByte.toInt(), payload.size)
-                return ModelDownloadResponse(
-                    statusCode = HttpURLConnection.HTTP_PARTIAL,
-                    contentLength = slice.size.toLong(),
-                    body = ByteArrayInputStream(slice),
-                    closeable = AutoCloseable {}
-                )
+    private class FakeDownloadClient(
+        private val modelsDir: File,
+        private val payloadToWrite: ByteArray,
+        private val statusSequence: ArrayDeque<SystemDownloadStatus> =
+            ArrayDeque(listOf(SystemDownloadStatus.SUCCESSFUL))
+    ) : ModelDownloadClient {
+        private var nextId = 1L
+        val enqueuedRequests = ArrayList<EnqueuedRequest>()
+        val removedIds = ArrayList<Long>()
+
+        override fun enqueue(
+            artifact: GemmaModelArtifact,
+            destinationRelativePath: String,
+            allowMetered: Boolean
+        ): Long {
+            enqueuedRequests += EnqueuedRequest(artifact, destinationRelativePath, allowMetered)
+            File(modelsDir, "${artifact.fileName}.part").writeBytes(payloadToWrite)
+            return nextId++
+        }
+
+        override fun query(downloadId: Long): SystemDownloadProgress {
+            val status = if (statusSequence.size > 1) {
+                statusSequence.removeFirst()
+            } else {
+                statusSequence.firstOrNull() ?: SystemDownloadStatus.NOT_FOUND
             }
-            return ModelDownloadResponse(
-                statusCode = HttpURLConnection.HTTP_OK,
-                contentLength = payload.size.toLong(),
-                body = ByteArrayInputStream(payload),
-                closeable = AutoCloseable {}
+            val downloaded = when (status) {
+                SystemDownloadStatus.PENDING -> 0L
+                SystemDownloadStatus.RUNNING, SystemDownloadStatus.PAUSED_WAITING_FOR_WIFI -> payloadToWrite.size / 2L
+                SystemDownloadStatus.SUCCESSFUL -> payloadToWrite.size.toLong()
+                else -> 0L
+            }
+            return SystemDownloadProgress(
+                downloadId = downloadId,
+                status = status,
+                downloadedBytes = downloaded,
+                totalBytes = payloadToWrite.size.toLong()
             )
+        }
+
+        override fun remove(downloadId: Long) {
+            removedIds += downloadId
         }
     }
 }

@@ -20,17 +20,16 @@ import fyi.morsel.data.RoomTransactionRunner
 import fyi.morsel.data.ai.GemmaModelArtifact
 import fyi.morsel.data.ai.GemmaModelDownloader
 import fyi.morsel.data.ai.InMemoryAiPreferencesStore
-import fyi.morsel.data.ai.ModelDownloadResponse
-import fyi.morsel.data.ai.ModelDownloadTransport
+import fyi.morsel.data.ai.ModelDownloadClient
 import fyi.morsel.data.ai.NpuCapability
 import fyi.morsel.data.ai.NpuCapabilityDetector
 import fyi.morsel.data.ai.NpuVendor
+import fyi.morsel.data.ai.SystemDownloadProgress
+import fyi.morsel.data.ai.SystemDownloadStatus
 import fyi.morsel.data.ai.UnsupportedReason
 import fyi.morsel.data.db.MorselDatabase
 import fyi.morsel.ui.theme.MorselTheme
-import java.io.ByteArrayInputStream
 import java.io.File
-import java.net.HttpURLConnection
 import java.security.MessageDigest
 import java.time.Clock
 import java.time.Instant
@@ -118,22 +117,34 @@ class AiSettingsScreenTest {
             displayName = "Google Tensor G5 NPU",
             artifactId = artifact.id
         )
+        val modelsDir = File(tempDir, "ai_models").apply { mkdirs() }
         val prefs = InMemoryAiPreferencesStore()
         val downloader = GemmaModelDownloader(
-            modelsDirectory = lazyOf(File(tempDir, "ai_models")),
+            modelsDirectory = lazyOf(modelsDir),
             cacheDirectory = lazyOf(File(tempDir, "ai_cache")),
             preferencesStore = prefs,
-            transport = object : ModelDownloadTransport {
-                override suspend fun openStream(url: String, rangeStartByte: Long): ModelDownloadResponse =
-                    ModelDownloadResponse(
-                        statusCode = HttpURLConnection.HTTP_OK,
-                        contentLength = payload.size.toLong(),
-                        body = ByteArrayInputStream(payload),
-                        closeable = AutoCloseable {}
-                    )
+            downloadClient = object : ModelDownloadClient {
+                override fun enqueue(
+                    artifact: GemmaModelArtifact,
+                    destinationRelativePath: String,
+                    allowMetered: Boolean
+                ): Long {
+                    File(modelsDir, "${artifact.fileName}.part").writeBytes(payload)
+                    return 99L
+                }
+
+                override fun query(downloadId: Long): SystemDownloadProgress = SystemDownloadProgress(
+                    downloadId = downloadId,
+                    status = SystemDownloadStatus.SUCCESSFUL,
+                    downloadedBytes = payload.size.toLong(),
+                    totalBytes = payload.size.toLong()
+                )
+
+                override fun remove(downloadId: Long) = Unit
             },
             isMeteredNetwork = { false },
-            availableSpaceBytes = { 10L * 1024L * 1024L * 1024L }
+            availableSpaceBytes = { 10L * 1024L * 1024L * 1024L },
+            pollIntervalMs = 0L
         )
         val viewModel = AiSettingsViewModel(
             npuCapabilityDetector = object : NpuCapabilityDetector {

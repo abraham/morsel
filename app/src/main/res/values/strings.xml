@@ -209,6 +209,8 @@
     <string name="ai_settings_wifi_only_cd">Download on Wi-Fi only</string>
     <string name="ai_settings_download_button">Download model (%1$s)</string>
     <string name="ai_settings_downloading_progress">%1$s / %2$s (%3$d%%)</string>
+    <string name="ai_settings_waiting_for_wifi">Waiting for Wi-Fi…</string>
+    <string name="ai_download_notification_description">Downloading on-device Gemma model</string>
     <string name="ai_settings_verifying">Verifying integrity…</string>
     <string name="ai_settings_delete_button">Delete model</string>
     <string name="ai_settings_delete_dialog_title">Delete downloaded model?</string>
