@@ -7,6 +7,9 @@ import fyi.morsel.data.EncryptedStorage
 import fyi.morsel.data.ItemRepository
 import fyi.morsel.data.RoomTransactionRunner
 import fyi.morsel.data.StorageStatus
+import fyi.morsel.data.ai.AndroidDeviceHardwareInfoProvider
+import fyi.morsel.data.ai.DefaultNpuCapabilityDetector
+import fyi.morsel.data.ai.NpuCapabilityDetector
 import fyi.morsel.data.db.DatabaseKeyProvider
 import fyi.morsel.data.db.MorselDatabase
 import fyi.morsel.data.location.AndroidDeviceLocationProvider
@@ -125,6 +128,11 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
 
     val deviceLocationProvider: DeviceLocationProvider by lazy {
         AndroidDeviceLocationProvider(appContext)
+    }
+
+    val npuCapabilityDetector: NpuCapabilityDetector by lazy {
+        val hardwareInfoProvider = AndroidDeviceHardwareInfoProvider(appContext)
+        DefaultNpuCapabilityDetector(hardwareInfoProvider = hardwareInfoProvider::load)
     }
 
     val storage = EncryptedStorage(
