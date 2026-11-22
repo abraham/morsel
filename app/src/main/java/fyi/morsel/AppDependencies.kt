@@ -1,8 +1,10 @@
 package fyi.morsel
 
 import coil3.ImageLoader
+import fyi.morsel.data.EntryDraftRepository
 import fyi.morsel.data.EntryRepository
 import fyi.morsel.data.PlannedEntryRepository
+import fyi.morsel.data.SavedPlaceRepository
 import fyi.morsel.data.ai.AiPreferencesStore
 import fyi.morsel.data.ai.GemmaModelDownloader
 import fyi.morsel.data.ai.InMemoryAiPreferencesStore
@@ -31,6 +33,8 @@ private object UnsupportedNpuCapabilityDetector : NpuCapabilityDetector {
  */
 data class AppDependencies(
     val entryRepository: EntryRepository,
+    val entryDraftRepository: EntryDraftRepository? = null,
+    val savedPlaceRepository: SavedPlaceRepository? = null,
     val plannedEntryRepository: PlannedEntryRepository? = null,
     val photoStore: PhotoStore? = null,
     val imageLoader: ImageLoader? = null,

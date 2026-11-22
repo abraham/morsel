@@ -10,6 +10,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import fyi.morsel.data.EntryDraft
 import fyi.morsel.data.EntryDraftItem
+import fyi.morsel.data.EntryDraftRepository
 import fyi.morsel.data.EntryLocation
 import fyi.morsel.data.EntryRepository
 import fyi.morsel.data.EntrySlot
@@ -134,6 +135,7 @@ class EditorViewModel(
     private val initialSlot: EntrySlot? = null,
     private val startWithNewItem: Boolean = false,
     private val entryRepository: EntryRepository,
+    private val entryDraftRepository: EntryDraftRepository? = null,
     private val photoStore: PhotoStore? = null,
     private val photoAnalyzer: PhotoAnalyzer? = null,
     private val aiPreferencesStore: AiPreferencesStore? = null,
@@ -240,7 +242,7 @@ class EditorViewModel(
             draftMutex.withLock {
                 if (!draftClosed) {
                     try {
-                        entryRepository.saveDraft(draft)
+                        entryDraftRepository?.saveDraft(draft)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
@@ -796,7 +798,7 @@ class EditorViewModel(
         val toDelete = uncommittedPhotoFileNames.toList()
         uncommittedPhotoFileNames.clear()
         savedStateHandle[KEY_DRAFT_UNCOMMITTED_PHOTOS] = ArrayList<String>()
-        entryRepository.discardDraft(draftId, pendingWrites = draftWriter)
+        entryDraftRepository?.discardDraft(draftId, pendingWrites = draftWriter)
         if (toDelete.isNotEmpty()) {
             photoStore?.deletePhotos(toDelete)
         }
@@ -1208,7 +1210,7 @@ class EditorViewModel(
     private suspend fun loadRestoredDraft(): EntryDraft? {
         if (!isRestoredSession) return null
         return try {
-            entryRepository.getDraft(draftId)
+            entryDraftRepository?.getDraft(draftId)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -1281,6 +1283,7 @@ class EditorViewModel(
             initialSlot: EntrySlot? = null,
             startWithNewItem: Boolean = false,
             entryRepository: EntryRepository,
+            entryDraftRepository: EntryDraftRepository? = null,
             photoStore: PhotoStore? = null,
             photoAnalyzer: PhotoAnalyzer? = null,
             aiPreferencesStore: AiPreferencesStore? = null,
@@ -1298,6 +1301,7 @@ class EditorViewModel(
                     initialSlot = initialSlot,
                     startWithNewItem = startWithNewItem,
                     entryRepository = entryRepository,
+                    entryDraftRepository = entryDraftRepository,
                     photoStore = photoStore,
                     photoAnalyzer = photoAnalyzer,
                     aiPreferencesStore = aiPreferencesStore,

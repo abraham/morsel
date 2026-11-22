@@ -3,11 +3,13 @@ package fyi.morsel.ui.location
 import fyi.morsel.data.EntryLocation
 import fyi.morsel.data.EntryRepository
 import fyi.morsel.data.FakeEntryDao
+import fyi.morsel.data.FakeSavedPlaceDao
 import fyi.morsel.data.LocationSource
 import fyi.morsel.data.MutableClock
 import fyi.morsel.data.NewItemInput
 import fyi.morsel.data.OsmElementType
 import fyi.morsel.data.RecordingTransactionRunner
+import fyi.morsel.data.SavedPlaceRepository
 import fyi.morsel.data.location.DeviceLocationResult
 import fyi.morsel.data.osm.LocationPrecision
 import fyi.morsel.data.osm.OsmCoordinate
@@ -39,7 +41,8 @@ class LocationPickerViewModelTest {
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
 
-    private lateinit var repository: EntryRepository
+    private lateinit var entryRepository: EntryRepository
+    private lateinit var savedPlaceRepository: SavedPlaceRepository
     private val geocoder = FakeGeocoder()
     private var nextFix: DeviceLocationResult = DeviceLocationResult.Unavailable
 
@@ -53,19 +56,22 @@ class LocationPickerViewModelTest {
 
     @Before
     fun setUp() {
-        repository = EntryRepository(
-            FakeEntryDao(),
-            RecordingTransactionRunner(),
-            MutableClock(Instant.parse("2026-11-21T12:00:00Z"))
-        )
+        val entryDao = FakeEntryDao()
+        val txRunner = RecordingTransactionRunner()
+        val clock = MutableClock(Instant.parse("2026-11-21T12:00:00Z"))
+        entryRepository = EntryRepository(entryDao, txRunner, clock)
+        savedPlaceRepository = SavedPlaceRepository(FakeSavedPlaceDao(entryDao), txRunner, clock)
     }
 
     @Test
     fun savedAndRecentPlaces_listEachPlaceOnceAndStarTogglesSaving() = runTest {
         val home = EntryLocation(label = "Home", source = LocationSource.MANUAL)
-        repository.createEntry(location = home, items = listOf(NewItemInput(description = "Toast")))
-        repository.createEntry(location = cafe.toEntryLocation(), items = listOf(NewItemInput(description = "Latte")))
-        repository.savePlace(label = "home")
+        entryRepository.createEntry(location = home, items = listOf(NewItemInput(description = "Toast")))
+        entryRepository.createEntry(
+            location = cafe.toEntryLocation(),
+            items = listOf(NewItemInput(description = "Latte"))
+        )
+        savedPlaceRepository.savePlace(label = "home")
         val viewModel = viewModel()
         collect(viewModel)
 
@@ -113,7 +119,11 @@ class LocationPickerViewModelTest {
 
     @Test
     fun search_withoutGeocoderIsUnavailable() = runTest {
-        val viewModel = LocationPickerViewModel(repository, geocodingClient = null, deviceLocationProvider = null)
+        val viewModel = LocationPickerViewModel(
+            savedPlaceRepository,
+            geocodingClient = null,
+            deviceLocationProvider = null
+        )
         collect(viewModel)
 
         viewModel.onQueryChange("Home")
@@ -196,7 +206,7 @@ class LocationPickerViewModelTest {
         assertTrue("No fix, so nothing to look up", geocoder.reverses.isEmpty())
     }
 
-    private fun viewModel() = LocationPickerViewModel(repository, geocoder) { nextFix }
+    private fun viewModel() = LocationPickerViewModel(savedPlaceRepository, geocoder) { nextFix }
 
     private fun TestScope.collect(viewModel: LocationPickerViewModel) {
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }

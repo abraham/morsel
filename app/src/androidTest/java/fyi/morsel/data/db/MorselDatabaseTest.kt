@@ -107,7 +107,7 @@ class MorselDatabaseTest {
                 migrationDbName,
                 2,
                 true,
-                MorselDatabase.MIGRATION_1_2
+                MorselDatabaseMigrations.MIGRATION_1_2
             )
 
             val uuids = ArrayList<String>()
@@ -207,7 +207,7 @@ class MorselDatabaseTest {
                 migrationDbName,
                 3,
                 true,
-                MorselDatabase.MIGRATION_2_3
+                MorselDatabaseMigrations.MIGRATION_2_3
             )
 
             migrated.query(
@@ -316,7 +316,7 @@ class MorselDatabaseTest {
                 migrationDbName,
                 4,
                 true,
-                MorselDatabase.MIGRATION_3_4
+                MorselDatabaseMigrations.MIGRATION_3_4
             )
             migrated.execSQL("PRAGMA foreign_keys = ON")
 

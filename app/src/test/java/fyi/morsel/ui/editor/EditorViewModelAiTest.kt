@@ -44,8 +44,7 @@ class EditorViewModelAiTest {
         repository = EntryRepository(
             FakeEntryDao(),
             RecordingTransactionRunner(),
-            clock,
-            externalScope = CoroutineScope(SupervisorJob() + mainDispatcherRule.dispatcher)
+            clock
         )
     }
 

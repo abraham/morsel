@@ -46,7 +46,7 @@ class MorselApplication :
             // Cleanup only runs once the encrypted storage has opened (possibly after a user-confirmed reset).
             container.storage.status.first { it == StorageStatus.Ready }
             try {
-                container.entryRepository.sweepAbandonedDrafts()
+                container.entryDraftRepository.sweepAbandonedDrafts()
                 val referenced = container.entryRepository.getAllReferencedPhotoFileNames()
                 container.photoStore.sweepOrphans(referenced)
                 if (container.mealReminderStore.getSchedule().enabledCount > 0) {

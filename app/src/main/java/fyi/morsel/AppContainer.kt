@@ -4,9 +4,11 @@ import android.content.Context
 import android.util.Log
 import coil3.ImageLoader
 import fyi.morsel.data.EncryptedStorage
+import fyi.morsel.data.EntryDraftRepository
 import fyi.morsel.data.EntryRepository
 import fyi.morsel.data.PlannedEntryRepository
 import fyi.morsel.data.RoomTransactionRunner
+import fyi.morsel.data.SavedPlaceRepository
 import fyi.morsel.data.StorageStatus
 import fyi.morsel.data.ai.AiPreferencesStore
 import fyi.morsel.data.ai.AndroidDeviceHardwareInfoProvider
@@ -92,7 +94,6 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             entryDao = database.entryDao(),
             transactionRunner = RoomTransactionRunner(database),
             clock = clock,
-            externalScope = applicationScope,
             onFoodItemsChanged = {
                 applicationScope.launch {
                     try {
@@ -103,7 +104,25 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
                         Log.w(TAG, "Failed to update meal reminders after food log change", e)
                     }
                 }
-            }
+            },
+            entryDraftDao = database.entryDraftDao()
+        )
+    }
+
+    val entryDraftRepository: EntryDraftRepository by lazy {
+        EntryDraftRepository(
+            entryDraftDao = database.entryDraftDao(),
+            transactionRunner = RoomTransactionRunner(database),
+            clock = clock,
+            externalScope = applicationScope
+        )
+    }
+
+    val savedPlaceRepository: SavedPlaceRepository by lazy {
+        SavedPlaceRepository(
+            savedPlaceDao = database.savedPlaceDao(),
+            transactionRunner = RoomTransactionRunner(database),
+            clock = clock
         )
     }
 
@@ -215,6 +234,8 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
 
     fun toDependencies(): AppDependencies = AppDependencies(
         entryRepository = entryRepository,
+        entryDraftRepository = entryDraftRepository,
+        savedPlaceRepository = savedPlaceRepository,
         plannedEntryRepository = plannedEntryRepository,
         photoStore = photoStore,
         imageLoader = imageLoader,

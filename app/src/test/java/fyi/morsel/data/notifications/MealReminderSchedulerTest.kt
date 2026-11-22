@@ -57,7 +57,7 @@ class MealReminderSchedulerTest {
         // 11:00 local; Lunch is scheduled for 12:00 local (suppression window: 10:30..12:15).
         val now = ZonedDateTime.of(2026, 11, 21, 11, 0, 0, 0, chicago).toInstant()
         val clock = MutableClock(now, chicago)
-        val repository = EntryRepository(FakeEntryDao(), RecordingTransactionRunner(), clock, externalScope = this)
+        val repository = EntryRepository(FakeEntryDao(), RecordingTransactionRunner(), clock)
         val store = InMemoryMealReminderStore()
         store.setEnabled(MealReminderSlot.LUNCH, true)
         val alarmClient = FakeMealAlarmClient()

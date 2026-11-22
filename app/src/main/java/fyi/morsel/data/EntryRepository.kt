@@ -2,27 +2,17 @@ package fyi.morsel.data
 
 import androidx.room.withTransaction
 import fyi.morsel.data.db.EntryDao
-import fyi.morsel.data.db.EntryDraftEntity
-import fyi.morsel.data.db.EntryDraftItemEntity
+import fyi.morsel.data.db.EntryDraftDao
 import fyi.morsel.data.db.EntryEntity
 import fyi.morsel.data.db.EntryWithItemsAndPhotos
 import fyi.morsel.data.db.ItemEntity
 import fyi.morsel.data.db.ItemPhotoEntity
 import fyi.morsel.data.db.MorselDatabase
-import fyi.morsel.data.db.SavedPlaceEntity
-import fyi.morsel.data.osm.OsmCoordinate
 import java.time.Clock
-import java.time.Duration
 import java.time.Instant
 import java.util.UUID
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
 
 interface TransactionRunner {
     suspend fun <T> runInTransaction(block: suspend () -> T): T
@@ -36,8 +26,8 @@ class EntryRepository(
     private val entryDao: EntryDao,
     private val transactionRunner: TransactionRunner,
     private val clock: Clock = Clock.systemUTC(),
-    private val externalScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
-    private val onFoodItemsChanged: () -> Unit = {}
+    private val onFoodItemsChanged: () -> Unit = {},
+    private val entryDraftDao: EntryDraftDao? = null
 ) {
     fun observeEntries(): Flow<List<LogEntry>> = entryDao.observeEntriesWithItemsAndPhotos().map { entries ->
         entries.map { it.toDomain() }
@@ -122,7 +112,7 @@ class EntryRepository(
                     )
                 }
             }
-            discardDraftId?.let { entryDao.deleteDraft(it) }
+            discardDraftId?.let { entryDraftDao?.deleteDraft(it) }
             entryId
         }.also {
             if (hasFood) onFoodItemsChanged()
@@ -263,7 +253,7 @@ class EntryRepository(
                 }
             }
 
-            discardDraftId?.let { entryDao.deleteDraft(it) }
+            discardDraftId?.let { entryDraftDao?.deleteDraft(it) }
             UpdateEntryResult(removedPhotoFileNames = removedPhotoFileNames)
         }.also {
             if (foodAffected) onFoodItemsChanged()
@@ -317,7 +307,7 @@ class EntryRepository(
 
     suspend fun deleteEntry(entryId: Long, discardDraftId: String? = null): LogEntry? =
         transactionRunner.runInTransaction {
-            discardDraftId?.let { entryDao.deleteDraft(it) }
+            discardDraftId?.let { entryDraftDao?.deleteDraft(it) }
             val existing = entryDao.getEntryWithItemsAndPhotos(entryId) ?: return@runInTransaction null
             entryDao.deleteEntryById(entryId)
             existing.toDomain()
@@ -391,228 +381,10 @@ class EntryRepository(
 
     suspend fun getAllReferencedPhotoFileNames(): Set<String> = entryDao.getAllPhotoFileNames().toSet()
 
-    suspend fun getRecentLocations(limit: Int = DEFAULT_RECENT_LOCATIONS_LIMIT): List<EntryLocation> {
-        require(limit >= 0) { "Recent location limit must be non-negative (got $limit)" }
-        if (limit == 0) return emptyList()
-
-        val seenKeys = HashSet<PlaceKey>()
-        val results = ArrayList<EntryLocation>(limit)
-        for (entity in entryDao.getEntriesWithLocations()) {
-            val location = entity.toLocation() ?: continue
-            val key = location.placeKey()
-            if (seenKeys.add(key)) {
-                results.add(location)
-                if (results.size >= limit) break
-            }
-        }
-        return results
-    }
-
-    fun observeSavedPlaces(): Flow<List<SavedPlace>> =
-        entryDao.observeSavedPlaces().map { places -> places.map { it.toDomain() } }
-
-    suspend fun getSavedPlace(placeId: Long): SavedPlace? = entryDao.getSavedPlace(placeId)?.toDomain()
-
-    suspend fun savePlace(
-        label: String,
-        address: String? = null,
-        latitude: Double? = null,
-        longitude: Double? = null,
-        osmType: OsmElementType? = null,
-        osmId: Long? = null
-    ): Long {
-        val validated = validatePlaceFields(label, address, latitude, longitude, osmType, osmId)
-        val nowMillis = clock.instant().toEpochMilli()
-        return entryDao.insertSavedPlace(
-            SavedPlaceEntity(
-                label = validated.label,
-                address = validated.address,
-                latitude = validated.latitude,
-                longitude = validated.longitude,
-                osmType = validated.osmType?.name,
-                osmId = validated.osmId,
-                createdAt = nowMillis,
-                updatedAt = nowMillis
-            )
-        )
-    }
-
-    suspend fun updateSavedPlace(
-        placeId: Long,
-        label: String,
-        address: String? = null,
-        latitude: Double? = null,
-        longitude: Double? = null,
-        osmType: OsmElementType? = null,
-        osmId: Long? = null
-    ) {
-        val validated = validatePlaceFields(label, address, latitude, longitude, osmType, osmId)
-        val nowMillis = clock.instant().toEpochMilli()
-        transactionRunner.runInTransaction {
-            val existing = entryDao.getSavedPlace(placeId)
-                ?: throw NoSuchElementException("Saved place $placeId not found")
-            entryDao.updateSavedPlace(
-                existing.copy(
-                    label = validated.label,
-                    address = validated.address,
-                    latitude = validated.latitude,
-                    longitude = validated.longitude,
-                    osmType = validated.osmType?.name,
-                    osmId = validated.osmId,
-                    updatedAt = nowMillis
-                )
-            )
-        }
-    }
-
-    suspend fun deleteSavedPlace(placeId: Long): Boolean = entryDao.deleteSavedPlaceById(placeId) > 0
-
-    suspend fun getDraft(draftId: String): EntryDraft? = entryDao.getDraftWithItems(draftId)?.let { draftWithItems ->
-        val draft = draftWithItems.draft
-        EntryDraft(
-            id = draft.id,
-            entryId = draft.entryId,
-            slot = draft.slot?.let(EntrySlot::valueOf),
-            consumedAt = Instant.ofEpochMilli(draft.consumedAt),
-            initialConsumedAt = Instant.ofEpochMilli(draft.initialConsumedAt),
-            location = draft.toLocation(),
-            items = draftWithItems.items
-                .sortedBy { it.position }
-                .map { item ->
-                    EntryDraftItem(
-                        itemId = item.itemId,
-                        type = ItemType.valueOf(item.type),
-                        origin = item.origin?.let(Origin::valueOf),
-                        description = item.description,
-                        photoFileNames = decodePhotoFileNames(item.photoFileNames)
-                    )
-                }
-        )
-    }
-
-    suspend fun saveDraft(draft: EntryDraft) {
-        val validatedLocation = draft.location?.let(::validateLocation)
-        val nowMillis = clock.millis()
-        transactionRunner.runInTransaction {
-            entryDao.upsertDraft(
-                EntryDraftEntity(
-                    id = draft.id,
-                    entryId = draft.entryId,
-                    slot = draft.slot?.name,
-                    consumedAt = draft.consumedAt.toEpochMilli(),
-                    initialConsumedAt = draft.initialConsumedAt.toEpochMilli(),
-                    locationLabel = validatedLocation?.label,
-                    locationAddress = validatedLocation?.address,
-                    locationLatitude = validatedLocation?.latitude,
-                    locationLongitude = validatedLocation?.longitude,
-                    locationOsmType = validatedLocation?.osmType?.name,
-                    locationOsmId = validatedLocation?.osmId,
-                    locationSource = validatedLocation?.source?.name,
-                    updatedAt = nowMillis
-                )
-            )
-            entryDao.deleteDraftItemsForDraft(draft.id)
-            if (draft.items.isNotEmpty()) {
-                entryDao.insertDraftItems(
-                    draft.items.mapIndexed { position, item ->
-                        EntryDraftItemEntity(
-                            draftId = draft.id,
-                            itemId = item.itemId,
-                            position = position,
-                            type = item.type.name,
-                            origin = item.origin?.name,
-                            description = item.description,
-                            photoFileNames = encodePhotoFileNames(item.photoFileNames)
-                        )
-                    }
-                )
-            }
-        }
-    }
-
-    /**
-     * Deletes a draft on [externalScope] so it completes even when the caller's scope (e.g. a cleared
-     * `viewModelScope`) is cancelled. [pendingWrites] is cancelled and joined first so an in-flight save
-     * can't recreate the draft afterwards.
-     */
-    fun discardDraft(draftId: String, pendingWrites: Job? = null): Job = externalScope.launch {
-        pendingWrites?.cancelAndJoin()
-        entryDao.deleteDraft(draftId)
-    }
-
-    /** Deletes drafts untouched for [minAge]; recent ones may belong to an editor restored after process death. */
-    suspend fun sweepAbandonedDrafts(minAge: Duration = ABANDONED_DRAFT_MIN_AGE): Int =
-        entryDao.deleteDraftsUpdatedBefore(clock.millis() - minAge.toMillis())
-
     private fun validateDescription(description: String): String {
         val trimmed = description.trim()
         require(trimmed.isNotEmpty()) { "Item description must not be blank" }
         return trimmed
-    }
-
-    private fun validateUuid(uuid: String): String {
-        val trimmed = uuid.trim()
-        require(trimmed.isNotEmpty()) { "UUID must not be blank" }
-        return UUID.fromString(trimmed).toString()
-    }
-
-    private fun validateLocation(location: EntryLocation): EntryLocation {
-        val validated = validatePlaceFields(
-            label = location.label,
-            address = location.address,
-            latitude = location.latitude,
-            longitude = location.longitude,
-            osmType = location.osmType,
-            osmId = location.osmId
-        )
-        return location.copy(
-            label = validated.label,
-            address = validated.address
-        )
-    }
-
-    private fun validatePlaceFields(
-        label: String,
-        address: String?,
-        latitude: Double?,
-        longitude: Double?,
-        osmType: OsmElementType?,
-        osmId: Long?
-    ): ValidatedPlaceFields {
-        val trimmedLabel = label.trim()
-        require(trimmedLabel.isNotEmpty()) { "Location label must not be blank" }
-        val normalizedAddress = address?.trim()?.takeIf { it.isNotEmpty() }
-
-        require((latitude == null) == (longitude == null)) {
-            "Location latitude and longitude must either both be present or both be null"
-        }
-        if (latitude != null && longitude != null) {
-            require(OsmCoordinate.isValidLatitude(latitude)) {
-                "Location latitude must be within -90..90 (got $latitude)"
-            }
-            require(OsmCoordinate.isValidLongitude(longitude)) {
-                "Location longitude must be within -180..180 (got $longitude)"
-            }
-        }
-
-        require((osmType == null) == (osmId == null)) {
-            "Location OSM type and OSM id must either both be present or both be null"
-        }
-        if (osmId != null) {
-            require(osmId > 0L) { "Location OSM id must be positive (got $osmId)" }
-            require(latitude != null && longitude != null) {
-                "Locations with an OSM element must include coordinates"
-            }
-        }
-
-        return ValidatedPlaceFields(
-            label = trimmedLabel,
-            address = normalizedAddress,
-            latitude = latitude,
-            longitude = longitude,
-            osmType = osmType,
-            osmId = osmId
-        )
     }
 
     private fun validatePhotoFileNames(photoFileNames: List<String>): List<String> {
@@ -683,49 +455,6 @@ class EntryRepository(
         source = locationSource
     )
 
-    private fun EntryDraftEntity.toLocation(): EntryLocation? = toEntryLocation(
-        label = locationLabel,
-        address = locationAddress,
-        latitude = locationLatitude,
-        longitude = locationLongitude,
-        osmType = locationOsmType,
-        osmId = locationOsmId,
-        source = locationSource
-    )
-
-    private fun toEntryLocation(
-        label: String?,
-        address: String?,
-        latitude: Double?,
-        longitude: Double?,
-        osmType: String?,
-        osmId: Long?,
-        source: String?
-    ): EntryLocation? {
-        if (label == null) return null
-        return EntryLocation(
-            label = label,
-            address = address,
-            latitude = latitude,
-            longitude = longitude,
-            osmType = osmType?.let(OsmElementType::valueOf),
-            osmId = osmId,
-            source = source?.let(LocationSource::valueOf) ?: LocationSource.MANUAL
-        )
-    }
-
-    private fun SavedPlaceEntity.toDomain(): SavedPlace = SavedPlace(
-        id = id,
-        label = label,
-        address = address,
-        latitude = latitude,
-        longitude = longitude,
-        osmType = osmType?.let(OsmElementType::valueOf),
-        osmId = osmId,
-        createdAt = Instant.ofEpochMilli(createdAt),
-        updatedAt = Instant.ofEpochMilli(updatedAt)
-    )
-
     private data class ValidatedNewItem(
         val uuid: String,
         val type: ItemType,
@@ -743,26 +472,7 @@ class EntryRepository(
         val photoFileNames: List<String>
     )
 
-    private data class ValidatedPlaceFields(
-        val label: String,
-        val address: String?,
-        val latitude: Double?,
-        val longitude: Double?,
-        val osmType: OsmElementType?,
-        val osmId: Long?
-    )
-
     companion object {
         const val MAX_PHOTOS_PER_ITEM = 5
-        const val DEFAULT_RECENT_LOCATIONS_LIMIT = 10
-        val ABANDONED_DRAFT_MIN_AGE: Duration = Duration.ofHours(24)
-
-        private const val PHOTO_NAME_SEPARATOR = ","
-
-        internal fun encodePhotoFileNames(fileNames: List<String>): String =
-            fileNames.filter { it.isNotBlank() }.joinToString(PHOTO_NAME_SEPARATOR)
-
-        internal fun decodePhotoFileNames(raw: String): List<String> =
-            if (raw.isBlank()) emptyList() else raw.split(PHOTO_NAME_SEPARATOR).filter { it.isNotBlank() }
     }
 }

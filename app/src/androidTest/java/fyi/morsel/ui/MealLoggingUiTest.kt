@@ -22,6 +22,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import fyi.morsel.AppDependencies
 import fyi.morsel.MorselApp
+import fyi.morsel.data.EntryDraftRepository
 import fyi.morsel.data.EntryRepository
 import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.ItemType
@@ -29,6 +30,7 @@ import fyi.morsel.data.NewItemInput
 import fyi.morsel.data.Origin
 import fyi.morsel.data.OsmElementType
 import fyi.morsel.data.RoomTransactionRunner
+import fyi.morsel.data.SavedPlaceRepository
 import fyi.morsel.data.db.MorselDatabase
 import fyi.morsel.data.osm.OsmCoordinate
 import fyi.morsel.data.osm.OsmGeocodingClient
@@ -58,6 +60,8 @@ class MealLoggingUiTest {
 
     private lateinit var database: MorselDatabase
     private lateinit var repository: EntryRepository
+    private lateinit var draftRepository: EntryDraftRepository
+    private lateinit var savedPlaceRepository: SavedPlaceRepository
     private val fixedClock = Clock.fixed(Instant.parse("2026-11-21T12:00:00Z"), ZoneOffset.UTC)
 
     @Before
@@ -68,9 +72,21 @@ class MealLoggingUiTest {
             ApplicationProvider.getApplicationContext(),
             MorselDatabase::class.java
         ).build()
+        val txRunner = RoomTransactionRunner(database)
         repository = EntryRepository(
             entryDao = database.entryDao(),
-            transactionRunner = RoomTransactionRunner(database),
+            transactionRunner = txRunner,
+            clock = fixedClock,
+            entryDraftDao = database.entryDraftDao()
+        )
+        draftRepository = EntryDraftRepository(
+            entryDraftDao = database.entryDraftDao(),
+            transactionRunner = txRunner,
+            clock = fixedClock
+        )
+        savedPlaceRepository = SavedPlaceRepository(
+            savedPlaceDao = database.savedPlaceDao(),
+            transactionRunner = txRunner,
             clock = fixedClock
         )
     }
@@ -243,6 +259,8 @@ class MealLoggingUiTest {
                 MorselApp(
                     dependencies = AppDependencies(
                         entryRepository = repository,
+                        entryDraftRepository = draftRepository,
+                        savedPlaceRepository = savedPlaceRepository,
                         geocodingClient = geocoder,
                         clock = fixedClock
                     ),

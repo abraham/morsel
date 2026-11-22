@@ -40,6 +40,7 @@ internal fun EditorDestination(
             initialSlot = route.initialSlot,
             startWithNewItem = route.startWithNewItem,
             entryRepository = dependencies.entryRepository,
+            entryDraftRepository = dependencies.entryDraftRepository,
             photoStore = dependencies.photoStore,
             photoAnalyzer = dependencies.photoAnalyzer,
             aiPreferencesStore = dependencies.aiPreferencesStore,
@@ -134,7 +135,7 @@ internal fun EditorDestination(
         // Scoped to this editor entry, so it's created on first open and dropped with the editor.
         val pickerViewModel: LocationPickerViewModel = viewModel(
             factory = LocationPickerViewModel.factory(
-                entryRepository = dependencies.entryRepository,
+                savedPlaceRepository = dependencies.savedPlaceRepository,
                 geocodingClient = dependencies.geocodingClient,
                 deviceLocationProvider = dependencies.deviceLocationProvider
             )
