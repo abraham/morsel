@@ -1,9 +1,18 @@
 package fyi.morsel.data.ai
 
-enum class NpuVendor(val dispatchLibraryName: String) {
-    GOOGLE_TENSOR("libLiteRtDispatch_GoogleTensor.so"),
-    QUALCOMM_HEXAGON("libLiteRtDispatch_Qualcomm.so"),
-    MEDIATEK_NEUROPILOT("libLiteRtDispatch_Mediatek.so")
+enum class NpuVendor(val dispatchLibraryName: String, val compilerPluginLibraryName: String) {
+    GOOGLE_TENSOR(
+        dispatchLibraryName = "libLiteRtDispatch_GoogleTensor.so",
+        compilerPluginLibraryName = "libLiteRtCompilerPlugin_google_tensor.so"
+    ),
+    QUALCOMM_HEXAGON(
+        dispatchLibraryName = "libLiteRtDispatch_Qualcomm.so",
+        compilerPluginLibraryName = "libLiteRtCompilerPlugin_Qualcomm.so"
+    ),
+    MEDIATEK_NEUROPILOT(
+        dispatchLibraryName = "libLiteRtDispatch_MediaTek.so",
+        compilerPluginLibraryName = "libLiteRtCompilerPlugin_MediaTek.so"
+    )
 }
 
 enum class UnsupportedReason {

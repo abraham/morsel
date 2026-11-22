@@ -53,6 +53,14 @@ android {
         compose = true
     }
 
+    packaging {
+        jniLibs {
+            // LiteRT's Backend.NPU scans applicationInfo.nativeLibraryDir on disk for vendor dispatch
+            // shared libraries (libLiteRtDispatch_*.so), which requires extracting native libs on install.
+            useLegacyPackaging = true
+        }
+    }
+
     lint {
         warningsAsErrors = true
         abortOnError = true
@@ -103,6 +111,9 @@ dependencies {
     implementation(libs.androidx.exifinterface)
     implementation(libs.coil.compose)
     implementation(libs.litertlm.android)
+    implementation(libs.litert.npu.runtime.google.tensor)
+    implementation(libs.litert.npu.runtime.qualcomm)
+    implementation(libs.litert.npu.runtime.mediatek)
     implementation(libs.kotlinx.coroutines.android)
 
     ksp(libs.androidx.room.compiler)

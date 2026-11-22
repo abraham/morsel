@@ -240,7 +240,10 @@ data class GemmaModelArtifact(
 
 ### 5.1 Dependency & Manifest Configuration
 
-- **Dependency:** `com.google.ai.edge.litertlm:litertlm-android` (version `0.18.0` or later from Google Maven), plus vendor NPU dispatch libraries if packaged for Qualcomm/MediaTek NPU support.
+- **Dependencies:**
+  - `com.google.ai.edge.litertlm:litertlm-android` (`0.18.0` or later from Google Maven).
+  - Vendor LiteRT NPU runtime AARs from Google Maven (`com.google.ai.edge.litert:litert-npu-runtime-google-tensor`, `litert-npu-runtime-qualcomm`, `litert-npu-runtime-mediatek`, `2.4.0` or later), which ship `libLiteRtDispatch_*.so` and `libLiteRtCompilerPlugin_*.so` along with their optional `<uses-native-library android:required="false" />` declarations.
+- **Native library extraction:** `packaging { jniLibs { useLegacyPackaging = true } }` MUST be enabled in `app/build.gradle.kts` so Android extracts vendor dispatch `.so` libraries into `applicationInfo.nativeLibraryDir` where LiteRT's `Backend.NPU` directory loader can discover and `dlopen()` them.
 - **Manifest native library declarations** (inside `<application>`):
   - Include only the optional `<uses-native-library ... android:required="false" />` entries needed by the supported NPU/vision backends so installation is never restricted on devices without those libraries.
 
@@ -249,11 +252,9 @@ data class GemmaModelArtifact(
 Following LiteRT-LM's lifecycle mandates:
 
 1. **Single-owner thread:** A single dedicated background executor (`Executors.newSingleThreadExecutor().asCoroutineDispatcher()`) + `Mutex` MUST own every `Engine` and `Conversation` call (`initialize`, `createConversation`, `sendMessageAsync`, cancellation, and `close`).
-2. **Lazy initialization off main thread:** The `Engine` MUST NOT initialize at app startup. It initializes lazily on the first photo analysis request (or optional warm-up when entering `CaptureScreen`/`EditorScreen` if desired), using:
+2. **Lazy initialization off main thread with per-vendor NPU directory isolation:** The `Engine` MUST NOT initialize at app startup. It initializes lazily on the first photo analysis request using:
    - `modelPath = activeModelFile.absolutePath`
-   - `backend`:
-     - `Backend.GOOGLE_TENSOR()` on supported Google Tensor devices
-     - `Backend.NPU(nativeLibraryDir = context.applicationInfo.nativeLibraryDir)` on supported Qualcomm/MediaTek NPU devices
+   - `backend = Backend.NPU(nativeLibraryDir = isolatedVendorDir.absolutePath)`, where `isolatedVendorDir` (`noBackupFilesDir/ai_npu_libs/<vendor>/`) contains symlinks ONLY to the active vendor's `libLiteRtDispatch_*.so` and `libLiteRtCompilerPlugin_*.so` (filtering out other bundled vendors so LiteRT's directory scanner never loads the wrong SoC's dispatch library).
    - `visionBackend`: matched NPU vision backend (or `Backend.GPU()` where required by a model card's vision encoder subgraph, explicitly specified per `GemmaModelArtifact`!)
    - `maxNumTokens = artifact.maxNumTokens`
    - `maxNumImages = artifact.maxNumImages`

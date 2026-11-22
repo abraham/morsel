@@ -41,18 +41,20 @@ interface PhotoInferenceBackend {
     fun openEngine(artifact: GemmaModelArtifact, modelFile: File, cacheDir: File): PhotoInferenceEngine
 }
 
-class LiteRtLmPhotoInferenceBackend(private val nativeLibraryDir: String) : PhotoInferenceBackend {
+class LiteRtLmPhotoInferenceBackend(
+    private val nativeLibraryDir: String,
+    private val npuLibsRootDirectory: Lazy<File>
+) : PhotoInferenceBackend {
     override fun openEngine(artifact: GemmaModelArtifact, modelFile: File, cacheDir: File): PhotoInferenceEngine {
         cacheDir.mkdirs()
-        val backend = when (artifact.backendKind) {
-            NpuVendor.GOOGLE_TENSOR -> Backend.GOOGLE_TENSOR()
-
-            NpuVendor.QUALCOMM_HEXAGON,
-            NpuVendor.MEDIATEK_NEUROPILOT -> Backend.NPU(nativeLibraryDir = nativeLibraryDir)
-        }
+        val isolatedNpuDir = NpuRuntimeLibraryDirectory.prepare(
+            vendor = artifact.backendKind,
+            nativeLibraryDir = nativeLibraryDir,
+            rootDir = npuLibsRootDirectory.value
+        )
         val config = EngineConfig(
             modelPath = modelFile.absolutePath,
-            backend = backend,
+            backend = Backend.NPU(nativeLibraryDir = isolatedNpuDir.absolutePath),
             visionBackend = Backend.GPU(),
             maxNumTokens = artifact.maxNumTokens,
             maxNumImages = artifact.maxNumImages,

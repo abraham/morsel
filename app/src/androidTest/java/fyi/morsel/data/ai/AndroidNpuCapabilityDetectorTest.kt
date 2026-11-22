@@ -47,6 +47,10 @@ class AndroidNpuCapabilityDetectorTest {
                 (capability as NpuCapability.Unsupported).reason
             )
         }
+        // On arm64-v8a installs, all three bundled LiteRT NPU dispatch libraries are extracted into nativeLibraryDir.
+        if (DefaultNpuCapabilityDetector.ARM64_ABI in info.supported64BitAbis) {
+            assertEquals(NpuVendor.entries.toSet(), info.availableNpuRuntimes)
+        }
     }
 
     @Test
