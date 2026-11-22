@@ -36,6 +36,7 @@ internal fun LogDestination(
             clock = dependencies.clock,
             zoneId = zoneId,
             locale = locale,
+            signalEventCollector = dependencies.signalEventCollector,
             onFinalizeDelete = { deletedEntry ->
                 dependencies.photoStore?.deletePhotos(deletedEntry.allPhotoFileNames)
             }

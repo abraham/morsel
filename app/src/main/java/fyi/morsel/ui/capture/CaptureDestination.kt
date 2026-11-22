@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import fyi.morsel.AppDependencies
+import fyi.morsel.data.signals.SignalEntrySource
 import fyi.morsel.navigation.CaptureRoute
 import fyi.morsel.navigation.EditorRoute
 import fyi.morsel.navigation.LogHandoffViewModel
@@ -35,7 +36,9 @@ internal fun CaptureDestination(
             plannedEntryId = route.plannedEntryId,
             returnToEditor = route.returnToEditor,
             plannedEntryRepository = dependencies.plannedEntryRepository,
-            zoneId = zoneId
+            zoneId = zoneId,
+            entrySource = route.entrySource,
+            signalEventCollector = dependencies.signalEventCollector
         )
     )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -66,12 +69,18 @@ internal fun CaptureDestination(
         onRemovePhoto = viewModel::removePhoto,
         onSkip = {
             viewModel.discardCapturedPhotos()
+            val skippedSource = if (route.entrySource == SignalEntrySource.NOTIFICATION_DEEP_LINK) {
+                SignalEntrySource.NOTIFICATION_DEEP_LINK
+            } else {
+                SignalEntrySource.TEXT_FIRST
+            }
             onReplaceWithEditor(
                 EditorRoute(
                     entryId = null,
                     initialItemType = route.itemType,
                     initialSlot = route.initialSlot,
-                    plannedEntryId = route.plannedEntryId
+                    plannedEntryId = route.plannedEntryId,
+                    entrySource = skippedSource
                 )
             )
         },
@@ -85,7 +94,8 @@ internal fun CaptureDestination(
                         initialItemType = route.itemType,
                         initialSlot = route.initialSlot,
                         plannedEntryId = route.plannedEntryId,
-                        initialPhotoFileNames = fileNames
+                        initialPhotoFileNames = fileNames,
+                        entrySource = route.entrySource
                     )
                 )
             }

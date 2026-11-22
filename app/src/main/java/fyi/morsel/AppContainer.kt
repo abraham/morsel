@@ -208,7 +208,8 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             postReminder = { slot ->
                 MealReminderNotifications.postReminder(appContext, slot)
             },
-            clock = clock
+            clock = clock,
+            signalEventCollector = signalEventCollector
         )
     }
 

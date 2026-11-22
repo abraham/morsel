@@ -14,6 +14,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import fyi.morsel.data.EntrySlot
+import fyi.morsel.data.notifications.MealReminderSlot
+import fyi.morsel.data.signals.SignalEventDraft
 import fyi.morsel.navigation.AiSettingsRoute
 import fyi.morsel.navigation.CaptureRoute
 import fyi.morsel.navigation.CapturedPhotosNavResult
@@ -170,6 +172,11 @@ fun MorselApp(
     LaunchedEffect(logFoodTrigger) {
         if (logFoodTrigger <= 0) return@LaunchedEffect
         val targetSlot = logFoodSlot
+        if (targetSlot != null) {
+            dependencies.signalEventCollector.record(
+                SignalEventDraft.reminderTapped(MealReminderSlot.fromEntrySlot(targetSlot))
+            )
+        }
         if (!ReminderDestinationResolver.canOpenFrom(navController.currentBackStackEntry?.destination)) {
             onLogFoodTriggerConsumed()
             return@LaunchedEffect

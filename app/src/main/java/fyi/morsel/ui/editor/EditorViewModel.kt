@@ -23,7 +23,13 @@ import fyi.morsel.data.ai.AiPreferencesStore
 import fyi.morsel.data.ai.PhotoAnalyzer
 import fyi.morsel.data.photo.PhotoStore
 import fyi.morsel.data.photo.fitPhotos
+import fyi.morsel.data.signals.AiPrefillOutcome
+import fyi.morsel.data.signals.NoOpSignalEventCollector
+import fyi.morsel.data.signals.SignalEntrySource
+import fyi.morsel.data.signals.SignalEventCollector
+import fyi.morsel.data.signals.SignalEventDraft
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -136,7 +142,9 @@ class EditorViewModel(
     savedStateHandle: SavedStateHandle,
     private val plannedEntryId: Long? = null,
     private val plannedEntryRepository: PlannedEntryRepository? = null,
-    private val zoneId: ZoneId = ZoneId.systemDefault()
+    private val zoneId: ZoneId = ZoneId.systemDefault(),
+    private val entrySource: SignalEntrySource = SignalEntrySource.TEXT_FIRST,
+    private val signalEventCollector: SignalEventCollector = NoOpSignalEventCollector
 ) : ViewModel() {
     private val draftController = EditorDraftController(
         entryId = entryId,
@@ -221,7 +229,9 @@ class EditorViewModel(
                 )
             )
         },
-        onDraftDirty = ::persistDraft
+        onDraftDirty = ::persistDraft,
+        clock = clock,
+        signalEventCollector = signalEventCollector
     )
 
     init {
@@ -505,10 +515,19 @@ class EditorViewModel(
 
     fun onAcceptSuggestedItemType(itemIndex: Int = 0) {
         val suggested = _uiState.value.items.getOrNull(itemIndex)?.suggestedItemType ?: return
+        signalEventCollector.record(
+            SignalEventDraft.aiTypeSuggestionOutcome(itemType = suggested, accepted = true)
+        )
         onItemTypeChange(suggested, itemIndex)
     }
 
     fun onDismissSuggestedItemType(itemIndex: Int = 0) {
+        val suggested = _uiState.value.items.getOrNull(itemIndex)?.suggestedItemType
+        if (suggested != null) {
+            signalEventCollector.record(
+                SignalEventDraft.aiTypeSuggestionOutcome(itemType = suggested, accepted = false)
+            )
+        }
         _uiState.update { state ->
             if (itemIndex !in state.items.indices) return@update state
             state.copy(
@@ -521,6 +540,9 @@ class EditorViewModel(
 
     fun undoDescriptionReplace() {
         val pending = _uiState.value.pendingDescriptionUndo ?: return
+        _uiState.value.items.getOrNull(pending.itemIndex)?.let { item ->
+            photoAnalysisCoordinator.markRevertedByUndo(item.localId)
+        }
         _uiState.update { state ->
             if (pending.itemIndex !in state.items.indices) return@update state.copy(pendingDescriptionUndo = null)
             val updatedItems = state.items.mapIndexed { idx, item ->
@@ -628,6 +650,7 @@ class EditorViewModel(
                     photoStore?.deletePhotos(removedPhotoFileNames)
                 }
                 draftController.clearUncommittedPhotos()
+                recordSaveSignals(state)
                 val savedPlanId = loggedFromPlanId
                 if (savedPlanId != null) {
                     _events.send(EditorEvent.SavedFromPlan(savedPlanId))
@@ -654,7 +677,7 @@ class EditorViewModel(
         _uiState.update { it.copy(isSaving = true, actionError = null) }
         viewModelScope.launch {
             try {
-                draftController.closeDraftWithLock { draftId ->
+                val result = draftController.closeDraftWithLock { draftId ->
                     planRepo.logPlannedEntry(
                         plannedEntryId = planId,
                         zoneId = zoneId,
@@ -664,6 +687,19 @@ class EditorViewModel(
                 val toDelete = draftController.clearUncommittedPhotos()
                 if (toDelete.isNotEmpty()) {
                     photoStore?.deletePhotos(toDelete)
+                }
+                val loggedEntry = entryRepository.getEntry(result.entryId)
+                if (loggedEntry != null) {
+                    signalEventCollector.record(
+                        SignalEventDraft.entrySaved(
+                            primaryItemType = loggedEntry.items.firstOrNull()?.type ?: ItemType.FOOD,
+                            entrySource = entrySource,
+                            slot = loggedEntry.slot,
+                            logDelayMs = Duration.between(loggedEntry.consumedAt, loggedEntry.createdAt).toMillis(),
+                            itemCount = loggedEntry.items.size,
+                            hasLocation = loggedEntry.location != null
+                        )
+                    )
                 }
                 _events.send(EditorEvent.SavedFromPlan(planId))
             } catch (e: CancellationException) {
@@ -693,6 +729,13 @@ class EditorViewModel(
                     photoStore?.deletePhotos(uncommittedToDelete)
                 }
                 if (deleted != null) {
+                    signalEventCollector.record(
+                        SignalEventDraft.entryDeleted(
+                            primaryItemType = deleted.items.firstOrNull()?.type ?: ItemType.FOOD,
+                            slot = deleted.slot,
+                            itemCount = deleted.items.size
+                        )
+                    )
                     _events.send(EditorEvent.Deleted(deleted))
                 } else {
                     _events.send(EditorEvent.NotFound)
@@ -704,6 +747,50 @@ class EditorViewModel(
             } finally {
                 _uiState.update { it.copy(isSaving = false) }
             }
+        }
+    }
+
+    private fun recordSaveSignals(state: EditorUiState) {
+        val primaryItemType = state.items.firstOrNull()?.itemType ?: ItemType.FOOD
+        if (entryId == null) {
+            signalEventCollector.record(
+                SignalEventDraft.entrySaved(
+                    primaryItemType = primaryItemType,
+                    entrySource = entrySource,
+                    slot = state.slot,
+                    logDelayMs = Duration.between(state.consumedAt, clock.instant()).toMillis(),
+                    itemCount = state.items.size,
+                    hasLocation = state.location != null
+                )
+            )
+        } else {
+            signalEventCollector.record(
+                SignalEventDraft.entryEdited(
+                    primaryItemType = primaryItemType,
+                    slot = state.slot,
+                    itemCount = state.items.size,
+                    consumedAtChanged = state.consumedAt != initialConsumedAt
+                )
+            )
+        }
+
+        val prefillRecords = photoAnalysisCoordinator.consumePrefillRecords()
+        for (item in state.items) {
+            val record = prefillRecords[item.localId] ?: continue
+            val trimmed = item.description.trim()
+            val outcome = when {
+                record.revertedByUndo || trimmed.isEmpty() -> AiPrefillOutcome.AI_CLEARED
+                trimmed == record.generatedDescription -> AiPrefillOutcome.AI_ACCEPTED_UNCHANGED
+                else -> AiPrefillOutcome.AI_EDITED
+            }
+            signalEventCollector.record(
+                SignalEventDraft.aiPrefillOutcome(
+                    itemType = item.itemType,
+                    outcome = outcome,
+                    slot = state.slot,
+                    autoPrefill = record.autoPrefill
+                )
+            )
         }
     }
 
@@ -1011,7 +1098,9 @@ class EditorViewModel(
             clock: Clock = Clock.systemUTC(),
             plannedEntryId: Long? = null,
             plannedEntryRepository: PlannedEntryRepository? = null,
-            zoneId: ZoneId = ZoneId.systemDefault()
+            zoneId: ZoneId = ZoneId.systemDefault(),
+            entrySource: SignalEntrySource = SignalEntrySource.TEXT_FIRST,
+            signalEventCollector: SignalEventCollector = NoOpSignalEventCollector
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 EditorViewModel(
@@ -1030,7 +1119,9 @@ class EditorViewModel(
                     savedStateHandle = createSavedStateHandle(),
                     plannedEntryId = plannedEntryId,
                     plannedEntryRepository = plannedEntryRepository,
-                    zoneId = zoneId
+                    zoneId = zoneId,
+                    entrySource = entrySource,
+                    signalEventCollector = signalEventCollector
                 )
             }
         }

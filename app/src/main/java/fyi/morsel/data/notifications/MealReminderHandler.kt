@@ -1,5 +1,8 @@
 package fyi.morsel.data.notifications
 
+import fyi.morsel.data.signals.NoOpSignalEventCollector
+import fyi.morsel.data.signals.SignalEventCollector
+import fyi.morsel.data.signals.SignalEventDraft
 import java.time.Clock
 import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
@@ -22,7 +25,8 @@ class MealReminderHandler(
     private val scheduler: MealReminderScheduler,
     private val hasRecentFoodInWindow: suspend (windowStart: Instant, windowEnd: Instant) -> Boolean,
     private val postReminder: (MealReminderSlot) -> Unit,
-    private val clock: Clock = Clock.systemUTC()
+    private val clock: Clock = Clock.systemUTC(),
+    private val signalEventCollector: SignalEventCollector = NoOpSignalEventCollector
 ) {
     suspend fun onReminderTriggered(slot: MealReminderSlot, isDeviceLocked: Boolean) {
         val config = store.getSchedule().configFor(slot)
@@ -38,8 +42,19 @@ class MealReminderHandler(
             false
         }
 
-        if (!suppressed) {
+        if (suppressed) {
+            signalEventCollector.record(SignalEventDraft.reminderSuppressed(slot))
+        } else {
             postReminder(slot)
+            // Never attempt encrypted DB writes or unencrypted buffering while locked.
+            if (!isDeviceLocked) {
+                signalEventCollector.record(
+                    SignalEventDraft.reminderFired(
+                        slot = slot,
+                        exactAlarm = scheduler.canScheduleExactAlarms()
+                    )
+                )
+            }
         }
     }
 

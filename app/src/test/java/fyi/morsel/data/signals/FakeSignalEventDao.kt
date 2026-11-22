@@ -62,3 +62,11 @@ class FakeSignalEventDao(private val onInsert: (() -> Unit)? = null) : SignalEve
         state.value += 1
     }
 }
+
+class RecordingSignalEventCollector : SignalEventCollector {
+    val recorded = mutableListOf<SignalEventDraft>()
+
+    override fun record(event: SignalEventDraft) {
+        recorded += event
+    }
+}

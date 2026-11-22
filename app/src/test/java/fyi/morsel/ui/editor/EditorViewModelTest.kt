@@ -21,6 +21,9 @@ import fyi.morsel.data.TransactionRunner
 import fyi.morsel.data.photo.PassthroughPhotoProcessor
 import fyi.morsel.data.photo.PhotoStore
 import fyi.morsel.data.photo.PlaintextPhotoCipher
+import fyi.morsel.data.signals.RecordingSignalEventCollector
+import fyi.morsel.data.signals.SignalEntrySource
+import fyi.morsel.data.signals.SignalEventType
 import fyi.morsel.ui.MainDispatcherRule
 import fyi.morsel.ui.common.DateTimeFormatting
 import java.io.File
@@ -552,6 +555,56 @@ class EditorViewModelTest {
         assertFalse(added.exists())
         // The log screen offers Undo and only deletes saved photos once that window closes.
         assertTrue(saved.exists())
+    }
+
+    @Test
+    fun saveEditAndDelete_recordEntryLifecycleSignals() = runTest {
+        val signals = RecordingSignalEventCollector()
+        val createVm = EditorViewModel(
+            entryId = null,
+            initialItemType = ItemType.FOOD,
+            initialSlot = EntrySlot.BREAKFAST,
+            entryRepository = repository,
+            clock = clock,
+            savedStateHandle = SavedStateHandle(),
+            entrySource = SignalEntrySource.CAMERA_FIRST,
+            signalEventCollector = signals
+        )
+        createVm.onDescriptionChange("Oatmeal")
+        createVm.onConsumedAtChange(clock.instant().minusSeconds(600))
+        createVm.onLocationChange(EntryLocation(label = "Home", source = LocationSource.MANUAL))
+        createVm.save()
+        assertEquals(EditorEvent.Saved, createVm.events.first())
+
+        val savedSignal = signals.recorded.single()
+        assertEquals(SignalEventType.ENTRY_SAVED, savedSignal.eventType)
+        assertEquals(ItemType.FOOD, savedSignal.itemType)
+        assertEquals(SignalEntrySource.CAMERA_FIRST, savedSignal.entrySource)
+        assertEquals(EntrySlot.BREAKFAST, savedSignal.slot)
+        assertEquals(600_000L, savedSignal.durationMs)
+        assertEquals(1, savedSignal.countValue)
+        assertEquals(true, savedSignal.boolFlag)
+
+        val createdId = repository.observeEntries().first().single().id
+        val editVm = EditorViewModel(
+            entryId = createdId,
+            entryRepository = repository,
+            clock = clock,
+            savedStateHandle = SavedStateHandle(),
+            signalEventCollector = signals
+        )
+        editVm.onDescriptionChange("Oatmeal with berries")
+        editVm.onConsumedAtChange(clock.instant().minusSeconds(300))
+        editVm.save()
+        assertEquals(EditorEvent.Saved, editVm.events.first())
+
+        val editedSignal = signals.recorded[1]
+        assertEquals(SignalEventType.ENTRY_EDITED, editedSignal.eventType)
+        assertEquals(true, editedSignal.boolFlag)
+
+        editVm.delete()
+        assertTrue(editVm.events.first() is EditorEvent.Deleted)
+        assertEquals(SignalEventType.ENTRY_DELETED, signals.recorded[2].eventType)
     }
 
     private fun TestScope.createPhotoStore(photosDir: File) = PhotoStore(

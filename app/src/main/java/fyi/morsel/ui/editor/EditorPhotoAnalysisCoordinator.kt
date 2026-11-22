@@ -1,15 +1,28 @@
 package fyi.morsel.ui.editor
 
 import androidx.lifecycle.SavedStateHandle
+import fyi.morsel.data.ItemType
 import fyi.morsel.data.ai.AiPreferencesStore
 import fyi.morsel.data.ai.ItemTypeConfidence
 import fyi.morsel.data.ai.PhotoAnalysisResult
 import fyi.morsel.data.ai.PhotoAnalyzer
+import fyi.morsel.data.signals.NoOpSignalEventCollector
+import fyi.morsel.data.signals.SignalEventCollector
+import fyi.morsel.data.signals.SignalEventDraft
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+
+internal data class AiPrefillRecord(
+    val generatedDescription: String,
+    val autoPrefill: Boolean,
+    val revertedByUndo: Boolean = false
+)
 
 /**
  * Coordinates per-item on-device AI photo analysis for [EditorViewModel], including auto-prefill
@@ -26,14 +39,20 @@ internal class EditorPhotoAnalysisCoordinator(
     private val currentState: () -> EditorUiState,
     private val updateState: ((EditorUiState) -> EditorUiState) -> Unit,
     private val withUnsavedChanges: (EditorUiState) -> EditorUiState,
-    private val onDraftDirty: () -> Unit
+    private val onDraftDirty: () -> Unit,
+    private val clock: Clock = Clock.systemUTC(),
+    private val signalEventCollector: SignalEventCollector = NoOpSignalEventCollector
 ) {
+    private data class InFlightAnalysis(val startedAt: Instant, val itemType: ItemType)
+
     var aiAvailable: Boolean = false
         private set
 
     private var autoDescribeEnabled = true
     private val analysisJobsByLocalId = HashMap<Int, Job>()
     private val autoAnalysisInFlightByLocalId = HashSet<Int>()
+    private val inFlightByLocalId = HashMap<Int, InFlightAnalysis>()
+    private val prefillRecordsByLocalId = HashMap<Int, AiPrefillRecord>()
     private var nextDescriptionUndoId = 0L
     private val autoAnalyzedPhotoSets = LinkedHashSet<String>().apply {
         addAll(savedStateHandle.get<ArrayList<String>>(KEY_AUTO_ANALYZED_PHOTO_KEYS).orEmpty())
@@ -81,18 +100,21 @@ internal class EditorPhotoAnalysisCoordinator(
     fun onUserTypedDescription(localId: Int, description: String) {
         // User typing immediately cancels in-flight auto-prefill on that item so input is never overwritten.
         if (localId in autoAnalysisInFlightByLocalId && description.isNotBlank()) {
+            recordCancellationIfActive(localId, cancelledByTyping = true)
             cancelByLocalId(localId)
         }
     }
 
     fun cancel(itemIndex: Int) {
         val item = currentState().items.getOrNull(itemIndex) ?: return
+        recordCancellationIfActive(item.localId, cancelledByTyping = false)
         cancelByLocalId(item.localId)
     }
 
     fun cancelByLocalId(localId: Int) {
         analysisJobsByLocalId.remove(localId)?.cancel()
         autoAnalysisInFlightByLocalId.remove(localId)
+        inFlightByLocalId.remove(localId)
         updateState { state ->
             state.copy(
                 items = state.items.map { item ->
@@ -106,8 +128,35 @@ internal class EditorPhotoAnalysisCoordinator(
         analysisJobsByLocalId.values.forEach { it.cancel() }
         analysisJobsByLocalId.clear()
         autoAnalysisInFlightByLocalId.clear()
+        inFlightByLocalId.clear()
         updateState { state ->
             state.copy(items = state.items.map { it.copy(isAnalyzingPhotos = false) })
+        }
+    }
+
+    fun markRevertedByUndo(localId: Int) {
+        val existing = prefillRecordsByLocalId[localId] ?: return
+        prefillRecordsByLocalId[localId] = existing.copy(revertedByUndo = true)
+    }
+
+    fun consumePrefillRecords(): Map<Int, AiPrefillRecord> {
+        val snapshot = HashMap(prefillRecordsByLocalId)
+        prefillRecordsByLocalId.clear()
+        return snapshot
+    }
+
+    private fun recordCancellationIfActive(localId: Int, cancelledByTyping: Boolean) {
+        val job = analysisJobsByLocalId[localId]
+        val inFlight = inFlightByLocalId.remove(localId)
+        if (job?.isActive == true && inFlight != null) {
+            val elapsedMs = Duration.between(inFlight.startedAt, clock.instant()).toMillis()
+            signalEventCollector.record(
+                SignalEventDraft.aiPrefillCancelled(
+                    itemType = inFlight.itemType,
+                    elapsedMs = elapsedMs,
+                    cancelledByTyping = cancelledByTyping
+                )
+            )
         }
     }
 
@@ -137,7 +186,11 @@ internal class EditorPhotoAnalysisCoordinator(
     private fun startPhotoAnalysis(localId: Int, photoFileNames: List<String>, isManual: Boolean) {
         val analyzer = photoAnalyzer ?: return
         analysisJobsByLocalId.remove(localId)?.cancel()
-        val previousDescription = currentState().items.firstOrNull { it.localId == localId }?.description.orEmpty()
+        val currentItemSnapshot = currentState().items.firstOrNull { it.localId == localId }
+        val previousDescription = currentItemSnapshot?.description.orEmpty()
+        val initialItemType = currentItemSnapshot?.itemType ?: ItemType.FOOD
+        val startedAt = clock.instant()
+        inFlightByLocalId[localId] = InFlightAnalysis(startedAt = startedAt, itemType = initialItemType)
         if (!isManual) {
             autoAnalysisInFlightByLocalId.add(localId)
         } else {
@@ -164,11 +217,14 @@ internal class EditorPhotoAnalysisCoordinator(
                 when (val result = analyzer.analyze(photoFileNames, locale)) {
                     is PhotoAnalysisResult.Success -> {
                         val suggestion = result.suggestion
+                        val inferenceLatencyMs = Duration.between(startedAt, clock.instant()).toMillis()
                         var applied = false
+                        var appliedItemType = initialItemType
                         updateState { state ->
                             val itemIndex = state.items.indexOfFirst { it.localId == localId }
                             if (itemIndex < 0) return@updateState state
                             val currentItem = state.items[itemIndex]
+                            appliedItemType = currentItem.itemType
                             if (!isManual && currentItem.description.isNotBlank()) {
                                 return@updateState state.copy(
                                     items = state.items.mapIndexed { idx, item ->
@@ -208,7 +264,21 @@ internal class EditorPhotoAnalysisCoordinator(
                                 )
                             )
                         }
-                        if (applied) onDraftDirty()
+                        signalEventCollector.record(
+                            SignalEventDraft.aiPrefillGenerated(
+                                itemType = appliedItemType,
+                                inferenceLatencyMs = inferenceLatencyMs,
+                                photosAnalyzed = photoFileNames.size,
+                                autoPrefill = !isManual
+                            )
+                        )
+                        if (applied) {
+                            prefillRecordsByLocalId[localId] = AiPrefillRecord(
+                                generatedDescription = suggestion.description.trim(),
+                                autoPrefill = !isManual
+                            )
+                            onDraftDirty()
+                        }
                     }
 
                     PhotoAnalysisResult.NoFoodDetected -> {
@@ -252,6 +322,7 @@ internal class EditorPhotoAnalysisCoordinator(
                 }
             } finally {
                 autoAnalysisInFlightByLocalId.remove(localId)
+                inFlightByLocalId.remove(localId)
                 updateState { state ->
                     state.copy(
                         items = state.items.map { item ->

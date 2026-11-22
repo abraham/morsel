@@ -7,6 +7,8 @@ import fyi.morsel.data.ItemType
 import fyi.morsel.data.MutableClock
 import fyi.morsel.data.NewItemInput
 import fyi.morsel.data.RecordingTransactionRunner
+import fyi.morsel.data.signals.RecordingSignalEventCollector
+import fyi.morsel.data.signals.SignalEventType
 import fyi.morsel.ui.MainDispatcherRule
 import fyi.morsel.ui.common.DayHeaderLabel
 import java.time.Duration
@@ -302,5 +304,37 @@ class LogViewModelTest {
         assertEquals(olderDate, viewModel.uiState.value.anchorDate)
 
         collector.cancel()
+    }
+
+    @Test
+    fun deleteAndUndo_recordEntryDeletedAndEntryDeleteUndoneSignals() = runTest {
+        val signals = RecordingSignalEventCollector()
+        val vm = LogViewModel(
+            entryRepository = repository,
+            clock = clock,
+            zoneId = chicagoZone,
+            locale = Locale.US,
+            computationDispatcher = UnconfinedTestDispatcher(testScheduler),
+            signalEventCollector = signals
+        )
+        val entryId = repository.createEntry(
+            slot = EntrySlot.LUNCH,
+            items = listOf(
+                NewItemInput(type = ItemType.FOOD, description = "Soup"),
+                NewItemInput(type = ItemType.DRINK, description = "Tea")
+            )
+        )
+
+        vm.deleteEntry(entryId)
+        vm.undoDelete()
+
+        assertEquals(
+            listOf(SignalEventType.ENTRY_DELETED, SignalEventType.ENTRY_DELETE_UNDONE),
+            signals.recorded.map { it.eventType }
+        )
+        assertEquals(ItemType.FOOD, signals.recorded[0].itemType)
+        assertEquals(EntrySlot.LUNCH, signals.recorded[0].slot)
+        assertEquals(2, signals.recorded[0].countValue)
+        assertEquals(2, signals.recorded[1].countValue)
     }
 }
