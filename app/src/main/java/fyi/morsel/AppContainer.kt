@@ -7,6 +7,18 @@ import fyi.morsel.data.EncryptedStorage
 import fyi.morsel.data.ItemRepository
 import fyi.morsel.data.RoomTransactionRunner
 import fyi.morsel.data.StorageStatus
+import fyi.morsel.data.ai.AiPreferencesStore
+import fyi.morsel.data.ai.AndroidDeviceHardwareInfoProvider
+import fyi.morsel.data.ai.AndroidDownloadManagerClient
+import fyi.morsel.data.ai.AndroidPhotoImagePreparer
+import fyi.morsel.data.ai.DefaultNpuCapabilityDetector
+import fyi.morsel.data.ai.GemmaModelDownloader
+import fyi.morsel.data.ai.GemmaPhotoAnalyzer
+import fyi.morsel.data.ai.LiteRtLmPhotoInferenceBackend
+import fyi.morsel.data.ai.NpuCapabilityDetector
+import fyi.morsel.data.ai.NpuRuntimeLibraryDirectory
+import fyi.morsel.data.ai.PhotoAnalyzer
+import fyi.morsel.data.ai.SharedPreferencesAiPreferencesStore
 import fyi.morsel.data.db.DatabaseKeyProvider
 import fyi.morsel.data.db.MorselDatabase
 import fyi.morsel.data.location.AndroidDeviceLocationProvider
@@ -127,6 +139,40 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
         AndroidDeviceLocationProvider(appContext)
     }
 
+    val npuCapabilityDetector: NpuCapabilityDetector by lazy {
+        val hardwareInfoProvider = AndroidDeviceHardwareInfoProvider(appContext)
+        DefaultNpuCapabilityDetector(hardwareInfoProvider = hardwareInfoProvider::load)
+    }
+
+    val aiPreferencesStore: AiPreferencesStore by lazy {
+        SharedPreferencesAiPreferencesStore(appContext)
+    }
+
+    val gemmaModelDownloader: GemmaModelDownloader by lazy {
+        GemmaModelDownloader(
+            modelsDirectory = GemmaModelDownloader.modelsDirectory(appContext),
+            cacheDirectory = GemmaModelDownloader.cacheDirectory(appContext),
+            preferencesStore = aiPreferencesStore,
+            downloadClient = AndroidDownloadManagerClient(appContext),
+            isMeteredNetwork = { GemmaModelDownloader.isActiveNetworkMetered(appContext) }
+        )
+    }
+
+    private val npuLibsRootDirectory = NpuRuntimeLibraryDirectory.rootDirectory(appContext)
+
+    val photoAnalyzer: PhotoAnalyzer by lazy {
+        GemmaPhotoAnalyzer(
+            npuCapabilityDetector = npuCapabilityDetector,
+            downloader = gemmaModelDownloader,
+            cacheDirectory = GemmaModelDownloader.cacheDirectory(appContext),
+            imagePreparer = AndroidPhotoImagePreparer(photoStore),
+            backend = LiteRtLmPhotoInferenceBackend(
+                nativeLibraryDir = appContext.applicationInfo.nativeLibraryDir.orEmpty(),
+                npuLibsRootDirectory = npuLibsRootDirectory
+            )
+        )
+    }
+
     val storage = EncryptedStorage(
         openDatabase = { database.openHelper.writableDatabase },
         loadPhotoKeys = { photoCipher.warmUp() },
@@ -141,7 +187,12 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             photoKeysetSource.destroy()
             photoCipher.reset()
             photosDirectory.value.deleteRecursively()
-            runBlocking { mealReminderScheduler.cancelAllAndClear() }
+            npuLibsRootDirectory.value.deleteRecursively()
+            runBlocking {
+                mealReminderScheduler.cancelAllAndClear()
+                photoAnalyzer.unloadAndAwait()
+                gemmaModelDownloader.clearAll()
+            }
         }
     )
 

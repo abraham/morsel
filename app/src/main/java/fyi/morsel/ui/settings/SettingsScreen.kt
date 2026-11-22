@@ -14,6 +14,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -23,6 +24,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -33,12 +35,24 @@ import fyi.morsel.R
 import fyi.morsel.ui.common.MaxContentWidth
 import fyi.morsel.ui.theme.MorselTheme
 
+sealed interface SettingsAiStatus {
+    data object Checking : SettingsAiStatus
+    data object NotDownloaded : SettingsAiStatus
+    data class Downloading(val percent: Int) : SettingsAiStatus
+    data object Verifying : SettingsAiStatus
+    data object ReadyAuto : SettingsAiStatus
+    data object ReadyManual : SettingsAiStatus
+    data object Unavailable : SettingsAiStatus
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     enabledReminderCount: Int,
     notificationsBlocked: Boolean,
+    aiStatus: SettingsAiStatus,
     onOpenMealNotifications: () -> Unit,
+    onOpenAiSettings: () -> Unit,
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -52,6 +66,15 @@ fun SettingsScreen(
             enabledReminderCount,
             enabledReminderCount
         )
+    }
+    val aiSummaryText = when (aiStatus) {
+        SettingsAiStatus.Checking -> stringResource(R.string.settings_ai_checking)
+        SettingsAiStatus.NotDownloaded -> stringResource(R.string.settings_ai_not_downloaded)
+        is SettingsAiStatus.Downloading -> stringResource(R.string.settings_ai_downloading, aiStatus.percent)
+        SettingsAiStatus.Verifying -> stringResource(R.string.settings_ai_verifying)
+        SettingsAiStatus.ReadyAuto -> stringResource(R.string.settings_ai_ready_auto)
+        SettingsAiStatus.ReadyManual -> stringResource(R.string.settings_ai_ready_manual)
+        SettingsAiStatus.Unavailable -> stringResource(R.string.settings_ai_unavailable)
     }
 
     Scaffold(
@@ -81,48 +104,87 @@ fun SettingsScreen(
                 .padding(innerPadding),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Row(
+            SettingsRow(
+                title = stringResource(R.string.settings_meal_notifications_title),
+                summary = summaryText,
+                isErrorSummary = notificationsBlocked && enabledReminderCount > 0,
+                icon = {
+                    Icon(
+                        imageVector = Icons.Filled.Notifications,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                },
+                onClick = onOpenMealNotifications
+            )
+            HorizontalDivider(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = MaxContentWidth)
-                    .defaultMinSize(minHeight = 64.dp)
-                    .clickable(role = Role.Button, onClick = onOpenMealNotifications)
-                    .semantics(mergeDescendants = true) {}
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Notifications,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.settings_meal_notifications_title),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface
+                    .padding(horizontal = 16.dp),
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
+            SettingsRow(
+                title = stringResource(R.string.settings_ai_title),
+                summary = aiSummaryText,
+                isErrorSummary = false,
+                icon = {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_sparkle),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Text(
-                        text = summaryText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (notificationsBlocked && enabledReminderCount > 0) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        }
-                    )
-                }
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+                },
+                onClick = onOpenAiSettings
+            )
         }
+    }
+}
+
+@Composable
+private fun SettingsRow(
+    title: String,
+    summary: String,
+    isErrorSummary: Boolean,
+    icon: @Composable () -> Unit,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = MaxContentWidth)
+            .defaultMinSize(minHeight = 64.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics(mergeDescendants = true) {}
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        icon()
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = summary,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (isErrorSummary) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            )
+        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
@@ -133,7 +195,9 @@ private fun SettingsScreenPreview() {
         SettingsScreen(
             enabledReminderCount = 2,
             notificationsBlocked = false,
+            aiStatus = SettingsAiStatus.ReadyAuto,
             onOpenMealNotifications = {},
+            onOpenAiSettings = {},
             onNavigateBack = {}
         )
     }

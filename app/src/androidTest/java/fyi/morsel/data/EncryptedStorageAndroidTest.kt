@@ -3,15 +3,28 @@ package fyi.morsel.data
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import fyi.morsel.data.ai.AiPreferences
+import fyi.morsel.data.ai.GemmaModelArtifact
+import fyi.morsel.data.ai.GemmaModelDownloader
+import fyi.morsel.data.ai.ModelDownloadClient
+import fyi.morsel.data.ai.PhotoAnalysisResult
+import fyi.morsel.data.ai.PhotoAnalyzer
+import fyi.morsel.data.ai.SharedPreferencesAiPreferencesStore
+import fyi.morsel.data.ai.SystemDownloadProgress
+import fyi.morsel.data.ai.SystemDownloadStatus
 import fyi.morsel.data.db.DatabaseKeyProvider
 import fyi.morsel.data.db.ItemEntity
 import fyi.morsel.data.db.MorselDatabase
 import fyi.morsel.data.photo.TinkStreamingPhotoCipher
 import java.io.File
+import java.util.Locale
+import java.util.UUID
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -113,5 +126,84 @@ class EncryptedStorageAndroidTest {
 
         assertEquals(StorageStatus.Failed(unrecoverable = true), photoOnlyStorage.status.value)
         assertTrue(File(fixture.photosDir, "photo.enc").exists())
+    }
+
+    @Test
+    fun reset_unloadsAnalyzerCancelsPendingDownloadsAndWipesAiArtifactsAndPrefs() = runTest {
+        val aiRoot = File(context.cacheDir, "ai_reset_test_${UUID.randomUUID()}").apply { mkdirs() }
+        val modelsDir = File(aiRoot, "ai_models").apply { mkdirs() }
+        val cacheDir = File(aiRoot, "ai_cache").apply { mkdirs() }
+        val npuLibsDir = File(aiRoot, "ai_npu_libs").apply { mkdirs() }
+        val prefsName = "ai_reset_prefs_${UUID.randomUUID()}"
+        try {
+            File(modelsDir, "gemma.litertlm").writeBytes(byteArrayOf(1, 2, 3))
+            File(cacheDir, "compiled.cache").writeBytes(byteArrayOf(4, 5, 6))
+            File(npuLibsDir, "google_tensor").mkdirs()
+
+            val prefsStore = SharedPreferencesAiPreferencesStore(context, prefsName = prefsName)
+            prefsStore.setWifiOnlyDownload(false)
+            prefsStore.setAutoDescribePhotos(false)
+            prefsStore.setInstalledArtifactId("gemma-4-e2b-it-google-tensor-g5")
+            prefsStore.setPendingDownload(123L, "gemma-4-e2b-it-google-tensor-g5")
+
+            val removedDownloadIds = ArrayList<Long>()
+            val downloader = GemmaModelDownloader(
+                modelsDirectory = lazyOf(modelsDir),
+                cacheDirectory = lazyOf(cacheDir),
+                preferencesStore = prefsStore,
+                downloadClient = object : ModelDownloadClient {
+                    override fun enqueue(
+                        artifact: GemmaModelArtifact,
+                        destinationRelativePath: String,
+                        allowMetered: Boolean
+                    ): Long = 1L
+
+                    override fun query(downloadId: Long): SystemDownloadProgress =
+                        SystemDownloadProgress(downloadId, SystemDownloadStatus.NOT_FOUND, 0L, 0L)
+
+                    override fun remove(downloadId: Long) {
+                        removedDownloadIds += downloadId
+                    }
+                }
+            )
+            var unloaded = false
+            val analyzer = object : PhotoAnalyzer {
+                override suspend fun isAvailable(): Boolean = true
+                override suspend fun analyze(photoFileNames: List<String>, locale: Locale): PhotoAnalysisResult =
+                    PhotoAnalysisResult.Unavailable
+                override fun unload() {
+                    unloaded = true
+                }
+                override suspend fun unloadAndAwait() {
+                    unloaded = true
+                }
+            }
+
+            // Mirrors AppContainer.storage.wipe's AI cleanup sequence.
+            val aiResetStorage = EncryptedStorage(
+                openDatabase = {},
+                loadPhotoKeys = {},
+                wipe = {
+                    npuLibsDir.deleteRecursively()
+                    runBlocking {
+                        analyzer.unloadAndAwait()
+                        downloader.clearAll()
+                    }
+                }
+            )
+
+            aiResetStorage.reset()
+
+            assertEquals(StorageStatus.Ready, aiResetStorage.status.value)
+            assertTrue(unloaded)
+            assertEquals(listOf(123L), removedDownloadIds)
+            assertFalse(modelsDir.exists())
+            assertFalse(cacheDir.exists())
+            assertFalse(npuLibsDir.exists())
+            assertEquals(AiPreferences(), prefsStore.getPreferences())
+        } finally {
+            aiRoot.deleteRecursively()
+            context.deleteSharedPreferences(prefsName)
+        }
     }
 }

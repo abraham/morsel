@@ -27,6 +27,15 @@ import coil3.ImageLoader
 import fyi.morsel.data.ItemRepository
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.LogItem
+import fyi.morsel.data.ai.AiModelCatalog
+import fyi.morsel.data.ai.AiPreferencesStore
+import fyi.morsel.data.ai.GemmaModelDownloader
+import fyi.morsel.data.ai.InMemoryAiPreferencesStore
+import fyi.morsel.data.ai.ModelDownloadState
+import fyi.morsel.data.ai.NpuCapability
+import fyi.morsel.data.ai.NpuCapabilityDetector
+import fyi.morsel.data.ai.PhotoAnalyzer
+import fyi.morsel.data.ai.UnsupportedReason
 import fyi.morsel.data.location.DeviceLocationProvider
 import fyi.morsel.data.notifications.InMemoryMealReminderStore
 import fyi.morsel.data.notifications.MealReminderNotifications
@@ -44,13 +53,17 @@ import fyi.morsel.ui.location.LocationPickerSheet
 import fyi.morsel.ui.location.LocationPickerViewModel
 import fyi.morsel.ui.log.LogScreen
 import fyi.morsel.ui.log.LogViewModel
+import fyi.morsel.ui.settings.AiSettingsScreen
+import fyi.morsel.ui.settings.AiSettingsViewModel
 import fyi.morsel.ui.settings.MealNotificationsScreen
 import fyi.morsel.ui.settings.MealNotificationsViewModel
+import fyi.morsel.ui.settings.SettingsAiStatus
 import fyi.morsel.ui.settings.SettingsScreen
 import fyi.morsel.ui.settings.openAppNotificationSettings
 import fyi.morsel.ui.settings.openExactAlarmSettings
 import java.time.Clock
 import java.time.ZoneId
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -81,6 +94,9 @@ data object SettingsRoute
 @Serializable
 data object MealNotificationsRoute
 
+@Serializable
+data object AiSettingsRoute
+
 private const val CAPTURED_PHOTOS_RESULT_KEY = "captured_photos_result"
 
 /**
@@ -109,6 +125,16 @@ fun MorselApp(
     deviceLocationProvider: DeviceLocationProvider? = null,
     mealReminderStore: MealReminderStore = remember { InMemoryMealReminderStore() },
     mealReminderScheduler: MealReminderScheduler? = null,
+    npuCapabilityDetector: NpuCapabilityDetector = remember {
+        object : NpuCapabilityDetector {
+            override suspend fun detect(): NpuCapability =
+                NpuCapability.Unsupported(socModel = null, reason = UnsupportedReason.UNSUPPORTED_SOC)
+        }
+    },
+    aiPreferencesStore: AiPreferencesStore = remember { InMemoryAiPreferencesStore() },
+    gemmaModelDownloader: GemmaModelDownloader? = null,
+    photoAnalyzer: PhotoAnalyzer? = null,
+    aiDownloadScope: CoroutineScope? = null,
     logFoodTrigger: Int = 0,
     onLogFoodTriggerConsumed: () -> Unit = {},
     clock: Clock = Clock.systemUTC(),
@@ -126,7 +152,8 @@ fun MorselApp(
         val canOpenLogFood = currentDestination == null ||
             currentDestination.hasRoute<LogRoute>() ||
             currentDestination.hasRoute<SettingsRoute>() ||
-            currentDestination.hasRoute<MealNotificationsRoute>()
+            currentDestination.hasRoute<MealNotificationsRoute>() ||
+            currentDestination.hasRoute<AiSettingsRoute>()
         if (!canOpenLogFood) return@LaunchedEffect
 
         if (photoStore != null) {
@@ -286,12 +313,16 @@ fun MorselApp(
 
         composable<EditorRoute> { backStackEntry ->
             val route = backStackEntry.toRoute<EditorRoute>()
+            val locale = LocalLocale.current.platformLocale
             val viewModel: EditorViewModel = viewModel(
                 factory = EditorViewModel.factory(
                     itemId = route.itemId,
                     initialItemType = route.initialItemType,
                     itemRepository = itemRepository,
                     photoStore = photoStore,
+                    photoAnalyzer = photoAnalyzer,
+                    aiPreferencesStore = aiPreferencesStore,
+                    locale = locale,
                     initialPhotoFileNames = route.initialPhotoFileNames,
                     clock = clock
                 )
@@ -355,7 +386,13 @@ fun MorselApp(
                 onDiscardAndNavigateBack = {
                     viewModel.discardDraft()
                     navController.popBackStack()
-                }
+                },
+                onDescribePhotos = viewModel::describePhotos,
+                onCancelPhotoAnalysis = viewModel::cancelPhotoAnalysis,
+                onAcceptSuggestedItemType = viewModel::onAcceptSuggestedItemType,
+                onDismissSuggestedItemType = viewModel::onDismissSuggestedItemType,
+                onUndoDescriptionReplace = viewModel::undoDescriptionReplace,
+                onDismissDescriptionUndo = viewModel::dismissDescriptionUndo
             )
 
             if (showLocationPicker) {
@@ -386,12 +423,26 @@ fun MorselApp(
             val context = LocalContext.current
             val lifecycleOwner = LocalLifecycleOwner.current
             val schedule by mealReminderStore.schedule.collectAsStateWithLifecycle()
+            val aiPrefs by aiPreferencesStore.preferences.collectAsStateWithLifecycle()
+            val fallbackDownloadState = remember { MutableStateFlow<ModelDownloadState>(ModelDownloadState.Idle) }
+            val downloadState by (gemmaModelDownloader?.state ?: fallbackDownloadState).collectAsStateWithLifecycle()
+            var npuCapability by remember(npuCapabilityDetector) { mutableStateOf<NpuCapability?>(null) }
             var notificationsAllowed by remember(context) {
                 mutableStateOf(MealReminderNotifications.areNotificationsEnabled(context))
             }
 
-            LaunchedEffect(mealReminderStore) {
+            LaunchedEffect(mealReminderStore, aiPreferencesStore, npuCapabilityDetector, gemmaModelDownloader) {
                 mealReminderStore.getSchedule()
+                aiPreferencesStore.getPreferences()
+                val detected = npuCapabilityDetector.detect()
+                npuCapability = detected
+                val artifact = (detected as? NpuCapability.Supported)?.let(AiModelCatalog::findForCapability)
+                if (artifact != null && gemmaModelDownloader != null) {
+                    val current = gemmaModelDownloader.state.value
+                    if (current !is ModelDownloadState.Downloading && current !is ModelDownloadState.Verifying) {
+                        gemmaModelDownloader.refreshInstalledState(artifact)
+                    }
+                }
             }
 
             DisposableEffect(lifecycleOwner, context) {
@@ -404,11 +455,38 @@ fun MorselApp(
                 onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
             }
 
+            val aiStatus = when (npuCapability) {
+                null -> SettingsAiStatus.Checking
+
+                is NpuCapability.Unsupported -> SettingsAiStatus.Unavailable
+
+                is NpuCapability.Supported -> when (val dl = downloadState) {
+                    is ModelDownloadState.Downloading -> SettingsAiStatus.Downloading((dl.progress * 100f).toInt())
+
+                    is ModelDownloadState.Verifying -> SettingsAiStatus.Verifying
+
+                    is ModelDownloadState.Ready -> if (aiPrefs.autoDescribePhotos) {
+                        SettingsAiStatus.ReadyAuto
+                    } else {
+                        SettingsAiStatus.ReadyManual
+                    }
+
+                    ModelDownloadState.Idle,
+                    is ModelDownloadState.Failed -> SettingsAiStatus.NotDownloaded
+                }
+            }
+
             SettingsScreen(
                 enabledReminderCount = schedule.enabledCount,
                 notificationsBlocked = !notificationsAllowed,
+                aiStatus = aiStatus,
                 onOpenMealNotifications = {
                     navController.navigate(MealNotificationsRoute) {
+                        launchSingleTop = true
+                    }
+                },
+                onOpenAiSettings = {
+                    navController.navigate(AiSettingsRoute) {
                         launchSingleTop = true
                     }
                 },
@@ -445,6 +523,34 @@ fun MorselApp(
                 onRefreshSystemState = viewModel::onSystemStateRefreshed,
                 onOpenNotificationSettings = { openAppNotificationSettings(context) },
                 onOpenExactAlarmSettings = { openExactAlarmSettings(context) },
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable<AiSettingsRoute> {
+            val viewModel: AiSettingsViewModel = viewModel(
+                factory = AiSettingsViewModel.factory(
+                    npuCapabilityDetector = npuCapabilityDetector,
+                    preferencesStore = aiPreferencesStore,
+                    downloader = gemmaModelDownloader,
+                    downloadScope = aiDownloadScope,
+                    onBeforeDeleteModel = { photoAnalyzer?.unloadAndAwait() }
+                )
+            )
+            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+            AiSettingsScreen(
+                uiState = uiState,
+                onDownloadClick = { viewModel.onDownloadClick() },
+                onConfirmMeteredDownload = viewModel::onConfirmMeteredDownload,
+                onDismissMeteredDialog = viewModel::onDismissMeteredDialog,
+                onCancelDownload = viewModel::onCancelDownload,
+                onWifiOnlyChange = viewModel::onWifiOnlyChange,
+                onAutoDescribeChange = viewModel::onAutoDescribeChange,
+                onRequestDeleteModel = viewModel::onRequestDeleteModel,
+                onConfirmDeleteModel = viewModel::onConfirmDeleteModel,
+                onDismissDeleteDialog = viewModel::onDismissDeleteDialog,
+                onRefreshStorage = viewModel::onRefreshStorageAvailability,
                 onNavigateBack = { navController.popBackStack() }
             )
         }

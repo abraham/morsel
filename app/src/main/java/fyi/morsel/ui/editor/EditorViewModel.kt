@@ -13,11 +13,16 @@ import fyi.morsel.data.ItemLocation
 import fyi.morsel.data.ItemRepository
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.LogItem
+import fyi.morsel.data.ai.AiPreferencesStore
+import fyi.morsel.data.ai.ItemTypeConfidence
+import fyi.morsel.data.ai.PhotoAnalysisResult
+import fyi.morsel.data.ai.PhotoAnalyzer
 import fyi.morsel.data.photo.PhotoStore
 import fyi.morsel.data.photo.fitPhotos
 import java.time.Clock
 import java.time.Instant
 import java.time.temporal.ChronoUnit
+import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -33,6 +38,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+enum class PhotoAnalysisError {
+    NoFoodDetected,
+    Failed
+}
+
+data class DescriptionUndoEvent(val eventId: Long, val previousDescription: String)
+
 data class EditorUiState(
     val isEditMode: Boolean,
     val isLoading: Boolean,
@@ -47,7 +59,12 @@ data class EditorUiState(
     val updatedAt: Instant? = null,
     val photoFileNames: List<String> = emptyList(),
     val hasUnsavedChanges: Boolean = false,
-    val actionError: EditorActionError? = null
+    val actionError: EditorActionError? = null,
+    val canAnalyzePhotos: Boolean = false,
+    val isAnalyzingPhotos: Boolean = false,
+    val photoAnalysisError: PhotoAnalysisError? = null,
+    val suggestedItemType: ItemType? = null,
+    val pendingDescriptionUndo: DescriptionUndoEvent? = null
 ) {
     val remainingPhotoSlots: Int
         get() = (ItemRepository.MAX_PHOTOS_PER_ITEM - photoFileNames.size).coerceAtLeast(0)
@@ -75,6 +92,9 @@ class EditorViewModel(
     private val initialItemType: ItemType = ItemType.FOOD,
     private val itemRepository: ItemRepository,
     private val photoStore: PhotoStore? = null,
+    private val photoAnalyzer: PhotoAnalyzer? = null,
+    private val aiPreferencesStore: AiPreferencesStore? = null,
+    private val locale: Locale = Locale.getDefault(),
     initialPhotoFileNames: List<String> = emptyList(),
     private val clock: Clock = Clock.systemUTC(),
     private val savedStateHandle: SavedStateHandle
@@ -141,6 +161,13 @@ class EditorViewModel(
     private val draftWrites = MutableStateFlow<ItemDraft?>(null)
     private val draftMutex = Mutex()
     private var draftClosed = false
+    private var aiAvailable = false
+    private var autoDescribeEnabled = true
+    private var analysisJob: Job? = null
+    private var isAutoAnalysisInFlight = false
+    private var nextDescriptionUndoId = 0L
+    private var lastAutoAnalyzedPhotos: List<String> =
+        savedStateHandle.get<ArrayList<String>>(KEY_AUTO_ANALYZED_PHOTOS).orEmpty()
     private val draftWriter: Job = viewModelScope.launch {
         draftWrites.filterNotNull().collect { draft ->
             draftMutex.withLock {
@@ -163,12 +190,37 @@ class EditorViewModel(
         } else if (isRestoredSession) {
             restoreNewItemDraft()
         }
+        if (photoAnalyzer != null) {
+            viewModelScope.launch {
+                val available = try {
+                    photoAnalyzer.isAvailable()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    false
+                }
+                val prefs = try {
+                    aiPreferencesStore?.getPreferences()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+                aiAvailable = available
+                autoDescribeEnabled = prefs?.autoDescribePhotos ?: true
+                _uiState.update { state ->
+                    state.copy(canAnalyzePhotos = available && state.photoFileNames.isNotEmpty())
+                }
+                maybeStartAutoAnalysis()
+            }
+        }
     }
 
     fun onItemTypeChange(itemType: ItemType) {
         _uiState.update { state ->
             state.copy(
                 itemType = itemType,
+                suggestedItemType = null,
                 hasUnsavedChanges = hasChanges(
                     itemType = itemType,
                     description = state.description,
@@ -182,9 +234,15 @@ class EditorViewModel(
     }
 
     fun onDescriptionChange(description: String) {
+        // User typing immediately cancels in-flight auto-prefill so user input is never overwritten.
+        if (isAutoAnalysisInFlight && description.isNotBlank()) {
+            cancelPhotoAnalysis()
+        }
         _uiState.update { state ->
             state.copy(
                 description = description,
+                photoAnalysisError = null,
+                pendingDescriptionUndo = null,
                 hasUnsavedChanges = hasChanges(
                     itemType = state.itemType,
                     description = description,
@@ -260,6 +318,7 @@ class EditorViewModel(
                 photoFileNames = updatedPhotos,
                 isImportingPhoto = if (finishesPickerImport) false else state.isImportingPhoto,
                 photoImportError = importFailed,
+                canAnalyzePhotos = aiAvailable && updatedPhotos.isNotEmpty(),
                 hasUnsavedChanges = hasChanges(
                     itemType = state.itemType,
                     description = state.description,
@@ -274,15 +333,21 @@ class EditorViewModel(
         if (overflow.isNotEmpty()) {
             photoStore?.deletePhotos(overflow)
         }
+        maybeStartAutoAnalysis()
     }
 
     fun onRemovePhoto(fileName: String) {
         var removed = false
+        var remainingEmpty = false
         _uiState.update { state ->
             val updatedPhotos = state.photoFileNames.filterNot { it == fileName }
             removed = updatedPhotos.size != state.photoFileNames.size
+            remainingEmpty = updatedPhotos.isEmpty()
             state.copy(
                 photoFileNames = updatedPhotos,
+                canAnalyzePhotos = aiAvailable && updatedPhotos.isNotEmpty(),
+                photoAnalysisError = if (remainingEmpty) null else state.photoAnalysisError,
+                suggestedItemType = if (remainingEmpty) null else state.suggestedItemType,
                 hasUnsavedChanges = hasChanges(
                     itemType = state.itemType,
                     description = state.description,
@@ -292,6 +357,9 @@ class EditorViewModel(
                 )
             )
         }
+        if (remainingEmpty) {
+            cancelPhotoAnalysis()
+        }
         // Delete immediately only if this photo was added during this unsaved session.
         if (removed && uncommittedPhotoFileNames.remove(fileName)) {
             photoStore?.deletePhotos(listOf(fileName))
@@ -299,8 +367,151 @@ class EditorViewModel(
         persistDraft()
     }
 
+    fun describePhotos() {
+        val state = _uiState.value
+        if (!aiAvailable || state.photoFileNames.isEmpty() || state.isSaving) return
+        startPhotoAnalysis(photoFileNames = state.photoFileNames, isManual = true)
+    }
+
+    fun cancelPhotoAnalysis() {
+        analysisJob?.cancel()
+        analysisJob = null
+        isAutoAnalysisInFlight = false
+        _uiState.update { it.copy(isAnalyzingPhotos = false) }
+    }
+
+    fun onAcceptSuggestedItemType() {
+        val suggested = _uiState.value.suggestedItemType ?: return
+        onItemTypeChange(suggested)
+    }
+
+    fun onDismissSuggestedItemType() {
+        _uiState.update { it.copy(suggestedItemType = null) }
+    }
+
+    fun undoDescriptionReplace() {
+        val pending = _uiState.value.pendingDescriptionUndo ?: return
+        _uiState.update { state ->
+            state.copy(
+                description = pending.previousDescription,
+                pendingDescriptionUndo = null,
+                hasUnsavedChanges = hasChanges(
+                    itemType = state.itemType,
+                    description = pending.previousDescription,
+                    consumedAt = state.consumedAt,
+                    location = state.location,
+                    photoFileNames = state.photoFileNames
+                )
+            )
+        }
+        persistDraft()
+    }
+
+    fun dismissDescriptionUndo(eventId: Long) {
+        _uiState.update { state ->
+            if (state.pendingDescriptionUndo?.eventId == eventId) {
+                state.copy(pendingDescriptionUndo = null)
+            } else {
+                state
+            }
+        }
+    }
+
+    private fun maybeStartAutoAnalysis() {
+        val state = _uiState.value
+        if (itemId != null || state.isLoading || !aiAvailable || !autoDescribeEnabled) return
+        if (state.photoFileNames.isEmpty() || state.description.isNotBlank()) return
+        if (analysisJob?.isActive == true) return
+        if (lastAutoAnalyzedPhotos == state.photoFileNames) return
+
+        lastAutoAnalyzedPhotos = state.photoFileNames
+        savedStateHandle[KEY_AUTO_ANALYZED_PHOTOS] = ArrayList(state.photoFileNames)
+        startPhotoAnalysis(photoFileNames = state.photoFileNames, isManual = false)
+    }
+
+    private fun startPhotoAnalysis(photoFileNames: List<String>, isManual: Boolean) {
+        val analyzer = photoAnalyzer ?: return
+        analysisJob?.cancel()
+        val previousDescription = _uiState.value.description
+        isAutoAnalysisInFlight = !isManual
+        _uiState.update {
+            it.copy(
+                isAnalyzingPhotos = true,
+                photoAnalysisError = null,
+                suggestedItemType = null
+            )
+        }
+
+        analysisJob = viewModelScope.launch {
+            try {
+                when (val result = analyzer.analyze(photoFileNames, locale)) {
+                    is PhotoAnalysisResult.Success -> {
+                        val suggestion = result.suggestion
+                        var applied = false
+                        _uiState.update { state ->
+                            if (!isManual && state.description.isNotBlank()) {
+                                return@update state.copy(isAnalyzingPhotos = false)
+                            }
+                            applied = true
+                            val typeSuggestion = suggestion.suggestedItemType?.takeIf {
+                                it != state.itemType && suggestion.typeConfidence == ItemTypeConfidence.HIGH
+                            }
+                            val undoEvent = if (
+                                isManual &&
+                                previousDescription.isNotBlank() &&
+                                previousDescription != suggestion.description
+                            ) {
+                                DescriptionUndoEvent(++nextDescriptionUndoId, previousDescription)
+                            } else {
+                                null
+                            }
+                            state.copy(
+                                description = suggestion.description,
+                                isAnalyzingPhotos = false,
+                                photoAnalysisError = null,
+                                suggestedItemType = typeSuggestion,
+                                pendingDescriptionUndo = undoEvent,
+                                hasUnsavedChanges = hasChanges(
+                                    itemType = state.itemType,
+                                    description = suggestion.description,
+                                    consumedAt = state.consumedAt,
+                                    location = state.location,
+                                    photoFileNames = state.photoFileNames
+                                )
+                            )
+                        }
+                        if (applied) persistDraft()
+                    }
+
+                    PhotoAnalysisResult.NoFoodDetected -> {
+                        _uiState.update { state ->
+                            state.copy(
+                                isAnalyzingPhotos = false,
+                                photoAnalysisError = if (isManual) PhotoAnalysisError.NoFoodDetected else null
+                            )
+                        }
+                    }
+
+                    PhotoAnalysisResult.Failed,
+                    PhotoAnalysisResult.Unavailable -> {
+                        _uiState.update { state ->
+                            state.copy(
+                                isAnalyzingPhotos = false,
+                                photoAnalysisError = if (isManual) PhotoAnalysisError.Failed else null
+                            )
+                        }
+                    }
+                }
+            } finally {
+                isAutoAnalysisInFlight = false
+                _uiState.update { it.copy(isAnalyzingPhotos = false) }
+            }
+        }
+    }
+
     /** Throws away this editing session: its draft and any photos that were never saved to an item. */
     fun discardDraft() {
+        cancelPhotoAnalysis()
         val toDelete = uncommittedPhotoFileNames.toList()
         uncommittedPhotoFileNames.clear()
         savedStateHandle[KEY_DRAFT_UNCOMMITTED_PHOTOS] = ArrayList<String>()
@@ -314,6 +525,7 @@ class EditorViewModel(
         val state = _uiState.value
         if (!state.canSave) return
 
+        cancelPhotoAnalysis()
         _uiState.update { it.copy(isSaving = true, actionError = null) }
         viewModelScope.launch {
             try {
@@ -362,6 +574,7 @@ class EditorViewModel(
         val targetId = itemId ?: return
         if (_uiState.value.isSaving) return
 
+        cancelPhotoAnalysis()
         _uiState.update { it.copy(isSaving = true, actionError = null) }
         viewModelScope.launch {
             try {
@@ -407,6 +620,7 @@ class EditorViewModel(
                 consumedAt = consumedAt,
                 location = location,
                 photoFileNames = photos,
+                canAnalyzePhotos = aiAvailable && photos.isNotEmpty(),
                 hasUnsavedChanges = hasChanges(
                     itemType = itemType,
                     description = description,
@@ -416,6 +630,7 @@ class EditorViewModel(
                 )
             )
             persistDraft()
+            maybeStartAutoAnalysis()
         }
     }
 
@@ -449,6 +664,7 @@ class EditorViewModel(
                 createdAt = item.createdAt,
                 updatedAt = item.updatedAt,
                 photoFileNames = photos,
+                canAnalyzePhotos = aiAvailable && photos.isNotEmpty(),
                 hasUnsavedChanges = hasChanges(
                     itemType = itemType,
                     description = description,
@@ -517,12 +733,16 @@ class EditorViewModel(
         private const val KEY_DRAFT_ID = "editor_draft_id"
         private const val KEY_DRAFT_PHOTOS = "editor_draft_photos"
         private const val KEY_DRAFT_UNCOMMITTED_PHOTOS = "editor_draft_uncommitted_photos"
+        private const val KEY_AUTO_ANALYZED_PHOTOS = "editor_auto_analyzed_photos"
 
         fun factory(
             itemId: Long?,
             initialItemType: ItemType = ItemType.FOOD,
             itemRepository: ItemRepository,
             photoStore: PhotoStore? = null,
+            photoAnalyzer: PhotoAnalyzer? = null,
+            aiPreferencesStore: AiPreferencesStore? = null,
+            locale: Locale = Locale.getDefault(),
             initialPhotoFileNames: List<String> = emptyList(),
             clock: Clock = Clock.systemUTC()
         ): ViewModelProvider.Factory = viewModelFactory {
@@ -532,6 +752,9 @@ class EditorViewModel(
                     initialItemType = initialItemType,
                     itemRepository = itemRepository,
                     photoStore = photoStore,
+                    photoAnalyzer = photoAnalyzer,
+                    aiPreferencesStore = aiPreferencesStore,
+                    locale = locale,
                     initialPhotoFileNames = initialPhotoFileNames,
                     clock = clock,
                     savedStateHandle = createSavedStateHandle()
