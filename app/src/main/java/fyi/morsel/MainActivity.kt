@@ -34,6 +34,8 @@ class MainActivity : ComponentActivity() {
                         itemRepository = container.itemRepository,
                         photoStore = container.photoStore,
                         imageLoader = container.imageLoader,
+                        geocodingClient = container.osmGeocodingClient,
+                        deviceLocationProvider = container.deviceLocationProvider,
                         clock = container.clock
                     )
 

@@ -524,9 +524,17 @@ private fun SwipeableItemRow(
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
-                                text = DateTimeFormatting.formatShortTime(item.consumedAt, zoneId),
+                                text = item.location?.let { location ->
+                                    stringResource(
+                                        R.string.date_time_joined,
+                                        DateTimeFormatting.formatShortTime(item.consumedAt, zoneId),
+                                        location.label
+                                    )
+                                } ?: DateTimeFormatting.formatShortTime(item.consumedAt, zoneId),
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }

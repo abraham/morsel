@@ -17,13 +17,24 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import fyi.morsel.MorselApp
 import fyi.morsel.data.ItemRepository
+import fyi.morsel.data.OsmElementType
 import fyi.morsel.data.RoomTransactionRunner
 import fyi.morsel.data.db.MorselDatabase
+import fyi.morsel.data.osm.OsmCoordinate
+import fyi.morsel.data.osm.OsmGeocodingClient
+import fyi.morsel.data.osm.OsmGeocodingResult
+import fyi.morsel.data.osm.OsmPlace
+import fyi.morsel.data.osm.OsmReverseRequest
+import fyi.morsel.data.osm.OsmSearchRequest
 import fyi.morsel.ui.theme.MorselTheme
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -183,5 +194,73 @@ class MealLoggingUiTest {
             composeRule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() &&
                 composeRule.onNodeWithText(text).isDisplayed()
         }
+    }
+
+    /** Waits for a screen or sheet to finish animating away, e.g. the editor after Save or the picker after a pick. */
+    private fun awaitGone(text: String) {
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText(text).fetchSemanticsNodes().isEmpty()
+        }
+    }
+
+    @Test
+    fun searchPickAndChangeAMealLocation() {
+        val cafe = OsmPlace(
+            label = "Ritual Coffee Roasters",
+            address = "Valencia Street, San Francisco",
+            coordinate = OsmCoordinate(37.75645, -122.42142),
+            osmType = OsmElementType.NODE,
+            osmId = 123L
+        )
+        val geocoder = object : OsmGeocodingClient {
+            override suspend fun search(request: OsmSearchRequest) = OsmGeocodingResult.Success(listOf(cafe))
+
+            override suspend fun reverse(request: OsmReverseRequest) = OsmGeocodingResult.Success(emptyList())
+        }
+        composeRule.setContent {
+            MorselTheme(dynamicColor = false) {
+                MorselApp(
+                    itemRepository = repository,
+                    geocodingClient = geocoder,
+                    clock = fixedClock,
+                    fixedZoneId = ZoneOffset.UTC
+                )
+            }
+        }
+        awaitDisplayed("Nothing logged yet")
+
+        // Log a meal at a place found through OpenStreetMap search.
+        composeRule.onNodeWithContentDescription("Log food or drink").performClick()
+        composeRule.onNodeWithText("Log food", useUnmergedTree = true).performClick()
+        composeRule.onNodeWithText("What did you eat?").performTextInput("Cortado")
+        composeRule.onNodeWithText("Add location").performClick()
+        awaitDisplayed("Search places or type a name")
+        composeRule.onNodeWithText("Search places or type a name").performTextInput("ritual")
+        composeRule.onNodeWithContentDescription("Search OpenStreetMap").performClick()
+        composeRule.onNodeWithText("© OpenStreetMap contributors").assertIsDisplayed()
+        composeRule.onNodeWithText("Ritual Coffee Roasters").performClick()
+        awaitGone("Search places or type a name")
+        composeRule.onNodeWithText("Valencia Street, San Francisco").assertIsDisplayed()
+        composeRule.onNodeWithText("Save").performClick()
+
+        awaitGone("What did you eat?")
+        composeRule.onNodeWithText("Ritual Coffee Roasters", substring = true).assertIsDisplayed()
+        val saved = runBlocking { repository.observeItems().first().single().location!! }
+        assertEquals(cafe.toItemLocation(), saved)
+
+        // Change it to a typed place name, then remove it.
+        composeRule.onNodeWithText("Cortado").performClick()
+        composeRule.onNodeWithText("Ritual Coffee Roasters").performClick()
+        awaitDisplayed("Change location")
+        composeRule.onNodeWithText("Search places or type a name").performTextInput("Home")
+        composeRule.onNodeWithText("Use “Home”").performClick()
+        awaitGone("Search places or type a name")
+        composeRule.onNodeWithText("Home").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Remove location").performClick()
+        composeRule.onNodeWithText("Add location").assertIsDisplayed()
+        composeRule.onNodeWithText("Save").performClick()
+
+        awaitGone("What did you eat?")
+        assertNull(runBlocking { repository.observeItems().first().single().location })
     }
 }

@@ -35,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
@@ -47,6 +48,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -81,6 +83,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
@@ -89,6 +92,7 @@ import androidx.compose.ui.window.DialogProperties
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import fyi.morsel.R
+import fyi.morsel.data.ItemLocation
 import fyi.morsel.data.ItemRepository
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.photo.EncryptedPhotoRequest
@@ -117,6 +121,8 @@ fun EditorScreen(
     onAddFromCamera: (Int) -> Unit,
     onAddFromGallery: (List<Uri>) -> Unit,
     onRemovePhoto: (String) -> Unit,
+    onEditLocation: () -> Unit,
+    onRemoveLocation: () -> Unit,
     onSave: () -> Unit,
     onDelete: () -> Unit,
     onDiscardAndNavigateBack: () -> Unit,
@@ -347,6 +353,13 @@ fun EditorScreen(
                         }
                     )
                 }
+
+                EditorLocationSection(
+                    location = uiState.location,
+                    enabled = !uiState.isSaving,
+                    onEditLocation = onEditLocation,
+                    onRemoveLocation = onRemoveLocation
+                )
 
                 if (uiState.isEditMode && uiState.createdAt != null && uiState.updatedAt != null) {
                     Text(
@@ -676,6 +689,80 @@ private fun EditorPhotoSection(
 }
 
 @Composable
+private fun EditorLocationSection(
+    location: ItemLocation?,
+    enabled: Boolean,
+    onEditLocation: () -> Unit,
+    onRemoveLocation: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = stringResource(R.string.editor_location_label),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (location == null) {
+            AssistChip(
+                onClick = onEditLocation,
+                enabled = enabled,
+                label = { Text(text = stringResource(R.string.editor_add_location)) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Filled.Place,
+                        contentDescription = null,
+                        modifier = Modifier.size(AssistChipDefaults.IconSize)
+                    )
+                }
+            )
+        } else {
+            val changeLabel = stringResource(R.string.editor_change_location)
+            OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = enabled, onClickLabel = changeLabel, onClick = onEditLocation)
+                        .padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Place,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 12.dp)
+                    ) {
+                        Text(
+                            text = location.label,
+                            style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        location.address?.let { address ->
+                            Text(
+                                text = address,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    IconButton(onClick = onRemoveLocation, enabled = enabled) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = stringResource(R.string.editor_remove_location_cd)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun formatConsumedAtChipLabel(instant: Instant, today: java.time.LocalDate, zoneId: ZoneId): String {
     val localDate = instant.atZone(zoneId).toLocalDate()
     val dayText = when (val header = DateTimeFormatting.dayHeader(date = localDate, today = today)) {
@@ -712,6 +799,8 @@ private fun EditorScreenNewItemPreview() {
             onAddFromCamera = {},
             onAddFromGallery = {},
             onRemovePhoto = {},
+            onEditLocation = {},
+            onRemoveLocation = {},
             onSave = {},
             onDelete = {},
             onDiscardAndNavigateBack = {}
@@ -742,6 +831,8 @@ private fun EditorScreenNewDrinkPreview() {
             onAddFromCamera = {},
             onAddFromGallery = {},
             onRemovePhoto = {},
+            onEditLocation = {},
+            onRemoveLocation = {},
             onSave = {},
             onDelete = {},
             onDiscardAndNavigateBack = {}
@@ -775,6 +866,8 @@ private fun EditorScreenEditWithErrorPreview() {
             onAddFromCamera = {},
             onAddFromGallery = {},
             onRemovePhoto = {},
+            onEditLocation = {},
+            onRemoveLocation = {},
             onSave = {},
             onDelete = {},
             onDiscardAndNavigateBack = {}

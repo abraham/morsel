@@ -57,7 +57,7 @@ ItemLocation (snapshot attached to a LogItem)
 ├── longitude: Double?          (WGS84 [-180.0, 180.0]; paired with latitude)
 ├── osmType: OsmElementType?    (NODE | WAY | RELATION; paired with osmId)
 ├── osmId: Long?                (positive OSM element ID; paired with osmType)
-└── source: LocationSource      (OSM_SEARCH | OSM_MAP_PIN | SAVED_PLACE | MANUAL)
+└── source: LocationSource      (OSM_SEARCH | OSM_MAP_PIN | SAVED_PLACE | MANUAL | CURRENT_LOCATION)
 
 SavedPlace (reusable offline favorite)
 ├── id: Long
@@ -101,22 +101,22 @@ All structured item, photo, draft, and saved-place data MUST reside in the SQLCi
 
 #### `items` (replaces `meals`)
 
-| Column               | SQLite Type | Constraints / Notes                                                     |
-| -------------------- | ----------- | ----------------------------------------------------------------------- |
-| `id`                 | `INTEGER`   | `PRIMARY KEY AUTOINCREMENT NOT NULL`                                    |
-| `uuid`               | `TEXT`      | `NOT NULL`, `UNIQUE` (`idx_items_uuid`)                                 |
-| `type`               | `TEXT`      | `NOT NULL DEFAULT 'FOOD'` (`'FOOD'` or `'DRINK'`)                       |
-| `description`        | `TEXT`      | `NOT NULL`                                                              |
-| `consumed_at`        | `INTEGER`   | `NOT NULL`, indexed (`idx_items_consumed_at`)                           |
-| `location_label`     | `TEXT`      | Nullable                                                                |
-| `location_address`   | `TEXT`      | Nullable                                                                |
-| `location_latitude`  | `REAL`      | Nullable                                                                |
-| `location_longitude` | `REAL`      | Nullable                                                                |
-| `location_osm_type`  | `TEXT`      | Nullable (`'NODE'`, `'WAY'`, `'RELATION'`)                              |
-| `location_osm_id`    | `INTEGER`   | Nullable                                                                |
-| `location_source`    | `TEXT`      | Nullable (`'OSM_SEARCH'`, `'OSM_MAP_PIN'`, `'SAVED_PLACE'`, `'MANUAL'`) |
-| `created_at`         | `INTEGER`   | `NOT NULL`                                                              |
-| `updated_at`         | `INTEGER`   | `NOT NULL`                                                              |
+| Column               | SQLite Type | Constraints / Notes                                                                           |
+| -------------------- | ----------- | --------------------------------------------------------------------------------------------- |
+| `id`                 | `INTEGER`   | `PRIMARY KEY AUTOINCREMENT NOT NULL`                                                          |
+| `uuid`               | `TEXT`      | `NOT NULL`, `UNIQUE` (`idx_items_uuid`)                                                       |
+| `type`               | `TEXT`      | `NOT NULL DEFAULT 'FOOD'` (`'FOOD'` or `'DRINK'`)                                             |
+| `description`        | `TEXT`      | `NOT NULL`                                                                                    |
+| `consumed_at`        | `INTEGER`   | `NOT NULL`, indexed (`idx_items_consumed_at`)                                                 |
+| `location_label`     | `TEXT`      | Nullable                                                                                      |
+| `location_address`   | `TEXT`      | Nullable                                                                                      |
+| `location_latitude`  | `REAL`      | Nullable                                                                                      |
+| `location_longitude` | `REAL`      | Nullable                                                                                      |
+| `location_osm_type`  | `TEXT`      | Nullable (`'NODE'`, `'WAY'`, `'RELATION'`)                                                    |
+| `location_osm_id`    | `INTEGER`   | Nullable                                                                                      |
+| `location_source`    | `TEXT`      | Nullable (`'OSM_SEARCH'`, `'OSM_MAP_PIN'`, `'SAVED_PLACE'`, `'MANUAL'`, `'CURRENT_LOCATION'`) |
+| `created_at`         | `INTEGER`   | `NOT NULL`                                                                                    |
+| `updated_at`         | `INTEGER`   | `NOT NULL`                                                                                    |
 
 Additional index: `idx_items_type_consumed_at(type, consumed_at)` to support filtered timeline queries without full table scans.
 
@@ -195,7 +195,7 @@ Destructive fallback migrations (`fallbackToDestructiveMigration`) MUST NOT be e
 LogRoute
 ├── CaptureRoute(itemType: ItemType = FOOD, maxPhotos: Int = 5, returnToEditor: Boolean = false)
 └── EditorRoute(itemId: Long? = null, initialItemType: ItemType = FOOD, initialPhotoFileNames: List<String> = emptyList())
-      └── LocationPicker (modal full-screen sheet or nested route returning ItemLocation?)
+      └── LocationPicker (modal bottom sheet over the editor, scoped to the editor's back stack entry)
 ```
 
 ### Log Screen (Timeline)
@@ -292,6 +292,7 @@ When the user taps **Add location** (or edits an existing location), the Locatio
 4. **Bounded lifecycle:**
    - Each tap requests a single one-shot fix with a strict timeout (e.g., `10` seconds) and a `CancellationSignal` tied to the Location Picker's lifecycle so navigating away cancels the hardware request immediately.
    - The fix centers the map and enables an optional reverse-geocode / nearby OSM search; it is NOT persisted anywhere unless the user selects and saves a location on the item.
+   - Selecting the fix attaches an `ItemLocation` with `source = CURRENT_LOCATION`: the reverse-geocoded place when one is found, otherwise the coordinates themselves, rounded to the fix precision (`5` decimals for fine, `4` for approximate).
 5. **No photo EXIF GPS extraction:** Consistent with [`on-device-encryption.md`](./on-device-encryption.md) Section 5, photo capture and gallery import MUST continue stripping all EXIF/GPS metadata in memory without reading, prompting for, or storing GPS coordinates from photos.
 
 ### OpenStreetMap Provider Abstraction, Policies & Custom Endpoints

@@ -7,6 +7,8 @@ import fyi.morsel.data.ItemRepository
 import fyi.morsel.data.RoomTransactionRunner
 import fyi.morsel.data.db.DatabaseKeyProvider
 import fyi.morsel.data.db.MorselDatabase
+import fyi.morsel.data.location.AndroidDeviceLocationProvider
+import fyi.morsel.data.location.DeviceLocationProvider
 import fyi.morsel.data.osm.NominatimGeocodingClient
 import fyi.morsel.data.osm.OsmGeocodingClient
 import fyi.morsel.data.osm.OsmPolicy
@@ -80,6 +82,10 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             ),
             clock = clock
         )
+    }
+
+    val deviceLocationProvider: DeviceLocationProvider by lazy {
+        AndroidDeviceLocationProvider(appContext)
     }
 
     val storage = EncryptedStorage(

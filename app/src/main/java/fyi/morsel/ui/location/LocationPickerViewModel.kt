@@ -1,0 +1,258 @@
+package fyi.morsel.ui.location
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import fyi.morsel.data.ItemLocation
+import fyi.morsel.data.ItemRepository
+import fyi.morsel.data.LocationSource
+import fyi.morsel.data.PlaceKey
+import fyi.morsel.data.SavedPlace
+import fyi.morsel.data.location.DeviceLocationProvider
+import fyi.morsel.data.location.DeviceLocationResult
+import fyi.morsel.data.osm.LocationPrecision
+import fyi.morsel.data.osm.OsmBoundingBox
+import fyi.morsel.data.osm.OsmCoordinate
+import fyi.morsel.data.osm.OsmGeocodingClient
+import fyi.morsel.data.osm.OsmGeocodingResult
+import fyi.morsel.data.osm.OsmPlace
+import fyi.morsel.data.osm.OsmReverseRequest
+import fyi.morsel.data.osm.OsmSearchRequest
+import fyi.morsel.data.placeKey
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+enum class PlaceSearchFailure {
+    OFFLINE_ONLY,
+    RATE_LIMITED,
+    NETWORK,
+    INVALID_RESPONSE
+}
+
+sealed interface PlaceSearchState {
+    data object Idle : PlaceSearchState
+
+    data object Searching : PlaceSearchState
+
+    data class Results(val places: List<OsmPlace>) : PlaceSearchState
+
+    data class Failed(val reason: PlaceSearchFailure) : PlaceSearchState
+}
+
+sealed interface CurrentLocationState {
+    data object Idle : CurrentLocationState
+
+    data object Locating : CurrentLocationState
+
+    /** [nearbyPlace] is the reverse-geocoded place at the fix, when lookups are possible and one was found. */
+    data class Found(
+        val coordinate: OsmCoordinate,
+        val precision: LocationPrecision,
+        val nearbyPlace: OsmPlace?,
+        val isLookingUp: Boolean
+    ) : CurrentLocationState {
+        fun toItemLocation(): ItemLocation = nearbyPlace?.toItemLocation(LocationSource.CURRENT_LOCATION)
+            ?: ItemLocation(
+                label = coordinate.displayLabel(),
+                latitude = coordinate.latitude,
+                longitude = coordinate.longitude,
+                source = LocationSource.CURRENT_LOCATION
+            )
+    }
+
+    /** [permanently] means Android won't ask again, so only Settings can grant it. */
+    data class PermissionDenied(val permanently: Boolean) : CurrentLocationState
+
+    data object LocationDisabled : CurrentLocationState
+
+    data object Unavailable : CurrentLocationState
+}
+
+data class LocationPickerUiState(
+    val query: String = "",
+    val canSearch: Boolean = false,
+    val canUseCurrentLocation: Boolean = false,
+    val search: PlaceSearchState = PlaceSearchState.Idle,
+    val currentLocation: CurrentLocationState = CurrentLocationState.Idle,
+    val savedPlaces: List<SavedPlace> = emptyList(),
+    /** Recently used locations that aren't already saved places. */
+    val recentLocations: List<ItemLocation> = emptyList(),
+    val savedKeys: Set<PlaceKey> = emptySet()
+) {
+    fun isSaved(location: ItemLocation): Boolean = location.placeKey() in savedKeys
+}
+
+/**
+ * Backs the location picker. The search query and any device fix only live in memory: nothing here is
+ * written to disk until the user picks a place for an item or saves one.
+ */
+class LocationPickerViewModel(
+    private val itemRepository: ItemRepository,
+    private val geocodingClient: OsmGeocodingClient?,
+    private val deviceLocationProvider: DeviceLocationProvider?
+) : ViewModel() {
+    private val query = MutableStateFlow("")
+    private val recentLocations = MutableStateFlow<List<ItemLocation>>(emptyList())
+    private val search = MutableStateFlow<PlaceSearchState>(PlaceSearchState.Idle)
+    private val currentLocation = MutableStateFlow<CurrentLocationState>(CurrentLocationState.Idle)
+    private var searchJob: Job? = null
+    private var locationJob: Job? = null
+
+    private val initialState = LocationPickerUiState(
+        canSearch = geocodingClient != null,
+        canUseCurrentLocation = deviceLocationProvider != null
+    )
+
+    val uiState: StateFlow<LocationPickerUiState> = combine(
+        query,
+        search,
+        currentLocation,
+        itemRepository.observeSavedPlaces(),
+        recentLocations
+    ) { query, search, current, saved, recent ->
+        val savedKeys = saved.mapTo(HashSet()) { it.placeKey() }
+        initialState.copy(
+            query = query,
+            search = search,
+            currentLocation = current,
+            savedPlaces = saved,
+            recentLocations = recent.filterNot { it.placeKey() in savedKeys },
+            savedKeys = savedKeys
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), initialState)
+
+    init {
+        viewModelScope.launch {
+            recentLocations.value = try {
+                itemRepository.getRecentLocations()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Recents are a convenience; manual entry and search still work without them.
+                emptyList()
+            }
+        }
+    }
+
+    fun onQueryChange(text: String) {
+        query.value = text.take(OsmSearchRequest.MAX_QUERY_LENGTH)
+    }
+
+    /** Runs only on an explicit Search action, never per keystroke. A new search cancels the previous one. */
+    fun search() {
+        val client = geocodingClient ?: return
+        val text = query.value.trim()
+        if (text.isEmpty()) return
+        searchJob?.cancel()
+        search.value = PlaceSearchState.Searching
+        val bias = (currentLocation.value as? CurrentLocationState.Found)?.coordinate?.let(::viewboxAround)
+        searchJob = viewModelScope.launch {
+            search.value = when (val result = client.search(OsmSearchRequest(text, viewbox = bias))) {
+                is OsmGeocodingResult.Success -> PlaceSearchState.Results(result.places)
+                OsmGeocodingResult.Disabled -> PlaceSearchState.Failed(PlaceSearchFailure.OFFLINE_ONLY)
+                is OsmGeocodingResult.RateLimited -> PlaceSearchState.Failed(PlaceSearchFailure.RATE_LIMITED)
+                OsmGeocodingResult.NetworkError -> PlaceSearchState.Failed(PlaceSearchFailure.NETWORK)
+                OsmGeocodingResult.InvalidResponse -> PlaceSearchState.Failed(PlaceSearchFailure.INVALID_RESPONSE)
+            }
+        }
+    }
+
+    /** Call once location permission is granted; reads one fix and looks up the place there. */
+    fun useCurrentLocation() {
+        val provider = deviceLocationProvider ?: return
+        locationJob?.cancel()
+        currentLocation.value = CurrentLocationState.Locating
+        locationJob = viewModelScope.launch {
+            currentLocation.value = when (val fix = provider.currentLocation()) {
+                is DeviceLocationResult.Found -> {
+                    // Never keep more precision than the fix (or the permission) supports.
+                    val coordinate = fix.coordinate.rounded(fix.precision)
+                    val client = geocodingClient
+                    currentLocation.value = CurrentLocationState.Found(
+                        coordinate = coordinate,
+                        precision = fix.precision,
+                        nearbyPlace = null,
+                        isLookingUp = client != null
+                    )
+                    val nearby = client?.reverse(OsmReverseRequest(coordinate, fix.precision))
+                    CurrentLocationState.Found(
+                        coordinate = coordinate,
+                        precision = fix.precision,
+                        nearbyPlace = (nearby as? OsmGeocodingResult.Success)?.places?.firstOrNull(),
+                        isLookingUp = false
+                    )
+                }
+
+                DeviceLocationResult.PermissionDenied -> CurrentLocationState.PermissionDenied(permanently = false)
+
+                DeviceLocationResult.LocationDisabled -> CurrentLocationState.LocationDisabled
+
+                DeviceLocationResult.Unavailable -> CurrentLocationState.Unavailable
+            }
+        }
+    }
+
+    fun onLocationPermissionDenied(permanently: Boolean) {
+        locationJob?.cancel()
+        currentLocation.value = CurrentLocationState.PermissionDenied(permanently)
+    }
+
+    /** Saves [location] as a reusable place, or removes the saved place it matches. */
+    fun toggleSaved(location: ItemLocation) {
+        viewModelScope.launch {
+            try {
+                val key = location.placeKey()
+                val match = itemRepository.observeSavedPlaces().first().firstOrNull { it.placeKey() == key }
+                if (match != null) {
+                    itemRepository.deleteSavedPlace(match.id)
+                } else {
+                    itemRepository.savePlace(
+                        label = location.label,
+                        address = location.address,
+                        latitude = location.latitude,
+                        longitude = location.longitude,
+                        osmType = location.osmType,
+                        osmId = location.osmId
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Best effort: the star simply doesn't change, and the place can still be picked.
+            }
+        }
+    }
+
+    private fun viewboxAround(center: OsmCoordinate): OsmBoundingBox? {
+        val west = center.longitude - SEARCH_BIAS_DEGREES
+        val east = center.longitude + SEARCH_BIAS_DEGREES
+        val south = center.latitude - SEARCH_BIAS_DEGREES
+        val north = center.latitude + SEARCH_BIAS_DEGREES
+        // Near the poles or the antimeridian, search unbiased rather than with a wrapped box.
+        if (west < -180.0 || east > 180.0 || south < -90.0 || north > 90.0) return null
+        return OsmBoundingBox(west = west, south = south, east = east, north = north)
+    }
+
+    companion object {
+        /** ~11 km around the device fix; only biases results, it doesn't exclude farther places. */
+        private const val SEARCH_BIAS_DEGREES = 0.1
+        private const val STOP_TIMEOUT_MILLIS = 5_000L
+
+        fun factory(
+            itemRepository: ItemRepository,
+            geocodingClient: OsmGeocodingClient?,
+            deviceLocationProvider: DeviceLocationProvider?
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer { LocationPickerViewModel(itemRepository, geocodingClient, deviceLocationProvider) }
+        }
+    }
+}

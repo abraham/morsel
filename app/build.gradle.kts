@@ -143,6 +143,9 @@ androidComponents {
                     "android.permission.CAMERA",
                     // User-initiated OpenStreetMap lookups only; HTTPS is enforced below.
                     "android.permission.INTERNET",
+                    // One-shot foreground fixes; ACCESS_BACKGROUND_LOCATION stays forbidden by omission.
+                    "android.permission.ACCESS_COARSE_LOCATION",
+                    "android.permission.ACCESS_FINE_LOCATION",
                     "fyi.morsel.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
                 )
                 val androidNs = "http://schemas.android.com/apk/res/android"

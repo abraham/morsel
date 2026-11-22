@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.ViewModel
@@ -19,6 +20,8 @@ import coil3.ImageLoader
 import fyi.morsel.data.ItemRepository
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.LogItem
+import fyi.morsel.data.location.DeviceLocationProvider
+import fyi.morsel.data.osm.OsmGeocodingClient
 import fyi.morsel.data.photo.PhotoStore
 import fyi.morsel.ui.capture.CaptureScreen
 import fyi.morsel.ui.capture.CaptureViewModel
@@ -26,6 +29,8 @@ import fyi.morsel.ui.common.SystemTimeChangedEffect
 import fyi.morsel.ui.editor.EditorEvent
 import fyi.morsel.ui.editor.EditorScreen
 import fyi.morsel.ui.editor.EditorViewModel
+import fyi.morsel.ui.location.LocationPickerSheet
+import fyi.morsel.ui.location.LocationPickerViewModel
 import fyi.morsel.ui.log.LogScreen
 import fyi.morsel.ui.log.LogViewModel
 import java.time.Clock
@@ -75,6 +80,9 @@ fun MorselApp(
     modifier: Modifier = Modifier,
     photoStore: PhotoStore? = null,
     imageLoader: ImageLoader? = null,
+    // Null hides place search (e.g. in tests); offline-only mode is enforced by the client itself.
+    geocodingClient: OsmGeocodingClient? = null,
+    deviceLocationProvider: DeviceLocationProvider? = null,
     clock: Clock = Clock.systemUTC(),
     // Null follows the device time zone, including changes while the app is running.
     fixedZoneId: ZoneId? = null
@@ -221,6 +229,7 @@ fun MorselApp(
                 )
             )
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            var showLocationPicker by rememberSaveable { mutableStateOf(false) }
 
             val returnedPhotosFlow = remember(backStackEntry) {
                 backStackEntry.savedStateHandle.getStateFlow<ArrayList<String>?>(
@@ -271,6 +280,8 @@ fun MorselApp(
                     viewModel.importPhotosFromPicker(uris)
                 },
                 onRemovePhoto = viewModel::onRemovePhoto,
+                onEditLocation = { showLocationPicker = true },
+                onRemoveLocation = { viewModel.onLocationChange(null) },
                 onSave = viewModel::save,
                 onDelete = viewModel::delete,
                 onDiscardAndNavigateBack = {
@@ -278,6 +289,29 @@ fun MorselApp(
                     navController.popBackStack()
                 }
             )
+
+            if (showLocationPicker) {
+                // Scoped to this editor entry, so it's created on first open and dropped with the editor.
+                val pickerViewModel: LocationPickerViewModel = viewModel(
+                    factory = LocationPickerViewModel.factory(
+                        itemRepository = itemRepository,
+                        geocodingClient = geocodingClient,
+                        deviceLocationProvider = deviceLocationProvider
+                    )
+                )
+                val pickerState by pickerViewModel.uiState.collectAsStateWithLifecycle()
+                LocationPickerSheet(
+                    uiState = pickerState,
+                    isChangingLocation = uiState.location != null,
+                    onQueryChange = pickerViewModel::onQueryChange,
+                    onSearch = pickerViewModel::search,
+                    onUseCurrentLocation = pickerViewModel::useCurrentLocation,
+                    onLocationPermissionDenied = pickerViewModel::onLocationPermissionDenied,
+                    onToggleSaved = pickerViewModel::toggleSaved,
+                    onSelect = viewModel::onLocationChange,
+                    onDismiss = { showLocationPicker = false }
+                )
+            }
         }
     }
 }

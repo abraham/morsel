@@ -12,9 +12,7 @@ import fyi.morsel.data.osm.OsmCoordinate
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
-import java.util.Locale
 import java.util.UUID
-import kotlin.math.roundToLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -252,11 +250,11 @@ class ItemRepository(
         require(limit >= 0) { "Recent location limit must be non-negative (got $limit)" }
         if (limit == 0) return emptyList()
 
-        val seenKeys = HashSet<RecentLocationKey>()
+        val seenKeys = HashSet<PlaceKey>()
         val results = ArrayList<ItemLocation>(limit)
         for (entity in itemDao.getItemsWithLocations()) {
             val location = entity.toLocation() ?: continue
-            val key = recentLocationKey(location)
+            val key = location.placeKey()
             if (seenKeys.add(key)) {
                 results.add(location)
                 if (results.size >= limit) break
@@ -455,17 +453,6 @@ class ItemRepository(
         return photoFileNames
     }
 
-    private fun recentLocationKey(location: ItemLocation): RecentLocationKey =
-        if (location.osmType != null && location.osmId != null) {
-            RecentLocationKey.Osm(location.osmType, location.osmId)
-        } else {
-            RecentLocationKey.LabelAndCoords(
-                normalizedLabel = location.label.lowercase(Locale.ROOT),
-                roundedLatitude = location.latitude?.let { (it * COORD_DEDUP_SCALE).roundToLong() },
-                roundedLongitude = location.longitude?.let { (it * COORD_DEDUP_SCALE).roundToLong() }
-            )
-        }
-
     private fun ItemWithPhotos.toDomain(): LogItem = LogItem(
         id = item.id,
         uuid = item.uuid,
@@ -550,20 +537,9 @@ class ItemRepository(
         val osmId: Long?
     )
 
-    private sealed interface RecentLocationKey {
-        data class Osm(val osmType: OsmElementType, val osmId: Long) : RecentLocationKey
-        data class LabelAndCoords(
-            val normalizedLabel: String,
-            val roundedLatitude: Long?,
-            val roundedLongitude: Long?
-        ) : RecentLocationKey
-    }
-
     companion object {
         const val MAX_PHOTOS_PER_ITEM = 5
         const val DEFAULT_RECENT_LOCATIONS_LIMIT = 10
         val ABANDONED_DRAFT_MIN_AGE: Duration = Duration.ofHours(24)
-
-        private const val COORD_DEDUP_SCALE = 100_000.0
     }
 }

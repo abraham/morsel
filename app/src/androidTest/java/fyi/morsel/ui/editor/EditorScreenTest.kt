@@ -66,6 +66,8 @@ class EditorScreenTest {
                         onAddFromCamera = {},
                         onAddFromGallery = {},
                         onRemovePhoto = {},
+                        onEditLocation = {},
+                        onRemoveLocation = {},
                         onSave = {},
                         onDelete = {},
                         onDiscardAndNavigateBack = {}
@@ -111,6 +113,8 @@ class EditorScreenTest {
                     onAddFromCamera = {},
                     onAddFromGallery = {},
                     onRemovePhoto = {},
+                    onEditLocation = {},
+                    onRemoveLocation = {},
                     onSave = {},
                     onDelete = {},
                     onDiscardAndNavigateBack = {}

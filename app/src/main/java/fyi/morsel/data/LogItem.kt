@@ -21,7 +21,10 @@ enum class LocationSource {
     OSM_SEARCH,
     OSM_MAP_PIN,
     SAVED_PLACE,
-    MANUAL
+    MANUAL,
+
+    /** From a one-shot device location fix, reverse geocoded to a nearby place when possible. */
+    CURRENT_LOCATION
 }
 
 data class ItemLocation(
