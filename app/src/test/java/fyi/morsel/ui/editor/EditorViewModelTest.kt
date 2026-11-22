@@ -24,7 +24,9 @@ import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -56,7 +58,12 @@ class EditorViewModelTest {
     fun setUp() {
         clock = MutableClock(Instant.parse("2026-11-21T18:00:00Z"))
         dao = FakeItemDao()
-        repository = ItemRepository(dao, RecordingTransactionRunner(), clock)
+        repository = ItemRepository(
+            dao,
+            RecordingTransactionRunner(),
+            clock,
+            externalScope = CoroutineScope(SupervisorJob() + mainDispatcherRule.dispatcher)
+        )
     }
 
     @Test
@@ -280,6 +287,7 @@ class EditorViewModelTest {
             ioDispatcher = StandardTestDispatcher(testScheduler),
             externalScope = this
         )
+        val repository = ItemRepository(dao, RecordingTransactionRunner(), clock, externalScope = this)
         val savedStateHandle = SavedStateHandle()
         val consumedAt = Instant.parse("2026-11-21T17:15:00Z")
         val location = ItemLocation(label = "Secret Cafe", source = LocationSource.MANUAL)
@@ -326,6 +334,7 @@ class EditorViewModelTest {
 
         restored.discardDraft()
         advanceUntilIdle()
+        assertTrue(dao.drafts.isEmpty())
         photoFiles.forEach { assertFalse(it.exists()) }
     }
 

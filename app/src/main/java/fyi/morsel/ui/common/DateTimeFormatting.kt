@@ -1,12 +1,15 @@
 package fyi.morsel.ui.common
 
 import android.text.format.DateFormat
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.time.format.TextStyle
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
@@ -32,13 +35,59 @@ object DateTimeFormatting {
     /** Formats a day like "Tue, Nov 17" (or "Di., 17. Nov.") using the locale's preferred field order. */
     fun formatDay(date: LocalDate, includeYear: Boolean, locale: Locale = Locale.getDefault()): String {
         val skeleton = if (includeYear) "EEEMMMdyyyy" else "EEEMMMd"
-        val formatter = formatters.getOrPut(locale to "skeleton:$skeleton") {
+        return date.format(skeletonFormatter(skeleton, locale))
+    }
+
+    /** Formats a month heading like "November" or "November 2026" using the locale's preferred order. */
+    fun formatMonthYear(yearMonth: YearMonth, includeYear: Boolean, locale: Locale = Locale.getDefault()): String {
+        val skeleton = if (includeYear) "yMMMM" else "MMMM"
+        return yearMonth.atDay(1).format(skeletonFormatter(skeleton, locale))
+    }
+
+    /** Formats a short month + day like "Nov 17" or "Nov 17, 2025". */
+    fun formatMonthDay(date: LocalDate, includeYear: Boolean, locale: Locale = Locale.getDefault()): String {
+        val skeleton = if (includeYear) "MMMdyyyy" else "MMMd"
+        return date.format(skeletonFormatter(skeleton, locale))
+    }
+
+    /** Formats a full spoken date like "November 21, 2026" for accessibility announcements. */
+    fun formatFullDate(date: LocalDate, locale: Locale = Locale.getDefault()): String =
+        date.format(skeletonFormatter("MMMMdyyyy", locale))
+
+    /** Formats a locale-aware week span like "Nov 15 – Nov 21" or "Dec 28, 2026 – Jan 3, 2027". */
+    fun formatWeekRange(
+        weekStart: LocalDate,
+        weekEnd: LocalDate,
+        currentYear: Int,
+        locale: Locale = Locale.getDefault()
+    ): String {
+        val startIncludesYear = weekStart.year != currentYear && weekStart.year != weekEnd.year
+        val endIncludesYear = weekEnd.year != currentYear || weekStart.year != weekEnd.year
+        val startText = formatMonthDay(weekStart, includeYear = startIncludesYear, locale = locale)
+        val endText = formatMonthDay(weekEnd, includeYear = endIncludesYear, locale = locale)
+        return "$startText – $endText"
+    }
+
+    fun formatShortWeekday(dayOfWeek: DayOfWeek, locale: Locale = Locale.getDefault()): String =
+        dayOfWeek.getDisplayName(TextStyle.SHORT_STANDALONE, locale)
+
+    fun formatNarrowWeekday(dayOfWeek: DayOfWeek, locale: Locale = Locale.getDefault()): String =
+        dayOfWeek.getDisplayName(TextStyle.NARROW_STANDALONE, locale)
+
+    fun formatFullWeekday(dayOfWeek: DayOfWeek, locale: Locale = Locale.getDefault()): String =
+        dayOfWeek.getDisplayName(TextStyle.FULL_STANDALONE, locale)
+
+    fun orderedDaysOfWeek(firstDayOfWeek: DayOfWeek): List<DayOfWeek> =
+        List(DAYS_IN_WEEK) { offset -> firstDayOfWeek.plus(offset.toLong()) }
+
+    private fun skeletonFormatter(skeleton: String, locale: Locale): DateTimeFormatter =
+        formatters.getOrPut(locale to "skeleton:$skeleton") {
             // The only allowed ofPattern call: the pattern comes from the locale, not a hard-coded string.
             @Suppress("ForbiddenMethodCall")
             DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, skeleton), locale)
         }
-        return date.format(formatter)
-    }
+
+    private const val DAYS_IN_WEEK = 7
 
     fun formatShortTime(instant: Instant, zoneId: ZoneId, locale: Locale = Locale.getDefault()): String {
         val formatter = formatters.getOrPut(locale to "time:short") {
