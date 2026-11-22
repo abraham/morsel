@@ -213,6 +213,24 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
         }
     )
 
+    fun toDependencies(): AppDependencies = AppDependencies(
+        entryRepository = entryRepository,
+        plannedEntryRepository = plannedEntryRepository,
+        photoStore = photoStore,
+        imageLoader = imageLoader,
+        geocodingClient = osmGeocodingClient,
+        deviceLocationProvider = deviceLocationProvider,
+        mealReminderStore = mealReminderStore,
+        mealReminderScheduler = mealReminderScheduler,
+        npuCapabilityDetector = npuCapabilityDetector,
+        aiPreferencesStore = aiPreferencesStore,
+        gemmaModelDownloader = gemmaModelDownloader,
+        photoAnalyzer = photoAnalyzer,
+        mealPlanAiParser = mealPlanAiParser,
+        aiDownloadScope = applicationScope,
+        clock = clock
+    )
+
     private companion object {
         const val TAG = "AppContainer"
     }

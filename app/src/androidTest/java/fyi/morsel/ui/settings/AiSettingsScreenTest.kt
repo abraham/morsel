@@ -14,6 +14,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import fyi.morsel.AppDependencies
 import fyi.morsel.MorselApp
 import fyi.morsel.data.EntryRepository
 import fyi.morsel.data.RoomTransactionRunner
@@ -77,9 +78,11 @@ class AiSettingsScreenTest {
         composeRule.setContent {
             MorselTheme(dynamicColor = false) {
                 MorselApp(
-                    entryRepository = repository,
-                    npuCapabilityDetector = unsupportedDetector,
-                    clock = fixedClock,
+                    dependencies = AppDependencies(
+                        entryRepository = repository,
+                        npuCapabilityDetector = unsupportedDetector,
+                        clock = fixedClock
+                    ),
                     fixedZoneId = ZoneOffset.UTC
                 )
             }

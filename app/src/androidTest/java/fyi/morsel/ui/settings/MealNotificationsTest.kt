@@ -25,6 +25,7 @@ import com.google.android.apps.common.testing.accessibility.framework.Accessibil
 import com.google.android.apps.common.testing.accessibility.framework.checks.TouchTargetSizeCheck
 import com.google.android.apps.common.testing.accessibility.framework.integrations.espresso.AccessibilityValidator
 import com.google.android.apps.common.testing.accessibility.framework.uielement.ViewHierarchyElement
+import fyi.morsel.AppDependencies
 import fyi.morsel.MorselApp
 import fyi.morsel.data.EntryRepository
 import fyi.morsel.data.EntrySlot
@@ -187,9 +188,11 @@ class MealNotificationsTest {
         composeRule.setContent {
             MorselTheme(dynamicColor = false) {
                 MorselApp(
-                    entryRepository = repository,
-                    mealReminderStore = store,
-                    clock = fixedClock,
+                    dependencies = AppDependencies(
+                        entryRepository = repository,
+                        mealReminderStore = store,
+                        clock = fixedClock
+                    ),
                     fixedZoneId = ZoneOffset.UTC
                 )
             }
@@ -227,14 +230,16 @@ class MealNotificationsTest {
         composeRule.setContent {
             MorselTheme(dynamicColor = false) {
                 MorselApp(
-                    entryRepository = repository,
+                    dependencies = AppDependencies(
+                        entryRepository = repository,
+                        clock = fixedClock
+                    ),
                     logFoodTrigger = trigger,
                     logFoodSlot = EntrySlot.BREAKFAST,
                     onLogFoodTriggerConsumed = {
                         consumedCount += 1
                         trigger = 0
                     },
-                    clock = fixedClock,
                     fixedZoneId = ZoneOffset.UTC
                 )
             }
@@ -282,12 +287,14 @@ class MealNotificationsTest {
         composeRule.setContent {
             MorselTheme(dynamicColor = false) {
                 MorselApp(
-                    entryRepository = repository,
-                    plannedEntryRepository = plannedEntryRepository,
+                    dependencies = AppDependencies(
+                        entryRepository = repository,
+                        plannedEntryRepository = plannedEntryRepository,
+                        clock = fixedClock
+                    ),
                     logFoodTrigger = trigger,
                     logFoodSlot = EntrySlot.BREAKFAST,
                     onLogFoodTriggerConsumed = { trigger = 0 },
-                    clock = fixedClock,
                     fixedZoneId = ZoneOffset.UTC
                 )
             }

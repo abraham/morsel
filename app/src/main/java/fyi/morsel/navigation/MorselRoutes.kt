@@ -1,0 +1,69 @@
+package fyi.morsel.navigation
+
+import androidx.lifecycle.SavedStateHandle
+import fyi.morsel.data.EntryRepository
+import fyi.morsel.data.EntrySlot
+import fyi.morsel.data.ItemType
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.Serializable
+
+@Serializable
+data object LogRoute
+
+@Serializable
+data class CaptureRoute(
+    val itemType: ItemType = ItemType.FOOD,
+    val initialSlot: EntrySlot? = null,
+    val plannedEntryId: Long? = null,
+    val maxPhotos: Int = EntryRepository.MAX_PHOTOS_PER_ITEM,
+    val returnToEditor: Boolean = false,
+    val targetItemIndex: Int = 0
+)
+
+@Serializable
+data class EditorRoute(
+    val entryId: Long? = null,
+    val initialItemType: ItemType = ItemType.FOOD,
+    val initialSlot: EntrySlot? = null,
+    val plannedEntryId: Long? = null,
+    val initialPhotoFileNames: List<String> = emptyList(),
+    val startWithNewItem: Boolean = false
+)
+
+@Serializable
+data class PlanMealRoute(
+    val plannedEntryId: Long? = null,
+    val initialDateIso: String? = null,
+    val initialSlot: EntrySlot? = null
+)
+
+@Serializable
+data object SettingsRoute
+
+@Serializable
+data object MealNotificationsRoute
+
+@Serializable
+data object AiSettingsRoute
+
+/**
+ * Typed wrapper around the [SavedStateHandle] keys used to pass opaque captured photo file names
+ * from [CaptureRoute] back to an existing [EditorRoute].
+ */
+internal object CapturedPhotosNavResult {
+    private const val PHOTOS_KEY = "captured_photos_result"
+    private const val TARGET_INDEX_KEY = "captured_photos_target_index"
+
+    fun set(handle: SavedStateHandle, targetItemIndex: Int, fileNames: List<String>) {
+        handle[TARGET_INDEX_KEY] = targetItemIndex
+        handle[PHOTOS_KEY] = ArrayList(fileNames)
+    }
+
+    fun photosFlow(handle: SavedStateHandle): StateFlow<ArrayList<String>?> = handle.getStateFlow(PHOTOS_KEY, null)
+
+    fun consumeTargetItemIndex(handle: SavedStateHandle): Int {
+        val targetIndex = handle.get<Int>(TARGET_INDEX_KEY) ?: 0
+        handle[PHOTOS_KEY] = null
+        return targetIndex
+    }
+}

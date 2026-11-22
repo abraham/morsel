@@ -10,32 +10,53 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import fyi.morsel.data.EntryRepository
+import fyi.morsel.data.PlannedEntryRepository
+import fyi.morsel.data.PlannedEntryStatus
 import fyi.morsel.data.photo.PhotoStore
 import fyi.morsel.data.photo.fitPhotos
+import fyi.morsel.ui.editor.PlannedEntryBannerUiState
+import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class CaptureUiState(
     val photoFileNames: List<String> = emptyList(),
     val maxPhotos: Int = EntryRepository.MAX_PHOTOS_PER_ITEM,
     val isProcessing: Boolean = false,
-    val hasError: Boolean = false
+    val hasError: Boolean = false,
+    val plannedBanner: PlannedEntryBannerUiState? = null,
+    val isLoggingPlannedNow: Boolean = false
 ) {
     val remainingSlots: Int
         get() = (maxPhotos - photoFileNames.size).coerceAtLeast(0)
 
     val canAddMore: Boolean
-        get() = remainingSlots > 0 && !isProcessing
+        get() = remainingSlots > 0 && !isProcessing && !isLoggingPlannedNow
+}
+
+sealed interface CaptureEvent {
+    data class PlannedEntryLogged(val plannedEntryId: Long) : CaptureEvent
 }
 
 class CaptureViewModel(
     private val photoStore: PhotoStore,
     maxPhotos: Int = EntryRepository.MAX_PHOTOS_PER_ITEM,
-    private val savedStateHandle: SavedStateHandle
+    private val savedStateHandle: SavedStateHandle,
+    private val plannedEntryId: Long? = null,
+    private val returnToEditor: Boolean = false,
+    private val plannedEntryRepository: PlannedEntryRepository? = null,
+    private val zoneId: ZoneId = ZoneId.systemDefault(),
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : ViewModel() {
     private val cappedMaxPhotos = maxPhotos.coerceIn(1, EntryRepository.MAX_PHOTOS_PER_ITEM)
 
@@ -48,6 +69,69 @@ class CaptureViewModel(
         )
     )
     val uiState: StateFlow<CaptureUiState> = _uiState.asStateFlow()
+
+    private val _events = Channel<CaptureEvent>(Channel.BUFFERED)
+    val events: Flow<CaptureEvent> = _events.receiveAsFlow()
+
+    init {
+        loadPlannedBanner()
+    }
+
+    private fun loadPlannedBanner() {
+        val targetPlanId = plannedEntryId ?: return
+        val planRepo = plannedEntryRepository ?: return
+        if (returnToEditor) return
+
+        viewModelScope.launch {
+            val loaded = try {
+                withContext(ioDispatcher) { planRepo.getPlannedEntry(targetPlanId) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }?.takeIf { it.status == PlannedEntryStatus.PLANNED }
+
+            val banner = loaded?.let { plan ->
+                PlannedEntryBannerUiState(
+                    plannedEntryId = plan.id,
+                    slot = plan.slot,
+                    itemSummaries = plan.items.sortedBy { it.position }.map { it.description }
+                )
+            }
+            _uiState.update { it.copy(plannedBanner = banner) }
+        }
+    }
+
+    fun logPlannedEntryNow() {
+        val targetPlanId = plannedEntryId ?: return
+        val planRepo = plannedEntryRepository ?: return
+        if (returnToEditor) return
+
+        var started = false
+        _uiState.update { state ->
+            if (state.isLoggingPlannedNow) {
+                state
+            } else {
+                started = true
+                state.copy(isLoggingPlannedNow = true)
+            }
+        }
+        if (!started) return
+
+        viewModelScope.launch {
+            try {
+                discardCapturedPhotos()
+                withContext(ioDispatcher) {
+                    planRepo.logPlannedEntry(plannedEntryId = targetPlanId, zoneId = zoneId)
+                }
+                _events.send(CaptureEvent.PlannedEntryLogged(plannedEntryId = targetPlanId))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _uiState.update { it.copy(isLoggingPlannedNow = false) }
+            }
+        }
+    }
 
     /**
      * Reserves the shutter as soon as it is tapped. Capture takes a moment before bytes arrive, so
@@ -148,13 +232,21 @@ class CaptureViewModel(
 
         fun factory(
             photoStore: PhotoStore,
-            maxPhotos: Int = EntryRepository.MAX_PHOTOS_PER_ITEM
+            maxPhotos: Int = EntryRepository.MAX_PHOTOS_PER_ITEM,
+            plannedEntryId: Long? = null,
+            returnToEditor: Boolean = false,
+            plannedEntryRepository: PlannedEntryRepository? = null,
+            zoneId: ZoneId = ZoneId.systemDefault()
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 CaptureViewModel(
                     photoStore = photoStore,
                     maxPhotos = maxPhotos,
-                    savedStateHandle = createSavedStateHandle()
+                    savedStateHandle = createSavedStateHandle(),
+                    plannedEntryId = plannedEntryId,
+                    returnToEditor = returnToEditor,
+                    plannedEntryRepository = plannedEntryRepository,
+                    zoneId = zoneId
                 )
             }
         }

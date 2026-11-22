@@ -108,7 +108,7 @@ fun CaptureScreen(
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
     itemType: ItemType = ItemType.FOOD,
-    plannedBanner: PlannedEntryBannerUiState? = null,
+    plannedBanner: PlannedEntryBannerUiState? = uiState.plannedBanner,
     onLogPlannedNow: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -313,7 +313,7 @@ fun CaptureScreen(
                         }
                         TextButton(
                             onClick = onLogPlannedNow,
-                            enabled = !uiState.isProcessing,
+                            enabled = !uiState.isProcessing && !uiState.isLoggingPlannedNow,
                             modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                         ) {
                             Text(

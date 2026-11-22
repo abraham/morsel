@@ -20,6 +20,7 @@ import androidx.compose.ui.test.pinch
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import fyi.morsel.AppDependencies
 import fyi.morsel.MorselApp
 import fyi.morsel.data.EntryRepository
 import fyi.morsel.data.EntrySlot
@@ -84,8 +85,10 @@ class MealLoggingUiTest {
         composeRule.setContent {
             MorselTheme(dynamicColor = false) {
                 MorselApp(
-                    entryRepository = repository,
-                    clock = fixedClock,
+                    dependencies = AppDependencies(
+                        entryRepository = repository,
+                        clock = fixedClock
+                    ),
                     fixedZoneId = ZoneOffset.UTC
                 )
             }
@@ -129,8 +132,10 @@ class MealLoggingUiTest {
         composeRule.setContent {
             MorselTheme(dynamicColor = false) {
                 MorselApp(
-                    entryRepository = repository,
-                    clock = fixedClock,
+                    dependencies = AppDependencies(
+                        entryRepository = repository,
+                        clock = fixedClock
+                    ),
                     fixedZoneId = ZoneOffset.UTC
                 )
             }
@@ -188,8 +193,10 @@ class MealLoggingUiTest {
         composeRule.setContent {
             MorselTheme(dynamicColor = false) {
                 MorselApp(
-                    entryRepository = repository,
-                    clock = fixedClock,
+                    dependencies = AppDependencies(
+                        entryRepository = repository,
+                        clock = fixedClock
+                    ),
                     fixedZoneId = ZoneOffset.UTC
                 )
             }
@@ -234,9 +241,11 @@ class MealLoggingUiTest {
         composeRule.setContent {
             MorselTheme(dynamicColor = false) {
                 MorselApp(
-                    entryRepository = repository,
-                    geocodingClient = geocoder,
-                    clock = fixedClock,
+                    dependencies = AppDependencies(
+                        entryRepository = repository,
+                        geocodingClient = geocoder,
+                        clock = fixedClock
+                    ),
                     fixedZoneId = ZoneOffset.UTC
                 )
             }
@@ -283,8 +292,10 @@ class MealLoggingUiTest {
         composeRule.setContent {
             MorselTheme(dynamicColor = false) {
                 MorselApp(
-                    entryRepository = repository,
-                    clock = fixedClock,
+                    dependencies = AppDependencies(
+                        entryRepository = repository,
+                        clock = fixedClock
+                    ),
                     fixedZoneId = ZoneOffset.UTC
                 )
             }
@@ -341,8 +352,10 @@ class MealLoggingUiTest {
         composeRule.setContent {
             MorselTheme(dynamicColor = false) {
                 MorselApp(
-                    entryRepository = repository,
-                    clock = fixedClock,
+                    dependencies = AppDependencies(
+                        entryRepository = repository,
+                        clock = fixedClock
+                    ),
                     fixedZoneId = ZoneOffset.UTC
                 )
             }
@@ -436,8 +449,10 @@ class MealLoggingUiTest {
         composeRule.setContent {
             MorselTheme(dynamicColor = false) {
                 MorselApp(
-                    entryRepository = repository,
-                    clock = fixedClock,
+                    dependencies = AppDependencies(
+                        entryRepository = repository,
+                        clock = fixedClock
+                    ),
                     fixedZoneId = ZoneOffset.UTC
                 )
             }
@@ -470,8 +485,10 @@ class MealLoggingUiTest {
         composeRule.setContent {
             MorselTheme(dynamicColor = false) {
                 MorselApp(
-                    entryRepository = repository,
-                    clock = fixedClock,
+                    dependencies = AppDependencies(
+                        entryRepository = repository,
+                        clock = fixedClock
+                    ),
                     fixedZoneId = ZoneOffset.UTC
                 )
             }

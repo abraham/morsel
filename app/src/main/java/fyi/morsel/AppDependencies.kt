@@ -1,0 +1,49 @@
+package fyi.morsel
+
+import coil3.ImageLoader
+import fyi.morsel.data.EntryRepository
+import fyi.morsel.data.PlannedEntryRepository
+import fyi.morsel.data.ai.AiPreferencesStore
+import fyi.morsel.data.ai.GemmaModelDownloader
+import fyi.morsel.data.ai.InMemoryAiPreferencesStore
+import fyi.morsel.data.ai.MealPlanAiParser
+import fyi.morsel.data.ai.NpuCapability
+import fyi.morsel.data.ai.NpuCapabilityDetector
+import fyi.morsel.data.ai.PhotoAnalyzer
+import fyi.morsel.data.ai.UnsupportedReason
+import fyi.morsel.data.location.DeviceLocationProvider
+import fyi.morsel.data.notifications.InMemoryMealReminderStore
+import fyi.morsel.data.notifications.MealReminderScheduler
+import fyi.morsel.data.notifications.MealReminderStore
+import fyi.morsel.data.osm.OsmGeocodingClient
+import fyi.morsel.data.photo.PhotoStore
+import java.time.Clock
+import kotlinx.coroutines.CoroutineScope
+
+private object UnsupportedNpuCapabilityDetector : NpuCapabilityDetector {
+    override suspend fun detect(): NpuCapability =
+        NpuCapability.Unsupported(socModel = null, reason = UnsupportedReason.UNSUPPORTED_SOC)
+}
+
+/**
+ * Grouped app-level dependencies passed into [MorselApp] and its route destinations.
+ * Defaults keep test setups minimal while production passes [AppContainer.toDependencies].
+ */
+data class AppDependencies(
+    val entryRepository: EntryRepository,
+    val plannedEntryRepository: PlannedEntryRepository? = null,
+    val photoStore: PhotoStore? = null,
+    val imageLoader: ImageLoader? = null,
+    // Null hides place search (e.g. in tests); offline-only mode is enforced by the client itself.
+    val geocodingClient: OsmGeocodingClient? = null,
+    val deviceLocationProvider: DeviceLocationProvider? = null,
+    val mealReminderStore: MealReminderStore = InMemoryMealReminderStore(),
+    val mealReminderScheduler: MealReminderScheduler? = null,
+    val npuCapabilityDetector: NpuCapabilityDetector = UnsupportedNpuCapabilityDetector,
+    val aiPreferencesStore: AiPreferencesStore = InMemoryAiPreferencesStore(),
+    val gemmaModelDownloader: GemmaModelDownloader? = null,
+    val photoAnalyzer: PhotoAnalyzer? = null,
+    val mealPlanAiParser: MealPlanAiParser? = null,
+    val aiDownloadScope: CoroutineScope? = null,
+    val clock: Clock = Clock.systemUTC()
+)
