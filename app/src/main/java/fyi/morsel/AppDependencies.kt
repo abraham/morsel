@@ -20,6 +20,7 @@ import fyi.morsel.data.notifications.MealReminderScheduler
 import fyi.morsel.data.notifications.MealReminderStore
 import fyi.morsel.data.osm.OsmGeocodingClient
 import fyi.morsel.data.photo.PhotoStore
+import fyi.morsel.data.shopping.ShoppingListRepository
 import fyi.morsel.data.signals.InMemorySignalsPreferencesStore
 import fyi.morsel.data.signals.NoOpSignalEventCollector
 import fyi.morsel.data.signals.SignalEventCollector
@@ -43,6 +44,7 @@ data class AppDependencies(
     val savedPlaceRepository: SavedPlaceRepository? = null,
     val plannedEntryRepository: PlannedEntryRepository? = null,
     val signalEventRepository: SignalEventRepository? = null,
+    val shoppingListRepository: ShoppingListRepository? = null,
     val signalsPreferencesStore: SignalsPreferencesStore = InMemorySignalsPreferencesStore(),
     val signalEventCollector: SignalEventCollector = NoOpSignalEventCollector,
     val photoStore: PhotoStore? = null,

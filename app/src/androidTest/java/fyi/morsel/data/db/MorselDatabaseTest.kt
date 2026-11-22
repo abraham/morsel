@@ -20,6 +20,11 @@ import fyi.morsel.data.crypto.KeyEncryptionKeys
 import fyi.morsel.data.crypto.UnrecoverableKeyException
 import fyi.morsel.data.crypto.WrappedSecret
 import fyi.morsel.data.notifications.MealReminderSlot
+import fyi.morsel.data.shopping.OrganizedShoppingItem
+import fyi.morsel.data.shopping.OrganizedShoppingList
+import fyi.morsel.data.shopping.ShoppingCategory
+import fyi.morsel.data.shopping.ShoppingListOrganizerMode
+import fyi.morsel.data.shopping.ShoppingListRepository
 import fyi.morsel.data.signals.SignalEntrySource
 import fyi.morsel.data.signals.SignalEventDraft
 import fyi.morsel.data.signals.SignalEventRepository
@@ -522,6 +527,143 @@ class MorselDatabaseTest {
 
         assertEquals(2, repository.clearAll())
         assertTrue(repository.getEventsBetween(Instant.EPOCH, now.plus(Duration.ofMinutes(1))).isEmpty())
+    }
+
+    @Test
+    fun migrate5To6_addsShoppingListTablesAndIndicesPreservingExistingRows() {
+        val migrationDbName = "migration-5-to-6-${UUID.randomUUID()}.db"
+        try {
+            migrationHelper.createDatabase(migrationDbName, 5).apply {
+                execSQL(
+                    "INSERT INTO entries (id, uuid, slot, consumed_at, created_at, updated_at) " +
+                        "VALUES (10, '00000000-0000-4000-8000-000000000010', 'BREAKFAST', 1000, 1001, 1002)"
+                )
+                execSQL(
+                    "INSERT INTO items (id, uuid, entry_id, position, type, origin, description, " +
+                        "created_at, updated_at) VALUES " +
+                        "(20, '00000000-0000-4000-9000-000000000020', 10, 0, 'FOOD', 'HOMEMADE', " +
+                        "'Oatmeal', 1001, 1002)"
+                )
+                execSQL(
+                    "INSERT INTO planned_entries (id, uuid, planned_date, slot, status, created_at, updated_at) " +
+                        "VALUES (30, '00000000-0000-4000-a000-000000000030', '2026-11-23', 'BREAKFAST', " +
+                        "'PLANNED', 1001, 1002)"
+                )
+                execSQL(
+                    "INSERT INTO signal_events (event_type, occurred_at, utc_offset_minutes) " +
+                        "VALUES ('ENTRY_SAVED', 1001, 0)"
+                )
+                close()
+            }
+
+            val migrated = migrationHelper.runMigrationsAndValidate(
+                migrationDbName,
+                6,
+                true,
+                MorselDatabaseMigrations.MIGRATION_5_6
+            )
+
+            // Existing entries, planned entries, and signal events remain intact.
+            migrated.query("SELECT description FROM items WHERE id = 20").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("Oatmeal", cursor.getString(0))
+            }
+            migrated.query("SELECT planned_date FROM planned_entries WHERE id = 30").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("2026-11-23", cursor.getString(0))
+            }
+            migrated.query("SELECT COUNT(*) FROM signal_events").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(1, cursor.getInt(0))
+            }
+
+            val indices = mutableSetOf<String>()
+            migrated.query("PRAGMA index_list('shopping_list_items')").use { cursor ->
+                val nameIndex = cursor.getColumnIndexOrThrow("name")
+                while (cursor.moveToNext()) {
+                    indices += cursor.getString(nameIndex)
+                }
+            }
+            assertTrue("idx_shopping_list_items_checked_category_pos" in indices)
+            assertTrue("idx_shopping_list_items_normalized_name" in indices)
+
+            migrated.execSQL(
+                "INSERT INTO shopping_list_state (id, source_plan_fingerprint, source_meal_count, " +
+                    "source_start_date, source_end_date, organizer_mode, generated_at, updated_at) " +
+                    "VALUES (1, 'abc123', 3, '2026-11-23', '2026-11-25', 'DETERMINISTIC', 5000, 5000)"
+            )
+            migrated.execSQL(
+                "INSERT INTO shopping_list_items (name, normalized_name, category, meal_count, " +
+                    "is_checked, is_manual, position, created_at, updated_at) " +
+                    "VALUES ('Granola', 'granola', 'BAKERY_AND_GRAINS', 3, 0, 0, 0, 5000, 5000)"
+            )
+            migrated.query("SELECT name, category, meal_count FROM shopping_list_items").use { cursor ->
+                assertEquals(1, cursor.count)
+                assertTrue(cursor.moveToFirst())
+                assertEquals("Granola", cursor.getString(0))
+                assertEquals("BAKERY_AND_GRAINS", cursor.getString(1))
+                assertEquals(3, cursor.getInt(2))
+            }
+
+            migrated.close()
+        } finally {
+            context.deleteDatabase(migrationDbName)
+        }
+    }
+
+    @Test
+    fun shoppingList_survivesDatabaseReopenAndExpiresAfterTtlInEncryptedDatabase() = runTest {
+        val db = database!!
+        val now = Instant.parse("2026-11-22T12:00:00Z")
+        val repository = ShoppingListRepository(
+            shoppingListDao = db.shoppingListDao(),
+            transactionRunner = RoomTransactionRunner(db),
+            clock = Clock.fixed(now, ZoneOffset.UTC)
+        )
+
+        val initial = repository.replaceFromOrganizedList(
+            OrganizedShoppingList(
+                items = listOf(
+                    OrganizedShoppingItem("Granola", "granola", ShoppingCategory.BAKERY_AND_GRAINS, 7),
+                    OrganizedShoppingItem("Greek yogurt", "greek yogurt", ShoppingCategory.DAIRY_AND_EGGS, 7)
+                ),
+                sourcePlanFingerprint = "fp-abc",
+                sourceMealCount = 7,
+                sourceStartDate = LocalDate.of(2026, 11, 22),
+                sourceEndDate = LocalDate.of(2026, 11, 28),
+                organizerMode = ShoppingListOrganizerMode.DETERMINISTIC
+            )
+        )
+        repository.setItemChecked(initial.items.first { it.normalizedName == "granola" }.id, true)
+        repository.addManualItem("Paper towels")
+
+        // Close and reopen encrypted database (simulates closing and relaunching the app).
+        db.close()
+        val reopened = MorselDatabase.create(context, keyProvider, databaseName = dbName)
+        database = reopened
+
+        val reopenedRepo = ShoppingListRepository(
+            shoppingListDao = reopened.shoppingListDao(),
+            transactionRunner = RoomTransactionRunner(reopened),
+            clock = Clock.fixed(now.plus(Duration.ofDays(2)), ZoneOffset.UTC)
+        )
+        val persisted = reopenedRepo.getShoppingList()
+        assertEquals(3, persisted.items.size)
+        assertEquals(1, persisted.checkedCount)
+        assertEquals(2, persisted.uncheckedCount)
+        assertTrue(persisted.items.first { it.normalizedName == "granola" }.isChecked)
+        assertTrue(persisted.items.first { it.normalizedName == "paper towels" }.isManual)
+        assertFalse(reopenedRepo.sweepExpiredList())
+
+        // After 15 days of inactivity, TTL sweep clears the list cleanly.
+        val expiredRepo = ShoppingListRepository(
+            shoppingListDao = reopened.shoppingListDao(),
+            transactionRunner = RoomTransactionRunner(reopened),
+            clock = Clock.fixed(now.plus(Duration.ofDays(15)), ZoneOffset.UTC)
+        )
+        assertTrue(expiredRepo.sweepExpiredList())
+        assertTrue(expiredRepo.getShoppingList().isEmpty)
+        assertNull(expiredRepo.getShoppingList().metadata)
     }
 
     @Test

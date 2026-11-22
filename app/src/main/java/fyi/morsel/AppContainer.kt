@@ -46,6 +46,7 @@ import fyi.morsel.data.photo.MorselImageLoader
 import fyi.morsel.data.photo.PhotoStore
 import fyi.morsel.data.photo.TinkStreamingPhotoCipher
 import fyi.morsel.data.photo.WrappedPhotoKeysetSource
+import fyi.morsel.data.shopping.ShoppingListRepository
 import fyi.morsel.data.signals.DefaultSignalEventCollector
 import fyi.morsel.data.signals.SharedPreferencesSignalsPreferencesStore
 import fyi.morsel.data.signals.SignalEventCollector
@@ -81,7 +82,8 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
         val entryDraftRepository: EntryDraftRepository,
         val savedPlaceRepository: SavedPlaceRepository,
         val plannedEntryRepository: PlannedEntryRepository,
-        val signalEventRepository: SignalEventRepository
+        val signalEventRepository: SignalEventRepository,
+        val shoppingListRepository: ShoppingListRepository
     )
 
     private val databaseLock = Any()
@@ -133,13 +135,19 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             transactionRunner = transactionRunner,
             clock = clock
         )
+        val shoppingList = ShoppingListRepository(
+            shoppingListDao = db.shoppingListDao(),
+            transactionRunner = transactionRunner,
+            clock = clock
+        )
         return DatabaseGraph(
             database = db,
             entryRepository = entries,
             entryDraftRepository = drafts,
             savedPlaceRepository = places,
             plannedEntryRepository = planned,
-            signalEventRepository = signalEvents
+            signalEventRepository = signalEvents,
+            shoppingListRepository = shoppingList
         )
     }
 
@@ -160,6 +168,9 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
 
     val signalEventRepository: SignalEventRepository
         get() = getOrCreateDatabaseGraph().signalEventRepository
+
+    val shoppingListRepository: ShoppingListRepository
+        get() = getOrCreateDatabaseGraph().shoppingListRepository
 
     val signalsPreferencesStore: SignalsPreferencesStore by lazy {
         SharedPreferencesSignalsPreferencesStore(appContext)
@@ -328,7 +339,8 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             sweepAbandonedDrafts = { entryDraftRepository.sweepAbandonedDrafts() },
             getReferencedPhotoFileNames = { entryRepository.getAllReferencedPhotoFileNames() },
             sweepOrphanPhotos = { referenced -> photoStore.sweepOrphans(referenced) },
-            pruneSignalEvents = { signalEventRepository.pruneIfDue() }
+            pruneSignalEvents = { signalEventRepository.pruneIfDue() },
+            sweepExpiredShoppingList = { shoppingListRepository.sweepExpiredList() }
         )
     }
 
@@ -340,6 +352,7 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             savedPlaceRepository = dbGraph.savedPlaceRepository,
             plannedEntryRepository = dbGraph.plannedEntryRepository,
             signalEventRepository = dbGraph.signalEventRepository,
+            shoppingListRepository = dbGraph.shoppingListRepository,
             signalsPreferencesStore = signalsPreferencesStore,
             signalEventCollector = signalEventCollector,
             photoStore = photoStore,
