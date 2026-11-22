@@ -64,6 +64,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -111,36 +112,37 @@ import java.time.LocalTime
 import java.time.temporal.WeekFields
 import java.util.Locale
 
+@Immutable
+data class PlanMealCallbacks(
+    val onQuickInputChange: (String) -> Unit = {},
+    val onApplyQuickInput: () -> Unit = {},
+    val onItemFocused: (Int) -> Unit = {},
+    val onItemTypeChange: (Int, ItemType) -> Unit = { _, _ -> },
+    val onItemDescriptionChange: (Int, String) -> Unit = { _, _ -> },
+    val onAddItem: () -> Unit = {},
+    val onRemoveItem: (Int) -> Unit = {},
+    val onSelectRecentSuggestion: (RecentMealSuggestion) -> Unit = {},
+    val onSlotChange: (EntrySlot) -> Unit = {},
+    val onTimeChange: (LocalTime?) -> Unit = {},
+    val onScheduleModeChange: (PlanScheduleMode) -> Unit = {},
+    val onStartDateChange: (LocalDate) -> Unit = {},
+    val onDayCountChange: (Int) -> Unit = {},
+    val onSelectTodayPreset: () -> Unit = {},
+    val onSelectTomorrowPreset: () -> Unit = {},
+    val onSelectNextDaysPreset: (Int) -> Unit = {},
+    val onToggleWeekday: (DayOfWeek) -> Unit = {},
+    val onSelectMonFriPreset: () -> Unit = {},
+    val onWeekCountChange: (Int) -> Unit = {},
+    val onSave: () -> Unit = {},
+    val onDelete: () -> Unit = {},
+    val onNavigateBack: () -> Unit = {},
+    val onParseWithGemma: () -> Unit = {},
+    val onCancelGemmaParse: () -> Unit = {}
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PlanMealScreen(
-    uiState: PlanMealUiState,
-    onQuickInputChange: (String) -> Unit,
-    onApplyQuickInput: () -> Unit,
-    onItemFocused: (Int) -> Unit,
-    onItemTypeChange: (Int, ItemType) -> Unit,
-    onItemDescriptionChange: (Int, String) -> Unit,
-    onAddItem: () -> Unit,
-    onRemoveItem: (Int) -> Unit,
-    onSelectRecentSuggestion: (RecentMealSuggestion) -> Unit,
-    onSlotChange: (EntrySlot) -> Unit,
-    onTimeChange: (LocalTime?) -> Unit,
-    onScheduleModeChange: (PlanScheduleMode) -> Unit,
-    onStartDateChange: (LocalDate) -> Unit,
-    onDayCountChange: (Int) -> Unit,
-    onSelectTodayPreset: () -> Unit,
-    onSelectTomorrowPreset: () -> Unit,
-    onSelectNextDaysPreset: (Int) -> Unit,
-    onToggleWeekday: (DayOfWeek) -> Unit,
-    onSelectMonFriPreset: () -> Unit,
-    onWeekCountChange: (Int) -> Unit,
-    onSave: () -> Unit,
-    onDelete: () -> Unit,
-    onNavigateBack: () -> Unit,
-    modifier: Modifier = Modifier,
-    onParseWithGemma: () -> Unit = {},
-    onCancelGemmaParse: () -> Unit = {}
-) {
+fun PlanMealScreen(uiState: PlanMealUiState, callbacks: PlanMealCallbacks, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val locale = LocalLocale.current.platformLocale
     val is24Hour = remember(context) { DateFormat.is24HourFormat(context) }
@@ -153,7 +155,7 @@ fun PlanMealScreen(
         if (uiState.hasUnsavedChanges) {
             showDiscardDialog = true
         } else {
-            onNavigateBack()
+            callbacks.onNavigateBack()
         }
     }
 
@@ -192,7 +194,7 @@ fun PlanMealScreen(
                 actions = {
                     if (uiState.isEditMode) {
                         IconButton(
-                            onClick = onDelete,
+                            onClick = callbacks.onDelete,
                             enabled = !uiState.isSaving && !uiState.isLoading
                         ) {
                             Icon(
@@ -202,7 +204,7 @@ fun PlanMealScreen(
                         }
                     }
                     TextButton(
-                        onClick = onSave,
+                        onClick = callbacks.onSave,
                         enabled = uiState.canSave
                     ) {
                         Text(text = saveButtonText)
@@ -254,10 +256,10 @@ fun PlanMealScreen(
                         today = uiState.today,
                         locale = locale,
                         enabled = !uiState.isSaving,
-                        onTextChange = onQuickInputChange,
-                        onApply = onApplyQuickInput,
-                        onParseWithGemma = onParseWithGemma,
-                        onCancelGemmaParse = onCancelGemmaParse
+                        onTextChange = callbacks.onQuickInputChange,
+                        onApply = callbacks.onApplyQuickInput,
+                        onParseWithGemma = callbacks.onParseWithGemma,
+                        onCancelGemmaParse = callbacks.onCancelGemmaParse
                     )
                 }
 
@@ -269,10 +271,10 @@ fun PlanMealScreen(
                             showHeader = !uiState.isSingleItem,
                             canRemove = !uiState.isSingleItem && !uiState.isSaving,
                             isSaving = uiState.isSaving,
-                            onFocused = { onItemFocused(index) },
-                            onItemTypeChange = { type -> onItemTypeChange(index, type) },
-                            onDescriptionChange = { text -> onItemDescriptionChange(index, text) },
-                            onRemoveItem = { onRemoveItem(index) }
+                            onFocused = { callbacks.onItemFocused(index) },
+                            onItemTypeChange = { type -> callbacks.onItemTypeChange(index, type) },
+                            onDescriptionChange = { text -> callbacks.onItemDescriptionChange(index, text) },
+                            onRemoveItem = { callbacks.onRemoveItem(index) }
                         )
                     }
                     if (uiState.isSingleItem) {
@@ -287,7 +289,7 @@ fun PlanMealScreen(
                 }
 
                 OutlinedButton(
-                    onClick = onAddItem,
+                    onClick = callbacks.onAddItem,
                     enabled = !uiState.isSaving,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -306,14 +308,14 @@ fun PlanMealScreen(
                     RecentSuggestionsSection(
                         suggestions = uiState.recentSuggestions,
                         enabled = !uiState.isSaving,
-                        onSelect = onSelectRecentSuggestion
+                        onSelect = callbacks.onSelectRecentSuggestion
                     )
                 }
 
                 PlannedSlotSelector(
                     selectedSlot = uiState.slot,
                     enabled = !uiState.isSaving,
-                    onSelectSlot = onSlotChange
+                    onSelectSlot = callbacks.onSlotChange
                 )
 
                 PlannedTimeSection(
@@ -323,7 +325,7 @@ fun PlanMealScreen(
                     locale = locale,
                     enabled = !uiState.isSaving,
                     onOpenTimePicker = { showTimePicker = true },
-                    onResetTime = { onTimeChange(null) }
+                    onResetTime = { callbacks.onTimeChange(null) }
                 )
 
                 if (uiState.isEditMode) {
@@ -338,15 +340,15 @@ fun PlanMealScreen(
                     WhenScheduleSection(
                         uiState = uiState,
                         locale = locale,
-                        onModeChange = onScheduleModeChange,
+                        onModeChange = callbacks.onScheduleModeChange,
                         onOpenDatePicker = { showDatePicker = true },
-                        onDayCountChange = onDayCountChange,
-                        onSelectTodayPreset = onSelectTodayPreset,
-                        onSelectTomorrowPreset = onSelectTomorrowPreset,
-                        onSelectNextDaysPreset = onSelectNextDaysPreset,
-                        onToggleWeekday = onToggleWeekday,
-                        onSelectMonFriPreset = onSelectMonFriPreset,
-                        onWeekCountChange = onWeekCountChange
+                        onDayCountChange = callbacks.onDayCountChange,
+                        onSelectTodayPreset = callbacks.onSelectTodayPreset,
+                        onSelectTomorrowPreset = callbacks.onSelectTomorrowPreset,
+                        onSelectNextDaysPreset = callbacks.onSelectNextDaysPreset,
+                        onToggleWeekday = callbacks.onToggleWeekday,
+                        onSelectMonFriPreset = callbacks.onSelectMonFriPreset,
+                        onWeekCountChange = callbacks.onWeekCountChange
                     )
 
                     SchedulePreviewBanner(
@@ -369,7 +371,7 @@ fun PlanMealScreen(
                 TextButton(
                     onClick = {
                         showDiscardDialog = false
-                        onNavigateBack()
+                        callbacks.onNavigateBack()
                     }
                 ) {
                     Text(text = stringResource(R.string.action_discard))
@@ -408,7 +410,7 @@ fun PlanMealScreen(
                 TextButton(
                     onClick = {
                         datePickerState.selectedDateMillis?.let { millis ->
-                            onStartDateChange(DateTimeFormatting.fromDatePickerUtcMillis(millis))
+                            callbacks.onStartDateChange(DateTimeFormatting.fromDatePickerUtcMillis(millis))
                         }
                         showDatePicker = false
                     },
@@ -440,7 +442,7 @@ fun PlanMealScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        onTimeChange(LocalTime.of(timePickerState.hour, timePickerState.minute))
+                        callbacks.onTimeChange(LocalTime.of(timePickerState.hour, timePickerState.minute))
                         showTimePicker = false
                     }
                 ) {
@@ -1427,28 +1429,7 @@ private fun PlanMealScreenPreview() {
                 dayCount = 7,
                 resolvedDates = List(7) { today.plusDays(it.toLong()) }
             ),
-            onQuickInputChange = {},
-            onApplyQuickInput = {},
-            onItemFocused = {},
-            onItemTypeChange = { _, _ -> },
-            onItemDescriptionChange = { _, _ -> },
-            onAddItem = {},
-            onRemoveItem = {},
-            onSelectRecentSuggestion = {},
-            onSlotChange = {},
-            onTimeChange = {},
-            onScheduleModeChange = {},
-            onStartDateChange = {},
-            onDayCountChange = {},
-            onSelectTodayPreset = {},
-            onSelectTomorrowPreset = {},
-            onSelectNextDaysPreset = {},
-            onToggleWeekday = {},
-            onSelectMonFriPreset = {},
-            onWeekCountChange = {},
-            onSave = {},
-            onDelete = {},
-            onNavigateBack = {}
+            callbacks = PlanMealCallbacks()
         )
     }
 }

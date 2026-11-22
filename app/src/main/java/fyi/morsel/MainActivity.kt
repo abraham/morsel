@@ -11,6 +11,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -43,29 +44,18 @@ class MainActivity : ComponentActivity() {
                 when (val current = status) {
                     StorageStatus.Checking -> Surface(modifier = Modifier.fillMaxSize()) {}
 
-                    StorageStatus.Ready -> MorselApp(
-                        entryRepository = container.entryRepository,
-                        plannedEntryRepository = container.plannedEntryRepository,
-                        photoStore = container.photoStore,
-                        imageLoader = container.imageLoader,
-                        geocodingClient = container.osmGeocodingClient,
-                        deviceLocationProvider = container.deviceLocationProvider,
-                        mealReminderStore = container.mealReminderStore,
-                        mealReminderScheduler = container.mealReminderScheduler,
-                        npuCapabilityDetector = container.npuCapabilityDetector,
-                        aiPreferencesStore = container.aiPreferencesStore,
-                        gemmaModelDownloader = container.gemmaModelDownloader,
-                        photoAnalyzer = container.photoAnalyzer,
-                        mealPlanAiParser = container.mealPlanAiParser,
-                        aiDownloadScope = container.applicationScope,
-                        logFoodTrigger = logFoodReminderTrigger,
-                        logFoodSlot = logFoodReminderSlot,
-                        onLogFoodTriggerConsumed = {
-                            logFoodReminderTrigger = 0
-                            logFoodReminderSlot = null
-                        },
-                        clock = container.clock
-                    )
+                    StorageStatus.Ready -> {
+                        val dependencies = remember(container) { container.toDependencies() }
+                        MorselApp(
+                            dependencies = dependencies,
+                            logFoodTrigger = logFoodReminderTrigger,
+                            logFoodSlot = logFoodReminderSlot,
+                            onLogFoodTriggerConsumed = {
+                                logFoodReminderTrigger = 0
+                                logFoodReminderSlot = null
+                            }
+                        )
+                    }
 
                     is StorageStatus.Failed -> {
                         // Never bypass storage recovery via a notification deep link.

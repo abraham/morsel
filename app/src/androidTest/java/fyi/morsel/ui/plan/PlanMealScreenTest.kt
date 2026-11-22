@@ -17,6 +17,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import fyi.morsel.AppDependencies
 import fyi.morsel.MorselApp
 import fyi.morsel.data.EntryRepository
 import fyi.morsel.data.EntrySlot
@@ -85,9 +86,11 @@ class PlanMealScreenTest {
         composeRule.setContent {
             MorselTheme(dynamicColor = false) {
                 MorselApp(
-                    entryRepository = entryRepository,
-                    plannedEntryRepository = plannedEntryRepository,
-                    clock = fixedClock,
+                    dependencies = AppDependencies(
+                        entryRepository = entryRepository,
+                        plannedEntryRepository = plannedEntryRepository,
+                        clock = fixedClock
+                    ),
                     fixedZoneId = ZoneOffset.UTC
                 )
             }
@@ -140,9 +143,11 @@ class PlanMealScreenTest {
         composeRule.setContent {
             MorselTheme(dynamicColor = false) {
                 MorselApp(
-                    entryRepository = entryRepository,
-                    plannedEntryRepository = plannedEntryRepository,
-                    clock = fixedClock,
+                    dependencies = AppDependencies(
+                        entryRepository = entryRepository,
+                        plannedEntryRepository = plannedEntryRepository,
+                        clock = fixedClock
+                    ),
                     fixedZoneId = ZoneOffset.UTC
                 )
             }
@@ -190,9 +195,11 @@ class PlanMealScreenTest {
         composeRule.setContent {
             MorselTheme(dynamicColor = false) {
                 MorselApp(
-                    entryRepository = entryRepository,
-                    plannedEntryRepository = plannedEntryRepository,
-                    clock = fixedClock,
+                    dependencies = AppDependencies(
+                        entryRepository = entryRepository,
+                        plannedEntryRepository = plannedEntryRepository,
+                        clock = fixedClock
+                    ),
                     fixedZoneId = ZoneOffset.UTC
                 )
             }
@@ -244,9 +251,11 @@ class PlanMealScreenTest {
         composeRule.setContent {
             MorselTheme(dynamicColor = false) {
                 MorselApp(
-                    entryRepository = entryRepository,
-                    plannedEntryRepository = plannedEntryRepository,
-                    clock = fixedClock,
+                    dependencies = AppDependencies(
+                        entryRepository = entryRepository,
+                        plannedEntryRepository = plannedEntryRepository,
+                        clock = fixedClock
+                    ),
                     fixedZoneId = ZoneOffset.UTC
                 )
             }
@@ -293,10 +302,12 @@ class PlanMealScreenTest {
         composeRule.setContent {
             MorselTheme(dynamicColor = false) {
                 MorselApp(
-                    entryRepository = entryRepository,
-                    plannedEntryRepository = plannedEntryRepository,
-                    mealPlanAiParser = fakeAiParser,
-                    clock = fixedClock,
+                    dependencies = AppDependencies(
+                        entryRepository = entryRepository,
+                        plannedEntryRepository = plannedEntryRepository,
+                        mealPlanAiParser = fakeAiParser,
+                        clock = fixedClock
+                    ),
                     fixedZoneId = ZoneOffset.UTC
                 )
             }
@@ -342,9 +353,11 @@ class PlanMealScreenTest {
         composeRule.setContent {
             MorselTheme(dynamicColor = false) {
                 MorselApp(
-                    entryRepository = entryRepository,
-                    plannedEntryRepository = plannedEntryRepository,
-                    clock = fixedClock,
+                    dependencies = AppDependencies(
+                        entryRepository = entryRepository,
+                        plannedEntryRepository = plannedEntryRepository,
+                        clock = fixedClock
+                    ),
                     fixedZoneId = ZoneOffset.UTC
                 )
             }

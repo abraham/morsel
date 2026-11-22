@@ -1,0 +1,46 @@
+package fyi.morsel.ui.settings
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import fyi.morsel.AppDependencies
+import fyi.morsel.data.notifications.MealReminderNotifications
+
+@Composable
+internal fun SettingsDestination(
+    dependencies: AppDependencies,
+    onOpenMealNotifications: () -> Unit,
+    onOpenAiSettings: () -> Unit,
+    onNavigateBack: () -> Unit
+) {
+    val context = LocalContext.current
+    val viewModel: SettingsViewModel = viewModel(
+        factory = SettingsViewModel.factory(
+            mealReminderStore = dependencies.mealReminderStore,
+            aiPreferencesStore = dependencies.aiPreferencesStore,
+            npuCapabilityDetector = dependencies.npuCapabilityDetector,
+            downloader = dependencies.gemmaModelDownloader,
+            initialNotificationsAllowed = MealReminderNotifications.areNotificationsEnabled(context)
+        )
+    )
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        viewModel.onNotificationsAllowedChanged(
+            MealReminderNotifications.areNotificationsEnabled(context)
+        )
+    }
+
+    SettingsScreen(
+        enabledReminderCount = uiState.enabledReminderCount,
+        notificationsBlocked = uiState.notificationsBlocked,
+        aiStatus = uiState.aiStatus,
+        onOpenMealNotifications = onOpenMealNotifications,
+        onOpenAiSettings = onOpenAiSettings,
+        onNavigateBack = onNavigateBack
+    )
+}

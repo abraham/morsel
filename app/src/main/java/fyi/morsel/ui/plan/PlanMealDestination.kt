@@ -1,0 +1,96 @@
+package fyi.morsel.ui.plan
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import fyi.morsel.AppDependencies
+import fyi.morsel.navigation.LogHandoffViewModel
+import fyi.morsel.navigation.PendingPlanHandoff
+import fyi.morsel.navigation.PlanMealRoute
+import java.time.LocalDate
+import java.time.ZoneId
+
+@Composable
+internal fun PlanMealDestination(
+    route: PlanMealRoute,
+    dependencies: AppDependencies,
+    zoneId: ZoneId,
+    handoffViewModel: LogHandoffViewModel,
+    onNavigateBack: () -> Unit
+) {
+    val planRepo = dependencies.plannedEntryRepository
+    if (planRepo == null) {
+        LaunchedEffect(Unit) { onNavigateBack() }
+        return
+    }
+
+    val initialDate = route.initialDateIso?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+    val viewModel: PlanMealViewModel = viewModel(
+        factory = PlanMealViewModel.factory(
+            plannedEntryId = route.plannedEntryId,
+            initialDate = initialDate,
+            initialSlot = route.initialSlot,
+            plannedEntryRepository = planRepo,
+            mealReminderStore = dependencies.mealReminderStore,
+            mealPlanAiParser = dependencies.mealPlanAiParser,
+            clock = dependencies.clock,
+            zoneId = zoneId
+        )
+    )
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    LaunchedEffect(viewModel) {
+        viewModel.events.collect { event ->
+            when (event) {
+                is PlanMealEvent.BatchCreated -> {
+                    handoffViewModel.setPendingPlan(
+                        PendingPlanHandoff.BatchCreated(batchId = event.batchId, count = event.count)
+                    )
+                    onNavigateBack()
+                }
+
+                PlanMealEvent.Updated,
+                PlanMealEvent.NotFound -> onNavigateBack()
+
+                is PlanMealEvent.Deleted -> {
+                    handoffViewModel.setPendingPlan(
+                        PendingPlanHandoff.DeletedPlannedEntry(entry = event.entry)
+                    )
+                    onNavigateBack()
+                }
+            }
+        }
+    }
+
+    PlanMealScreen(
+        uiState = uiState,
+        callbacks = PlanMealCallbacks(
+            onQuickInputChange = viewModel::onQuickInputChange,
+            onApplyQuickInput = { viewModel.applyQuickInput() },
+            onItemFocused = viewModel::onItemFocused,
+            onItemTypeChange = viewModel::onItemTypeChange,
+            onItemDescriptionChange = viewModel::onItemDescriptionChange,
+            onAddItem = { viewModel.onAddItem() },
+            onRemoveItem = viewModel::onRemoveItem,
+            onSelectRecentSuggestion = viewModel::onSelectRecentSuggestion,
+            onSlotChange = viewModel::onSlotChange,
+            onTimeChange = viewModel::onTimeChange,
+            onScheduleModeChange = viewModel::onScheduleModeChange,
+            onStartDateChange = viewModel::onStartDateChange,
+            onDayCountChange = viewModel::onDayCountChange,
+            onSelectTodayPreset = viewModel::onSelectTodayPreset,
+            onSelectTomorrowPreset = viewModel::onSelectTomorrowPreset,
+            onSelectNextDaysPreset = viewModel::onSelectNextDaysPreset,
+            onToggleWeekday = viewModel::onToggleWeekday,
+            onSelectMonFriPreset = viewModel::onSelectMonFriPreset,
+            onWeekCountChange = viewModel::onWeekCountChange,
+            onSave = viewModel::save,
+            onDelete = viewModel::delete,
+            onNavigateBack = onNavigateBack,
+            onParseWithGemma = viewModel::parseQuickInputWithGemma,
+            onCancelGemmaParse = viewModel::cancelGemmaParse
+        )
+    )
+}

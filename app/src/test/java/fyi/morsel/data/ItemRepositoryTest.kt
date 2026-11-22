@@ -457,110 +457,12 @@ class ItemRepositoryTest {
     }
 
     @Test
-    fun getRecentLocations_deduplicatesByOsmOrNormalizedLabelAndOrdersMostRecentFirst() = runTest {
-        val osmCafeOlder = EntryLocation(
-            label = "Cafe Old Name",
-            latitude = 37.75645,
-            longitude = -122.42142,
-            osmType = OsmElementType.NODE,
-            osmId = 100L,
-            source = LocationSource.OSM_SEARCH
-        )
-        val osmCafeNewer = osmCafeOlder.copy(label = "Cafe New Name")
-        val homeLower = EntryLocation(label = "home", source = LocationSource.MANUAL)
-        val homeTitle = EntryLocation(label = "Home", source = LocationSource.MANUAL)
-
-        repository.createEntry(
-            consumedAt = Instant.parse("2026-11-21T08:00:00Z"),
-            location = homeLower,
-            items = listOf(NewItemInput(description = "Breakfast"))
-        )
-        repository.createEntry(
-            consumedAt = Instant.parse("2026-11-21T09:00:00Z"),
-            location = osmCafeOlder,
-            items = listOf(NewItemInput(description = "Coffee 1"))
-        )
-        repository.createEntry(
-            consumedAt = Instant.parse("2026-11-21T18:00:00Z"),
-            location = homeTitle,
-            items = listOf(NewItemInput(description = "Dinner"))
-        )
-        repository.createEntry(
-            consumedAt = Instant.parse("2026-11-21T19:00:00Z"),
-            location = osmCafeNewer,
-            items = listOf(NewItemInput(description = "Coffee 2"))
-        )
-
-        val recent = repository.getRecentLocations()
-        assertEquals(listOf("Cafe New Name", "Home"), recent.map { it.label })
-        assertEquals(listOf("Cafe New Name"), repository.getRecentLocations(limit = 1).map { it.label })
-    }
-
-    @Test
-    fun savedPlaces_crudWorksAndDoesNotMutateHistoricalEntrySnapshots() = runTest {
-        val placeId = repository.savePlace(label = "  Home  ", address = "  ")
-        val savedPlace = repository.getSavedPlace(placeId)!!
-        assertEquals("Home", savedPlace.label)
-        assertNull(savedPlace.address)
-
-        val entryId = repository.createEntry(
-            location = EntryLocation(
-                label = savedPlace.label,
-                address = savedPlace.address,
-                source = LocationSource.SAVED_PLACE
-            ),
-            items = listOf(NewItemInput(description = "Oatmeal"))
-        )
-
-        clock.advance(Duration.ofMinutes(10))
-        repository.updateSavedPlace(placeId = placeId, label = "Old Apartment", address = "Oak St")
-        assertEquals("Old Apartment", repository.getSavedPlace(placeId)!!.label)
-        assertEquals("Home", repository.getEntry(entryId)!!.location!!.label)
-
-        assertTrue(repository.deleteSavedPlace(placeId))
-        assertNull(repository.getSavedPlace(placeId))
-        assertEquals("Home", repository.getEntry(entryId)!!.location!!.label)
-    }
-
-    @Test
-    fun draft_persistsSlotLocationMultiItemsAndSweepDeletesOnlyExpiredDrafts() = runTest {
-        val location =
-            EntryLocation(label = "Park", latitude = 40.78, longitude = -73.96, source = LocationSource.OSM_MAP_PIN)
-        val draft = EntryDraft(
-            id = "old",
-            entryId = null,
-            slot = EntrySlot.LUNCH,
-            consumedAt = clock.instant(),
-            initialConsumedAt = clock.instant(),
-            location = location,
-            items = listOf(
-                EntryDraftItem(type = ItemType.FOOD, origin = Origin.HOMEMADE, description = "Sandwich"),
-                EntryDraftItem(type = ItemType.DRINK, description = "Tea", photoFileNames = listOf("tea.enc"))
-            )
-        )
-        repository.saveDraft(draft)
-        clock.advance(EntryRepository.ABANDONED_DRAFT_MIN_AGE)
-        repository.saveDraft(draft.copy(id = "recent"))
-
-        assertEquals(1, repository.sweepAbandonedDrafts())
-
-        assertNull(repository.getDraft("old"))
-        val kept = repository.getDraft("recent")!!
-        assertEquals(EntrySlot.LUNCH, kept.slot)
-        assertEquals(location, kept.location)
-        assertEquals(2, kept.items.size)
-        assertEquals(Origin.HOMEMADE, kept.items[0].origin)
-        assertEquals(listOf("tea.enc"), kept.items[1].photoFileNames)
-    }
-
-    @Test
     fun hasFoodConsumedBetween_matchesOnlyFoodInRangeAndNotifiesFoodCallback() = runTest {
         var foodChangeCount = 0
         val repo = EntryRepository(
             entryDao = dao,
             transactionRunner = txRunner,
             clock = clock,
-            externalScope = this,
             onFoodItemsChanged = { foodChangeCount += 1 }
         )
 

@@ -77,57 +77,30 @@ class EditorScreenTest {
                         zoneId = ZoneOffset.UTC,
                         imageLoader = null,
                         canAddFromCamera = false,
-                        onSlotChange = { uiState = uiState.copy(slot = it) },
-                        onItemTypeChange = { idx, type ->
-                            uiState = uiState.copy(
-                                items = uiState.items.mapIndexed { i, it ->
-                                    if (i ==
-                                        idx
-                                    ) {
-                                        it.copy(itemType = type)
-                                    } else {
-                                        it
+                        callbacks = EditorCallbacks(
+                            onSlotChange = { uiState = uiState.copy(slot = it) },
+                            onItemTypeChange = { idx, type ->
+                                uiState = uiState.copy(
+                                    items = uiState.items.mapIndexed { i, it ->
+                                        if (i == idx) it.copy(itemType = type) else it
                                     }
-                                }
-                            )
-                        },
-                        onOriginChange = { idx, origin ->
-                            uiState = uiState.copy(
-                                items = uiState.items.mapIndexed { i, it ->
-                                    if (i ==
-                                        idx
-                                    ) {
-                                        it.copy(origin = origin)
-                                    } else {
-                                        it
+                                )
+                            },
+                            onOriginChange = { idx, origin ->
+                                uiState = uiState.copy(
+                                    items = uiState.items.mapIndexed { i, it ->
+                                        if (i == idx) it.copy(origin = origin) else it
                                     }
-                                }
-                            )
-                        },
-                        onDescriptionChange = { idx, text ->
-                            uiState = uiState.copy(
-                                items = uiState.items.mapIndexed { i, it ->
-                                    if (i ==
-                                        idx
-                                    ) {
-                                        it.copy(description = text)
-                                    } else {
-                                        it
+                                )
+                            },
+                            onDescriptionChange = { idx, text ->
+                                uiState = uiState.copy(
+                                    items = uiState.items.mapIndexed { i, it ->
+                                        if (i == idx) it.copy(description = text) else it
                                     }
-                                }
-                            )
-                        },
-                        onConsumedAtChange = {},
-                        onAddFromCamera = { _, _ -> },
-                        onAddFromGallery = { _, _ -> },
-                        onRemovePhoto = { _, _ -> },
-                        onAddItem = {},
-                        onRemoveItem = {},
-                        onEditLocation = {},
-                        onRemoveLocation = {},
-                        onSave = {},
-                        onDelete = {},
-                        onDiscardAndNavigateBack = {}
+                                )
+                            }
+                        )
                     )
                 }
             }
@@ -163,37 +136,22 @@ class EditorScreenTest {
                     zoneId = ZoneOffset.UTC,
                     imageLoader = null,
                     canAddFromCamera = false,
-                    onSlotChange = {},
-                    onItemTypeChange = { idx, type ->
-                        uiState = uiState.copy(
-                            items = uiState.items.mapIndexed { i, it -> if (i == idx) it.copy(itemType = type) else it }
-                        )
-                    },
-                    onOriginChange = { _, _ -> },
-                    onDescriptionChange = { idx, text ->
-                        uiState = uiState.copy(
-                            items = uiState.items.mapIndexed { i, it ->
-                                if (i ==
-                                    idx
-                                ) {
-                                    it.copy(description = text)
-                                } else {
-                                    it
+                    callbacks = EditorCallbacks(
+                        onItemTypeChange = { idx, type ->
+                            uiState = uiState.copy(
+                                items = uiState.items.mapIndexed { i, it ->
+                                    if (i == idx) it.copy(itemType = type) else it
                                 }
-                            }
-                        )
-                    },
-                    onConsumedAtChange = {},
-                    onAddFromCamera = { _, _ -> },
-                    onAddFromGallery = { _, _ -> },
-                    onRemovePhoto = { _, _ -> },
-                    onAddItem = {},
-                    onRemoveItem = {},
-                    onEditLocation = {},
-                    onRemoveLocation = {},
-                    onSave = {},
-                    onDelete = {},
-                    onDiscardAndNavigateBack = {}
+                            )
+                        },
+                        onDescriptionChange = { idx, text ->
+                            uiState = uiState.copy(
+                                items = uiState.items.mapIndexed { i, it ->
+                                    if (i == idx) it.copy(description = text) else it
+                                }
+                            )
+                        }
+                    )
                 )
             }
         }
@@ -240,76 +198,59 @@ class EditorScreenTest {
                     zoneId = ZoneOffset.UTC,
                     imageLoader = null,
                     canAddFromCamera = false,
-                    onSlotChange = {},
-                    onItemTypeChange = { idx, type ->
-                        uiState = uiState.copy(
-                            items = uiState.items.mapIndexed { i, it ->
-                                if (i == idx) it.copy(itemType = type, suggestedItemType = null) else it
-                            }
-                        )
-                    },
-                    onOriginChange = { _, _ -> },
-                    onDescriptionChange = { idx, text ->
-                        uiState = uiState.copy(
-                            items = uiState.items.mapIndexed { i, it ->
-                                if (i ==
-                                    idx
-                                ) {
-                                    it.copy(description = text)
-                                } else {
-                                    it
+                    callbacks = EditorCallbacks(
+                        onItemTypeChange = { idx, type ->
+                            uiState = uiState.copy(
+                                items = uiState.items.mapIndexed { i, it ->
+                                    if (i == idx) it.copy(itemType = type, suggestedItemType = null) else it
                                 }
-                            }
-                        )
-                    },
-                    onConsumedAtChange = {},
-                    onAddFromCamera = { _, _ -> },
-                    onAddFromGallery = { _, _ -> },
-                    onRemovePhoto = { _, _ -> },
-                    onAddItem = {},
-                    onRemoveItem = {},
-                    onEditLocation = {},
-                    onRemoveLocation = {},
-                    onSave = {},
-                    onDelete = {},
-                    onDiscardAndNavigateBack = {},
-                    onDescribePhotos = { idx ->
-                        uiState = uiState.copy(
-                            items = uiState.items.mapIndexed { i, it ->
-                                if (i == idx) {
-                                    it.copy(description = "Iced matcha latte", suggestedItemType = ItemType.DRINK)
-                                } else {
-                                    it
+                            )
+                        },
+                        onDescriptionChange = { idx, text ->
+                            uiState = uiState.copy(
+                                items = uiState.items.mapIndexed { i, it ->
+                                    if (i == idx) it.copy(description = text) else it
                                 }
-                            },
-                            pendingDescriptionUndo = DescriptionUndoEvent(1L, idx, "My snack")
-                        )
-                    },
-                    onAcceptSuggestedItemType = { idx ->
-                        uiState = uiState.copy(
-                            items = uiState.items.mapIndexed { i, it ->
-                                if (i == idx) it.copy(itemType = ItemType.DRINK, suggestedItemType = null) else it
-                            }
-                        )
-                    },
-                    onDismissSuggestedItemType = { idx ->
-                        uiState = uiState.copy(
-                            items = uiState.items.mapIndexed { i, it ->
-                                if (i == idx) it.copy(suggestedItemType = null) else it
-                            }
-                        )
-                    },
-                    onUndoDescriptionReplace = {
-                        uiState = uiState.copy(
-                            items = uiState.items.mapIndexed { i, it ->
-                                if (i == 0) it.copy(description = "My snack") else it
-                            },
-                            pendingDescriptionUndo = null
-                        )
-                    },
-                    onDismissDescriptionUndo = {
-                        uiState = uiState.copy(pendingDescriptionUndo = null)
-                    }
+                            )
+                        },
+                        onDescribePhotos = { idx ->
+                            uiState = uiState.copy(
+                                items = uiState.items.mapIndexed { i, it ->
+                                    if (i == idx) {
+                                        it.copy(description = "Iced matcha latte", suggestedItemType = ItemType.DRINK)
+                                    } else {
+                                        it
+                                    }
+                                },
+                                pendingDescriptionUndo = DescriptionUndoEvent(1L, idx, "My snack")
+                            )
+                        },
+                        onAcceptSuggestedItemType = { idx ->
+                            uiState = uiState.copy(
+                                items = uiState.items.mapIndexed { i, it ->
+                                    if (i == idx) it.copy(itemType = ItemType.DRINK, suggestedItemType = null) else it
+                                }
+                            )
+                        },
+                        onDismissSuggestedItemType = { idx ->
+                            uiState = uiState.copy(
+                                items = uiState.items.mapIndexed { i, it ->
+                                    if (i == idx) it.copy(suggestedItemType = null) else it
+                                }
+                            )
+                        },
+                        onUndoDescriptionReplace = {
+                            uiState = uiState.copy(
+                                items = uiState.items.mapIndexed { i, it ->
+                                    if (i == 0) it.copy(description = "My snack") else it
+                                },
+                                pendingDescriptionUndo = null
+                            )
+                        },
+                        onDismissDescriptionUndo = {
+                            uiState = uiState.copy(pendingDescriptionUndo = null)
+                        }
+                    )
                 )
             }
         }
@@ -374,27 +315,24 @@ class EditorScreenTest {
                         zoneId = ZoneOffset.UTC,
                         imageLoader = null,
                         canAddFromCamera = false,
-                        onSlotChange = viewModel::onSlotChange,
-                        onItemTypeChange = { idx, type -> viewModel.onItemTypeChange(type, idx) },
-                        onOriginChange = { idx, origin -> viewModel.onOriginChange(origin, idx) },
-                        onDescriptionChange = { idx, text -> viewModel.onDescriptionChange(text, idx) },
-                        onConsumedAtChange = viewModel::onConsumedAtChange,
-                        onAddFromCamera = { _, _ -> },
-                        onAddFromGallery = { _, _ -> },
-                        onRemovePhoto = { idx, file -> viewModel.onRemovePhoto(file, idx) },
-                        onAddItem = { viewModel.onAddItem() },
-                        onRemoveItem = viewModel::onRemoveItem,
-                        onEditLocation = {},
-                        onRemoveLocation = {},
-                        onSave = viewModel::save,
-                        onDelete = viewModel::delete,
-                        onDiscardAndNavigateBack = {},
-                        onDescribePhotos = viewModel::describePhotos,
-                        onCancelPhotoAnalysis = viewModel::cancelPhotoAnalysis,
-                        onAcceptSuggestedItemType = viewModel::onAcceptSuggestedItemType,
-                        onDismissSuggestedItemType = viewModel::onDismissSuggestedItemType,
-                        onUndoDescriptionReplace = viewModel::undoDescriptionReplace,
-                        onDismissDescriptionUndo = viewModel::dismissDescriptionUndo
+                        callbacks = EditorCallbacks(
+                            onSlotChange = viewModel::onSlotChange,
+                            onItemTypeChange = { idx, type -> viewModel.onItemTypeChange(type, idx) },
+                            onOriginChange = { idx, origin -> viewModel.onOriginChange(origin, idx) },
+                            onDescriptionChange = { idx, text -> viewModel.onDescriptionChange(text, idx) },
+                            onConsumedAtChange = viewModel::onConsumedAtChange,
+                            onRemovePhoto = { idx, file -> viewModel.onRemovePhoto(file, idx) },
+                            onAddItem = { viewModel.onAddItem() },
+                            onRemoveItem = viewModel::onRemoveItem,
+                            onSave = viewModel::save,
+                            onDelete = viewModel::delete,
+                            onDescribePhotos = viewModel::describePhotos,
+                            onCancelPhotoAnalysis = viewModel::cancelPhotoAnalysis,
+                            onAcceptSuggestedItemType = viewModel::onAcceptSuggestedItemType,
+                            onDismissSuggestedItemType = viewModel::onDismissSuggestedItemType,
+                            onUndoDescriptionReplace = viewModel::undoDescriptionReplace,
+                            onDismissDescriptionUndo = viewModel::dismissDescriptionUndo
+                        )
                     )
                 }
             }

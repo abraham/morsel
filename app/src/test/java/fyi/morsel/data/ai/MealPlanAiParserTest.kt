@@ -192,7 +192,7 @@ class MealPlanAiParserTest {
             }
         }
 
-        val analyzer = GemmaPhotoAnalyzer(
+        val session = GemmaEngineSession(
             npuCapabilityDetector = object : NpuCapabilityDetector {
                 override suspend fun detect(): NpuCapability = NpuCapability.Supported(
                     vendor = NpuVendor.GOOGLE_TENSOR,
@@ -203,23 +203,29 @@ class MealPlanAiParserTest {
             },
             downloader = downloader,
             cacheDirectory = lazyOf(cacheDir),
-            imagePreparer = object : PhotoImagePreparer {
-                override suspend fun prepareJpegs(photoFileNames: List<String>, maxImages: Int): List<ByteArray> =
-                    listOf(byteArrayOf(1, 2, 3))
-            },
             backend = backend,
             artifactResolver = { artifact },
             idleUnloadTimeoutMs = 0L,
             engineDispatcher = dispatcher,
             logWarning = { _, _ -> }
         )
+        val analyzer = GemmaPhotoAnalyzer(
+            session = session,
+            imagePreparer = object : PhotoImagePreparer {
+                override suspend fun prepareJpegs(photoFileNames: List<String>, maxImages: Int): List<ByteArray> =
+                    listOf(byteArrayOf(1, 2, 3))
+            },
+            logWarning = { _, _ -> }
+        )
+        val planParser = GemmaMealPlanParser(session = session)
 
         assertTrue(analyzer.isAvailable())
+        assertTrue(planParser.isAvailable())
         val photoResult = analyzer.analyze(listOf("meal.enc"))
         assertTrue(photoResult is PhotoAnalysisResult.Success)
         assertEquals(1, openCount)
 
-        val planResult = analyzer.parse("maybe overnight oats before work most mornings next week", now)
+        val planResult = planParser.parse("maybe overnight oats before work most mornings next week", now)
         assertTrue(planResult is MealPlanAiParseResult.Success)
         // Reuses the same single-owner Engine without reopening!
         assertEquals(1, openCount)
@@ -233,6 +239,6 @@ class MealPlanAiParserTest {
         assertEquals(LocalTime.of(7, 45), draft.plannedTime)
         assertEquals(PlannedScheduleSpec.Span(LocalDate.of(2026, 11, 23), 5), draft.schedule)
 
-        analyzer.unloadAndAwait()
+        session.unloadAndAwait()
     }
 }

@@ -1,6 +1,7 @@
 package fyi.morsel.data
 
 import fyi.morsel.data.db.EntryDao
+import fyi.morsel.data.db.EntryDraftDao
 import fyi.morsel.data.db.EntryDraftEntity
 import fyi.morsel.data.db.EntryDraftItemEntity
 import fyi.morsel.data.db.EntryDraftWithItems
@@ -14,6 +15,7 @@ import fyi.morsel.data.db.PlannedEntryEntity
 import fyi.morsel.data.db.PlannedEntryItemEntity
 import fyi.morsel.data.db.PlannedEntryWithItems
 import fyi.morsel.data.db.RecentItemCandidateRow
+import fyi.morsel.data.db.SavedPlaceDao
 import fyi.morsel.data.db.SavedPlaceEntity
 import java.time.Clock
 import java.time.Duration
@@ -48,14 +50,9 @@ class FakeEntryDao(private val onEntryDeleted: (Long) -> Unit = {}) : EntryDao {
     private var nextEntryId = 1L
     private var nextItemId = 1L
     private var nextPhotoId = 1L
-    private var nextDraftItemId = 1L
-    private var nextSavedPlaceId = 1L
     internal val entries = LinkedHashMap<Long, EntryEntity>()
     internal val items = LinkedHashMap<Long, ItemEntity>()
     private val photos = ArrayList<ItemPhotoEntity>()
-    private val savedPlaces = LinkedHashMap<Long, SavedPlaceEntity>()
-    val drafts = LinkedHashMap<String, EntryDraftEntity>()
-    val draftItems = ArrayList<EntryDraftItemEntity>()
     private val state = MutableStateFlow(0)
 
     override fun observeEntriesWithItemsAndPhotos(): Flow<List<EntryWithItemsAndPhotos>> = state.map { snapshotAll() }
@@ -64,14 +61,6 @@ class FakeEntryDao(private val onEntryDeleted: (Long) -> Unit = {}) : EntryDao {
         state.map { snapshotOne(entryId) }
 
     override suspend fun getEntryWithItemsAndPhotos(entryId: Long): EntryWithItemsAndPhotos? = snapshotOne(entryId)
-
-    override suspend fun getEntriesWithLocations(): List<EntryEntity> = entries.values
-        .filter { it.locationLabel != null }
-        .sortedWith(
-            compareByDescending<EntryEntity> { it.consumedAt }
-                .thenByDescending { it.createdAt }
-                .thenByDescending { it.id }
-        )
 
     override suspend fun hasFoodConsumedBetween(startMillis: Long, endMillis: Long): Boolean =
         items.values.any { item ->
@@ -173,75 +162,6 @@ class FakeEntryDao(private val onEntryDeleted: (Long) -> Unit = {}) : EntryDao {
 
     override suspend fun getAllPhotoFileNames(): List<String> = photos.map { it.fileName }
 
-    override suspend fun upsertDraft(draft: EntryDraftEntity) {
-        drafts[draft.id] = draft
-    }
-
-    override suspend fun insertDraftItems(items: List<EntryDraftItemEntity>) {
-        for (item in items) {
-            check(drafts.containsKey(item.draftId)) { "Missing parent draft: ${item.draftId}" }
-            val assignedId = if (item.id > 0) item.id else nextDraftItemId++
-            if (assignedId >= nextDraftItemId) nextDraftItemId = assignedId + 1
-            draftItems.add(item.copy(id = assignedId))
-        }
-    }
-
-    override suspend fun deleteDraftItemsForDraft(draftId: String) {
-        draftItems.removeAll { it.draftId == draftId }
-    }
-
-    override suspend fun getDraftWithItems(draftId: String): EntryDraftWithItems? {
-        val draft = drafts[draftId] ?: return null
-        return EntryDraftWithItems(
-            draft = draft,
-            items = draftItems.filter { it.draftId == draftId }
-        )
-    }
-
-    override suspend fun deleteDraft(draftId: String) {
-        drafts.remove(draftId)
-        draftItems.removeAll { it.draftId == draftId }
-    }
-
-    override suspend fun deleteDraftsUpdatedBefore(cutoffMillis: Long): Int {
-        val stale = drafts.values.filter { it.updatedAt <= cutoffMillis }.map { it.id }
-        stale.forEach { id ->
-            drafts.remove(id)
-            draftItems.removeAll { it.draftId == id }
-        }
-        return stale.size
-    }
-
-    override fun observeSavedPlaces(): Flow<List<SavedPlaceEntity>> = state.map {
-        savedPlaces.values.sortedWith(
-            compareByDescending<SavedPlaceEntity> { it.updatedAt }.thenByDescending { it.id }
-        )
-    }
-
-    override suspend fun getSavedPlace(placeId: Long): SavedPlaceEntity? = savedPlaces[placeId]
-
-    override suspend fun insertSavedPlace(place: SavedPlaceEntity): Long {
-        val assignedId = if (place.id > 0) place.id else nextSavedPlaceId++
-        if (assignedId >= nextSavedPlaceId) nextSavedPlaceId = assignedId + 1
-        check(!savedPlaces.containsKey(assignedId)) { "Duplicate saved place id: $assignedId" }
-        savedPlaces[assignedId] = place.copy(id = assignedId)
-        notifyChanged()
-        return assignedId
-    }
-
-    override suspend fun updateSavedPlace(place: SavedPlaceEntity): Int {
-        if (!savedPlaces.containsKey(place.id)) return 0
-        savedPlaces[place.id] = place
-        notifyChanged()
-        return 1
-    }
-
-    override suspend fun deleteSavedPlaceById(placeId: Long): Int {
-        savedPlaces.remove(placeId) ?: return 0
-        notifyChanged()
-        return 1
-    }
-
     private fun snapshotAll(): List<EntryWithItemsAndPhotos> = entries.values
         .sortedWith(
             compareByDescending<EntryEntity> { it.consumedAt }
@@ -281,6 +201,96 @@ class FakeEntryDao(private val onEntryDeleted: (Long) -> Unit = {}) : EntryDao {
 
     private fun notifyChanged() {
         state.value += 1
+    }
+}
+
+class FakeEntryDraftDao : EntryDraftDao {
+    private var nextDraftItemId = 1L
+    val drafts = LinkedHashMap<String, EntryDraftEntity>()
+    val draftItems = ArrayList<EntryDraftItemEntity>()
+
+    override suspend fun upsertDraft(draft: EntryDraftEntity) {
+        drafts[draft.id] = draft
+    }
+
+    override suspend fun insertDraftItems(items: List<EntryDraftItemEntity>) {
+        for (item in items) {
+            check(drafts.containsKey(item.draftId)) { "Missing parent draft: ${item.draftId}" }
+            val assignedId = if (item.id > 0) item.id else nextDraftItemId++
+            if (assignedId >= nextDraftItemId) nextDraftItemId = assignedId + 1
+            draftItems.add(item.copy(id = assignedId))
+        }
+    }
+
+    override suspend fun deleteDraftItemsForDraft(draftId: String) {
+        draftItems.removeAll { it.draftId == draftId }
+    }
+
+    override suspend fun getDraftWithItems(draftId: String): EntryDraftWithItems? {
+        val draft = drafts[draftId] ?: return null
+        return EntryDraftWithItems(
+            draft = draft,
+            items = draftItems.filter { it.draftId == draftId }
+        )
+    }
+
+    override suspend fun deleteDraft(draftId: String) {
+        drafts.remove(draftId)
+        draftItems.removeAll { it.draftId == draftId }
+    }
+
+    override suspend fun deleteDraftsUpdatedBefore(cutoffMillis: Long): Int {
+        val stale = drafts.values.filter { it.updatedAt <= cutoffMillis }.map { it.id }
+        stale.forEach { id ->
+            drafts.remove(id)
+            draftItems.removeAll { it.draftId == id }
+        }
+        return stale.size
+    }
+}
+
+class FakeSavedPlaceDao(private val entryDao: FakeEntryDao? = null) : SavedPlaceDao {
+    private var nextSavedPlaceId = 1L
+    private val savedPlaces = LinkedHashMap<Long, SavedPlaceEntity>()
+    private val state = MutableStateFlow(0)
+
+    override suspend fun getEntriesWithLocations(): List<EntryEntity> = entryDao?.entries?.values
+        ?.filter { it.locationLabel != null }
+        ?.sortedWith(
+            compareByDescending<EntryEntity> { it.consumedAt }
+                .thenByDescending { it.createdAt }
+                .thenByDescending { it.id }
+        )
+        .orEmpty()
+
+    override fun observeSavedPlaces(): Flow<List<SavedPlaceEntity>> = state.map {
+        savedPlaces.values.sortedWith(
+            compareByDescending<SavedPlaceEntity> { it.updatedAt }.thenByDescending { it.id }
+        )
+    }
+
+    override suspend fun getSavedPlace(placeId: Long): SavedPlaceEntity? = savedPlaces[placeId]
+
+    override suspend fun insertSavedPlace(place: SavedPlaceEntity): Long {
+        val assignedId = if (place.id > 0) place.id else nextSavedPlaceId++
+        if (assignedId >= nextSavedPlaceId) nextSavedPlaceId = assignedId + 1
+        check(!savedPlaces.containsKey(assignedId)) { "Duplicate saved place id: $assignedId" }
+        savedPlaces[assignedId] = place.copy(id = assignedId)
+        state.value += 1
+        return assignedId
+    }
+
+    override suspend fun updateSavedPlace(place: SavedPlaceEntity): Int {
+        if (!savedPlaces.containsKey(place.id)) return 0
+        savedPlaces[place.id] = place
+        state.value += 1
+        return 1
+    }
+
+    override suspend fun deleteSavedPlaceById(placeId: Long): Int {
+        savedPlaces.remove(placeId) ?: return 0
+        state.value += 1
+        return 1
     }
 }
 

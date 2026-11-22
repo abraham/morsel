@@ -1,0 +1,136 @@
+package fyi.morsel.ui.settings
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import fyi.morsel.data.ai.AiModelCatalog
+import fyi.morsel.data.ai.AiPreferences
+import fyi.morsel.data.ai.AiPreferencesStore
+import fyi.morsel.data.ai.GemmaModelArtifact
+import fyi.morsel.data.ai.GemmaModelDownloader
+import fyi.morsel.data.ai.ModelDownloadState
+import fyi.morsel.data.ai.NpuCapability
+import fyi.morsel.data.ai.NpuCapabilityDetector
+import fyi.morsel.data.notifications.MealReminderStore
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+data class SettingsUiState(
+    val enabledReminderCount: Int = 0,
+    val notificationsBlocked: Boolean = false,
+    val aiStatus: SettingsAiStatus = SettingsAiStatus.Checking
+)
+
+class SettingsViewModel(
+    private val mealReminderStore: MealReminderStore,
+    private val aiPreferencesStore: AiPreferencesStore,
+    private val npuCapabilityDetector: NpuCapabilityDetector,
+    private val downloader: GemmaModelDownloader?,
+    initialNotificationsAllowed: Boolean,
+    private val artifactResolver: (NpuCapability.Supported) -> GemmaModelArtifact? = AiModelCatalog::findForCapability
+) : ViewModel() {
+    private val notificationsAllowed = MutableStateFlow(initialNotificationsAllowed)
+    private val npuCapability = MutableStateFlow<NpuCapability?>(null)
+    private val fallbackDownloadState = MutableStateFlow<ModelDownloadState>(ModelDownloadState.Idle)
+
+    val uiState: StateFlow<SettingsUiState> = combine(
+        mealReminderStore.schedule,
+        notificationsAllowed,
+        aiPreferencesStore.preferences,
+        downloader?.state ?: fallbackDownloadState,
+        npuCapability
+    ) { schedule, allowed, aiPrefs, downloadState, capability ->
+        SettingsUiState(
+            enabledReminderCount = schedule.enabledCount,
+            notificationsBlocked = !allowed,
+            aiStatus = resolveAiStatus(
+                capability = capability,
+                downloadState = downloadState,
+                aiPreferences = aiPrefs
+            )
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        initialValue = SettingsUiState(
+            enabledReminderCount = mealReminderStore.schedule.value.enabledCount,
+            notificationsBlocked = !initialNotificationsAllowed,
+            aiStatus = SettingsAiStatus.Checking
+        )
+    )
+
+    init {
+        viewModelScope.launch {
+            mealReminderStore.getSchedule()
+            aiPreferencesStore.getPreferences()
+            val detected = npuCapabilityDetector.detect()
+            npuCapability.value = detected
+            val artifact = (detected as? NpuCapability.Supported)?.let(artifactResolver)
+            if (artifact != null && downloader != null) {
+                val current = downloader.state.value
+                if (current !is ModelDownloadState.Downloading && current !is ModelDownloadState.Verifying) {
+                    downloader.refreshInstalledState(artifact)
+                }
+            }
+        }
+    }
+
+    fun onNotificationsAllowedChanged(allowed: Boolean) {
+        notificationsAllowed.value = allowed
+    }
+
+    companion object {
+        private const val STOP_TIMEOUT_MILLIS = 5_000L
+
+        internal fun resolveAiStatus(
+            capability: NpuCapability?,
+            downloadState: ModelDownloadState,
+            aiPreferences: AiPreferences
+        ): SettingsAiStatus = when (capability) {
+            null -> SettingsAiStatus.Checking
+
+            is NpuCapability.Unsupported -> SettingsAiStatus.Unavailable
+
+            is NpuCapability.Supported -> when (downloadState) {
+                is ModelDownloadState.Downloading -> SettingsAiStatus.Downloading(
+                    (downloadState.progress * 100f).toInt()
+                )
+
+                is ModelDownloadState.Verifying -> SettingsAiStatus.Verifying
+
+                is ModelDownloadState.Ready -> if (aiPreferences.autoDescribePhotos) {
+                    SettingsAiStatus.ReadyAuto
+                } else {
+                    SettingsAiStatus.ReadyManual
+                }
+
+                ModelDownloadState.Idle,
+                is ModelDownloadState.Failed -> SettingsAiStatus.NotDownloaded
+            }
+        }
+
+        fun factory(
+            mealReminderStore: MealReminderStore,
+            aiPreferencesStore: AiPreferencesStore,
+            npuCapabilityDetector: NpuCapabilityDetector,
+            downloader: GemmaModelDownloader?,
+            initialNotificationsAllowed: Boolean
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                SettingsViewModel(
+                    mealReminderStore = mealReminderStore,
+                    aiPreferencesStore = aiPreferencesStore,
+                    npuCapabilityDetector = npuCapabilityDetector,
+                    downloader = downloader,
+                    initialNotificationsAllowed = initialNotificationsAllowed
+                )
+            }
+        }
+    }
+}

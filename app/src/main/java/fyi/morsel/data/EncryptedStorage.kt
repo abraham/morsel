@@ -32,7 +32,7 @@ sealed interface StorageStatus {
 class EncryptedStorage(
     private val openDatabase: () -> Unit,
     private val loadPhotoKeys: () -> Unit,
-    private val wipe: () -> Unit,
+    private val wipe: suspend () -> Unit,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val logFailure: (String, Throwable) -> Unit = { message, e -> Log.w(TAG, message, e) }
 ) {

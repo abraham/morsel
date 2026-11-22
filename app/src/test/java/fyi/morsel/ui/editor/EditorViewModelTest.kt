@@ -5,10 +5,12 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import fyi.morsel.data.EntryDraftRepository
 import fyi.morsel.data.EntryLocation
 import fyi.morsel.data.EntryRepository
 import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.FakeEntryDao
+import fyi.morsel.data.FakeEntryDraftDao
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.LocationSource
 import fyi.morsel.data.MutableClock
@@ -55,16 +57,26 @@ class EditorViewModelTest {
 
     private lateinit var clock: MutableClock
     private lateinit var dao: FakeEntryDao
+    private lateinit var draftDao: FakeEntryDraftDao
     private lateinit var repository: EntryRepository
+    private lateinit var draftRepository: EntryDraftRepository
 
     @Before
     fun setUp() {
         clock = MutableClock(Instant.parse("2026-11-21T18:00:00Z"))
         dao = FakeEntryDao()
+        draftDao = FakeEntryDraftDao()
+        val txRunner = RecordingTransactionRunner()
         repository = EntryRepository(
-            dao,
-            RecordingTransactionRunner(),
-            clock,
+            entryDao = dao,
+            transactionRunner = txRunner,
+            clock = clock,
+            entryDraftDao = draftDao
+        )
+        draftRepository = EntryDraftRepository(
+            entryDraftDao = draftDao,
+            transactionRunner = txRunner,
+            clock = clock,
             externalScope = CoroutineScope(SupervisorJob() + mainDispatcherRule.dispatcher)
         )
     }
@@ -291,13 +303,16 @@ class EditorViewModelTest {
             ioDispatcher = ioDispatcher,
             externalScope = this
         )
-        val repository = EntryRepository(dao, RecordingTransactionRunner(), clock, externalScope = this)
+        val txRunner = RecordingTransactionRunner()
+        val repository = EntryRepository(dao, txRunner, clock, entryDraftDao = draftDao)
+        val draftRepository = EntryDraftRepository(draftDao, txRunner, clock, externalScope = this)
         val viewModelStore = ViewModelStore()
         val factory = viewModelFactory {
             initializer {
                 EditorViewModel(
                     entryId = null,
                     entryRepository = repository,
+                    entryDraftRepository = draftRepository,
                     photoStore = photoStore,
                     initialPhotoFileNames = listOf("draft.enc"),
                     clock = clock,
@@ -308,7 +323,7 @@ class EditorViewModelTest {
         val viewModel = ViewModelProvider.create(viewModelStore, factory)[EditorViewModel::class]
 
         viewModel.onDescriptionChange("Secret snack")
-        assertEquals(1, dao.drafts.size)
+        assertEquals(1, draftDao.drafts.size)
 
         // Mirrors MorselApp: discard, then popBackStack() clears the ViewModel before cleanup runs.
         viewModel.discardDraft()
@@ -317,7 +332,7 @@ class EditorViewModelTest {
 
         assertFalse(draftFile.exists())
         assertFalse(draftThumb.exists())
-        assertTrue(dao.drafts.isEmpty())
+        assertTrue(draftDao.drafts.isEmpty())
     }
 
     @Test
@@ -333,13 +348,16 @@ class EditorViewModelTest {
             ioDispatcher = StandardTestDispatcher(testScheduler),
             externalScope = this
         )
-        val repository = EntryRepository(dao, RecordingTransactionRunner(), clock, externalScope = this)
+        val txRunner = RecordingTransactionRunner()
+        val repository = EntryRepository(dao, txRunner, clock, entryDraftDao = draftDao)
+        val draftRepository = EntryDraftRepository(draftDao, txRunner, clock, externalScope = this)
         val savedStateHandle = SavedStateHandle()
         val consumedAt = Instant.parse("2026-11-21T17:15:00Z")
         val location = EntryLocation(label = "Secret Cafe", source = LocationSource.MANUAL)
         val original = EditorViewModel(
             entryId = null,
             entryRepository = repository,
+            entryDraftRepository = draftRepository,
             photoStore = photoStore,
             initialPhotoFileNames = listOf("picked.enc"),
             clock = clock,
@@ -360,6 +378,7 @@ class EditorViewModelTest {
         val restored = EditorViewModel(
             entryId = null,
             entryRepository = repository,
+            entryDraftRepository = draftRepository,
             photoStore = photoStore,
             initialPhotoFileNames = listOf("picked.enc"),
             clock = clock,
@@ -389,7 +408,7 @@ class EditorViewModelTest {
 
         restored.discardDraft()
         advanceUntilIdle()
-        assertTrue(dao.drafts.isEmpty())
+        assertTrue(draftDao.drafts.isEmpty())
         photoFiles.forEach { assertFalse(it.exists()) }
     }
 
@@ -403,6 +422,7 @@ class EditorViewModelTest {
         val original = EditorViewModel(
             entryId = entryId,
             entryRepository = repository,
+            entryDraftRepository = draftRepository,
             clock = clock,
             savedStateHandle = savedStateHandle
         )
@@ -412,6 +432,7 @@ class EditorViewModelTest {
         val restored = EditorViewModel(
             entryId = entryId,
             entryRepository = repository,
+            entryDraftRepository = draftRepository,
             clock = clock,
             savedStateHandle = savedStateHandle
         )
@@ -434,17 +455,18 @@ class EditorViewModelTest {
         val viewModel = EditorViewModel(
             entryId = null,
             entryRepository = repository,
+            entryDraftRepository = draftRepository,
             clock = clock,
             savedStateHandle = SavedStateHandle()
         )
         viewModel.onDescriptionChange("Dumplings")
-        assertEquals("Dumplings", dao.draftItems.single().description)
+        assertEquals("Dumplings", draftDao.draftItems.single().description)
 
         viewModel.save()
         assertEquals(EditorEvent.Saved, viewModel.events.first())
 
-        assertTrue(dao.drafts.isEmpty())
-        assertTrue(dao.draftItems.isEmpty())
+        assertTrue(draftDao.drafts.isEmpty())
+        assertTrue(draftDao.draftItems.isEmpty())
     }
 
     @Test

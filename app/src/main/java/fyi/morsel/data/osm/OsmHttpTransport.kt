@@ -63,13 +63,24 @@ private class UrlConnectionCall(
             headers.forEach { (name, value) -> conn.setRequestProperty(name, value) }
 
             val status = conn.responseCode
+            if (cancelled) throw IOException("Canceled")
+            // HttpURLConnection returns -1 when the server closes without a valid status line (including
+            // when a concurrent disconnect() tears down the socket mid-read on JDK 21).
+            if (status < 0) throw IOException("Invalid HTTP response")
             val retryAfter = conn.getHeaderField("Retry-After")
             if (status !in 200..299) return OsmHttpResponse(status, body = null, retryAfter = retryAfter)
             if (conn.contentLengthLong > OsmPolicy.MAX_RESPONSE_BYTES) {
                 throw OsmResponseException("Response is too large")
             }
             val body = conn.inputStream.use { it.readCapped(OsmPolicy.MAX_RESPONSE_BYTES) }
+            if (cancelled) throw IOException("Canceled")
             return OsmHttpResponse(status, body, retryAfter)
+        } catch (e: IOException) {
+            throw e
+        } catch (e: Exception) {
+            // Concurrent disconnect() on HttpURLConnection can race with internal client state.
+            if (cancelled) throw IOException("Canceled", e)
+            throw e
         } finally {
             conn.disconnect()
         }
@@ -77,7 +88,11 @@ private class UrlConnectionCall(
 
     override fun cancel() {
         cancelled = true
-        connection?.disconnect()
+        try {
+            connection?.disconnect()
+        } catch (_: Exception) {
+            // Best-effort abort; execute() checks the cancelled flag as well.
+        }
     }
 }
 

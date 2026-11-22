@@ -414,12 +414,6 @@ class PlannedEntryRepository(
         return trimmed
     }
 
-    private fun validateUuid(uuid: String): String {
-        val trimmed = uuid.trim()
-        require(trimmed.isNotEmpty()) { "UUID must not be blank" }
-        return UUID.fromString(trimmed).toString()
-    }
-
     private fun formatTime(time: LocalTime): String = time.truncatedTo(ChronoUnit.MINUTES).toString()
 
     private fun inferSlotFromTimestamp(timestampMillis: Long, zoneId: ZoneId): EntrySlot {

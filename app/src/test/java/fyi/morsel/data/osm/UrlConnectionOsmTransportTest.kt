@@ -73,7 +73,17 @@ class UrlConnectionOsmTransportTest {
             call.cancel()
 
             // Well under the 10 s read timeout, so the abort came from cancel().
-            assertTrue(failure.get(3, TimeUnit.SECONDS) is IOException)
+            val thrown = failure.get(3, TimeUnit.SECONDS)
+            assertTrue("Expected IOException, got $thrown", thrown is IOException)
+        }
+    }
+
+    @Test
+    fun execute_throwsIOExceptionWhenServerClosesWithoutHttpResponse() {
+        LoopbackServer(response = ByteArray(0)).use { server ->
+            assertThrows(IOException::class.java) {
+                transport.newCall(server.url("/"), emptyMap()).execute()
+            }
         }
     }
 
@@ -122,7 +132,9 @@ private class LoopbackServer(private val response: ByteArray?) : Closeable {
                         }
                     } else {
                         // Hold the connection open until the client gives up.
-                        while (input.read() >= 0) Unit
+                        while (input.read() >= 0) {
+                            // Drain until EOF.
+                        }
                     }
                 }
             }
