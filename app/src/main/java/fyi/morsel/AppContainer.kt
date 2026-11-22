@@ -15,6 +15,8 @@ import fyi.morsel.data.ai.AndroidDeviceHardwareInfoProvider
 import fyi.morsel.data.ai.AndroidDownloadManagerClient
 import fyi.morsel.data.ai.AndroidPhotoImagePreparer
 import fyi.morsel.data.ai.DefaultNpuCapabilityDetector
+import fyi.morsel.data.ai.GemmaEngineSession
+import fyi.morsel.data.ai.GemmaMealPlanParser
 import fyi.morsel.data.ai.GemmaModelDownloader
 import fyi.morsel.data.ai.GemmaPhotoAnalyzer
 import fyi.morsel.data.ai.LiteRtLmPhotoInferenceBackend
@@ -190,12 +192,11 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
 
     private val npuLibsRootDirectory = NpuRuntimeLibraryDirectory.rootDirectory(appContext)
 
-    private val gemmaInferenceOwner: GemmaPhotoAnalyzer by lazy {
-        GemmaPhotoAnalyzer(
+    private val gemmaEngineSession: GemmaEngineSession by lazy {
+        GemmaEngineSession(
             npuCapabilityDetector = npuCapabilityDetector,
             downloader = gemmaModelDownloader,
             cacheDirectory = GemmaModelDownloader.cacheDirectory(appContext),
-            imagePreparer = AndroidPhotoImagePreparer(photoStore),
             backend = LiteRtLmPhotoInferenceBackend(
                 nativeLibraryDir = appContext.applicationInfo.nativeLibraryDir.orEmpty(),
                 npuLibsRootDirectory = npuLibsRootDirectory
@@ -203,11 +204,16 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
         )
     }
 
-    val photoAnalyzer: PhotoAnalyzer
-        get() = gemmaInferenceOwner
+    val photoAnalyzer: PhotoAnalyzer by lazy {
+        GemmaPhotoAnalyzer(
+            session = gemmaEngineSession,
+            imagePreparer = AndroidPhotoImagePreparer(photoStore)
+        )
+    }
 
-    val mealPlanAiParser: MealPlanAiParser
-        get() = gemmaInferenceOwner
+    val mealPlanAiParser: MealPlanAiParser by lazy {
+        GemmaMealPlanParser(session = gemmaEngineSession)
+    }
 
     val storage = EncryptedStorage(
         openDatabase = { database.openHelper.writableDatabase },

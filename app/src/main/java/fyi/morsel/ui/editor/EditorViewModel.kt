@@ -8,8 +8,6 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import fyi.morsel.data.EntryDraft
-import fyi.morsel.data.EntryDraftItem
 import fyi.morsel.data.EntryDraftRepository
 import fyi.morsel.data.EntryLocation
 import fyi.morsel.data.EntryRepository
@@ -22,8 +20,6 @@ import fyi.morsel.data.PlannedEntryRepository
 import fyi.morsel.data.PlannedEntryStatus
 import fyi.morsel.data.UpdateItemInput
 import fyi.morsel.data.ai.AiPreferencesStore
-import fyi.morsel.data.ai.ItemTypeConfidence
-import fyi.morsel.data.ai.PhotoAnalysisResult
 import fyi.morsel.data.ai.PhotoAnalyzer
 import fyi.morsel.data.photo.PhotoStore
 import fyi.morsel.data.photo.fitPhotos
@@ -33,20 +29,15 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.util.Locale
-import java.util.UUID
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
 enum class PhotoAnalysisError {
     NoFoodDetected,
@@ -142,18 +133,18 @@ class EditorViewModel(
     private val locale: Locale = Locale.getDefault(),
     initialPhotoFileNames: List<String> = emptyList(),
     private val clock: Clock = Clock.systemUTC(),
-    private val savedStateHandle: SavedStateHandle,
+    savedStateHandle: SavedStateHandle,
     private val plannedEntryId: Long? = null,
     private val plannedEntryRepository: PlannedEntryRepository? = null,
     private val zoneId: ZoneId = ZoneId.systemDefault()
 ) : ViewModel() {
-    // Unsaved edits must survive process death, which is common while the external Photo Picker is in the
-    // foreground. SavedStateHandle bundles pass through system_server unencrypted, so they only hold an
-    // opaque draft id and opaque photo file names; slot, descriptions, origins, times, and location live
-    // in the encrypted database.
-    private val isRestoredSession = savedStateHandle.get<Boolean>(KEY_HAS_DRAFT) == true
-    private val draftId: String = savedStateHandle.get<String>(KEY_DRAFT_ID)
-        ?: UUID.randomUUID().toString().also { savedStateHandle[KEY_DRAFT_ID] = it }
+    private val draftController = EditorDraftController(
+        entryId = entryId,
+        entryDraftRepository = entryDraftRepository,
+        savedStateHandle = savedStateHandle,
+        initialPhotoFileNames = initialPhotoFileNames,
+        scope = viewModelScope
+    )
 
     private var activePlannedEntryId: Long? = null
     private var nextLocalItemId = 0
@@ -169,19 +160,6 @@ class EditorViewModel(
             photoFileNames = emptyList()
         )
     )
-    private val initialUncommitted = initialPhotoFileNames.take(EntryRepository.MAX_PHOTOS_PER_ITEM)
-    private val uncommittedPhotoFileNames = LinkedHashSet<String>().apply {
-        val restored = savedStateHandle.get<ArrayList<String>>(KEY_DRAFT_UNCOMMITTED_PHOTOS)
-        addAll(
-            if (isRestoredSession) {
-                restored.orEmpty()
-            } else if (entryId == null) {
-                initialUncommitted
-            } else {
-                emptyList()
-            }
-        )
-    }
 
     // Photos returned from the camera while loadEntry/restoreDraft is still in flight.
     private val pendingCameraAdditions = mutableListOf<Pair<Int, List<String>>>()
@@ -189,11 +167,11 @@ class EditorViewModel(
     private val shouldLoadPlannedEntry = entryId == null && plannedEntryId != null && plannedEntryRepository != null
 
     private val _uiState = MutableStateFlow(
-        if (entryId == null && !isRestoredSession && !shouldLoadPlannedEntry) {
+        if (entryId == null && !draftController.isRestoredSession && !shouldLoadPlannedEntry) {
             val firstItem = EditorItemUiState(
                 localId = nextLocalItemId++,
                 itemType = initialItemType,
-                photoFileNames = initialUncommitted
+                photoFileNames = draftController.initialUncommittedPhotos
             )
             val initialItems = listOf(firstItem)
             EditorUiState(
@@ -224,71 +202,37 @@ class EditorViewModel(
     private val _events = Channel<EditorEvent>(Channel.BUFFERED)
     val events: Flow<EditorEvent> = _events.receiveAsFlow()
 
-    // Draft writes go through a single collector so they apply in order, and the mutex lets save and
-    // delete close the draft so a queued write can't recreate it after it was removed.
-    private val draftWrites = MutableStateFlow<EntryDraft?>(null)
-    private val draftMutex = Mutex()
-    private var draftClosed = false
-    private var aiAvailable = false
-    private var autoDescribeEnabled = true
-    private val analysisJobsByLocalId = HashMap<Int, Job>()
-    private val autoAnalysisInFlightByLocalId = HashSet<Int>()
-    private var nextDescriptionUndoId = 0L
-    private val autoAnalyzedPhotoSets = LinkedHashSet<String>().apply {
-        addAll(savedStateHandle.get<ArrayList<String>>(KEY_AUTO_ANALYZED_PHOTO_KEYS).orEmpty())
-    }
-    private val draftWriter: Job = viewModelScope.launch {
-        draftWrites.filterNotNull().collect { draft ->
-            draftMutex.withLock {
-                if (!draftClosed) {
-                    try {
-                        entryDraftRepository?.saveDraft(draft)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        // Best effort: the in-memory edit is intact and the next change retries.
-                    }
-                }
-            }
-        }
-    }
+    private val photoAnalysisCoordinator = EditorPhotoAnalysisCoordinator(
+        scope = viewModelScope,
+        photoAnalyzer = photoAnalyzer,
+        aiPreferencesStore = aiPreferencesStore,
+        locale = locale,
+        savedStateHandle = savedStateHandle,
+        isEditMode = entryId != null,
+        currentState = { _uiState.value },
+        updateState = { transform -> _uiState.update(transform) },
+        withUnsavedChanges = { state ->
+            state.copy(
+                hasUnsavedChanges = hasChanges(
+                    slot = state.slot,
+                    consumedAt = state.consumedAt,
+                    location = state.location,
+                    items = state.items
+                )
+            )
+        },
+        onDraftDirty = ::persistDraft
+    )
 
     init {
         if (entryId != null) {
             loadEntry(entryId)
         } else if (shouldLoadPlannedEntry && plannedEntryId != null) {
             loadPlannedEntry(plannedEntryId)
-        } else if (isRestoredSession) {
+        } else if (draftController.isRestoredSession) {
             restoreNewEntryDraft()
         }
-        if (photoAnalyzer != null) {
-            viewModelScope.launch {
-                val available = try {
-                    photoAnalyzer.isAvailable()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    false
-                }
-                val prefs = try {
-                    aiPreferencesStore?.getPreferences()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    null
-                }
-                aiAvailable = available
-                autoDescribeEnabled = prefs?.autoDescribePhotos ?: true
-                _uiState.update { state ->
-                    state.copy(
-                        items = state.items.map { item ->
-                            item.copy(canAnalyzePhotos = available && item.photoFileNames.isNotEmpty())
-                        }
-                    )
-                }
-                maybeStartAutoAnalysisForAll()
-            }
-        }
+        photoAnalysisCoordinator.initialize()
     }
 
     fun onSlotChange(slot: EntrySlot?) {
@@ -359,9 +303,9 @@ class EditorViewModel(
         val currentState = _uiState.value
         if (currentState.items.size <= 1 || itemIndex !in currentState.items.indices) return
         val removed = currentState.items[itemIndex]
-        cancelPhotoAnalysisByLocalId(removed.localId)
+        photoAnalysisCoordinator.cancelByLocalId(removed.localId)
 
-        val photosToDelete = removed.photoFileNames.filter { uncommittedPhotoFileNames.remove(it) }
+        val photosToDelete = draftController.removeUncommittedPhotos(removed.photoFileNames)
         _uiState.update { state ->
             val updatedItems = state.items.filterIndexed { index, _ -> index != itemIndex }
             val nextUndo = state.pendingDescriptionUndo?.takeUnless { it.itemIndex == itemIndex }?.let { undo ->
@@ -401,10 +345,7 @@ class EditorViewModel(
 
     fun onDescriptionChange(description: String, itemIndex: Int = 0) {
         val targetItem = _uiState.value.items.getOrNull(itemIndex) ?: return
-        // User typing immediately cancels in-flight auto-prefill on that item so input is never overwritten.
-        if (targetItem.localId in autoAnalysisInFlightByLocalId && description.isNotBlank()) {
-            cancelPhotoAnalysisByLocalId(targetItem.localId)
-        }
+        photoAnalysisCoordinator.onUserTypedDescription(targetItem.localId, description)
         _uiState.update { state ->
             if (itemIndex !in state.items.indices) return@update state
             val updatedItems = state.items.mapIndexed { idx, item ->
@@ -435,7 +376,7 @@ class EditorViewModel(
         if (fileNames.isEmpty()) return
         if (_uiState.value.isLoading) {
             pendingCameraAdditions.add(itemIndex to fileNames)
-            uncommittedPhotoFileNames.addAll(fileNames)
+            draftController.trackUncommittedPhotos(fileNames)
             return
         }
         addPhotos(fileNames, itemIndex = itemIndex, importFailed = false, finishesPickerImport = false)
@@ -486,7 +427,7 @@ class EditorViewModel(
                 if (idx == resolvedIndex) {
                     item.copy(
                         photoFileNames = updatedPhotos,
-                        canAnalyzePhotos = aiAvailable && updatedPhotos.isNotEmpty()
+                        canAnalyzePhotos = photoAnalysisCoordinator.canAnalyze(updatedPhotos)
                     )
                 } else {
                     item
@@ -504,12 +445,12 @@ class EditorViewModel(
                 )
             )
         }
-        uncommittedPhotoFileNames.addAll(accepted)
+        draftController.trackUncommittedPhotos(accepted)
         persistDraft()
         if (overflow.isNotEmpty()) {
             photoStore?.deletePhotos(overflow)
         }
-        targetLocalId?.let(::maybeStartAutoAnalysisForItem)
+        targetLocalId?.let(photoAnalysisCoordinator::maybeStartAutoAnalysisForItem)
     }
 
     fun onRemovePhoto(fileName: String, itemIndex: Int = 0) {
@@ -526,7 +467,7 @@ class EditorViewModel(
                 if (idx == itemIndex) {
                     item.copy(
                         photoFileNames = updatedPhotos,
-                        canAnalyzePhotos = aiAvailable && updatedPhotos.isNotEmpty(),
+                        canAnalyzePhotos = photoAnalysisCoordinator.canAnalyze(updatedPhotos),
                         photoAnalysisError = if (remainingEmpty) null else item.photoAnalysisError,
                         suggestedItemType = if (remainingEmpty) null else item.suggestedItemType
                     )
@@ -545,25 +486,21 @@ class EditorViewModel(
             )
         }
         if (remainingEmpty) {
-            targetLocalId?.let(::cancelPhotoAnalysisByLocalId)
+            targetLocalId?.let(photoAnalysisCoordinator::cancelByLocalId)
         }
         // Delete immediately only if this photo was added during this unsaved session.
-        if (removed && uncommittedPhotoFileNames.remove(fileName)) {
+        if (removed && draftController.removeUncommittedPhoto(fileName)) {
             photoStore?.deletePhotos(listOf(fileName))
         }
         persistDraft()
     }
 
     fun describePhotos(itemIndex: Int = 0) {
-        val state = _uiState.value
-        val item = state.items.getOrNull(itemIndex) ?: return
-        if (!aiAvailable || item.photoFileNames.isEmpty() || state.isSaving) return
-        startPhotoAnalysis(localId = item.localId, photoFileNames = item.photoFileNames, isManual = true)
+        photoAnalysisCoordinator.describePhotos(itemIndex)
     }
 
     fun cancelPhotoAnalysis(itemIndex: Int = 0) {
-        val item = _uiState.value.items.getOrNull(itemIndex) ?: return
-        cancelPhotoAnalysisByLocalId(item.localId)
+        photoAnalysisCoordinator.cancel(itemIndex)
     }
 
     fun onAcceptSuggestedItemType(itemIndex: Int = 0) {
@@ -613,192 +550,10 @@ class EditorViewModel(
         }
     }
 
-    private fun cancelAllPhotoAnalyses() {
-        analysisJobsByLocalId.values.forEach { it.cancel() }
-        analysisJobsByLocalId.clear()
-        autoAnalysisInFlightByLocalId.clear()
-        _uiState.update { state ->
-            state.copy(items = state.items.map { it.copy(isAnalyzingPhotos = false) })
-        }
-    }
-
-    private fun cancelPhotoAnalysisByLocalId(localId: Int) {
-        analysisJobsByLocalId.remove(localId)?.cancel()
-        autoAnalysisInFlightByLocalId.remove(localId)
-        _uiState.update { state ->
-            state.copy(
-                items = state.items.map { item ->
-                    if (item.localId == localId) item.copy(isAnalyzingPhotos = false) else item
-                }
-            )
-        }
-    }
-
-    private fun maybeStartAutoAnalysisForAll() {
-        for (item in _uiState.value.items) {
-            maybeStartAutoAnalysisForItem(item.localId)
-        }
-    }
-
-    private fun maybeStartAutoAnalysisForItem(localId: Int) {
-        val state = _uiState.value
-        val item = state.items.firstOrNull { it.localId == localId } ?: return
-        // Auto-prefill applies only to new entries or newly added items (existingItemId == null).
-        if ((entryId != null && item.existingItemId != null) || state.isLoading || !aiAvailable ||
-            !autoDescribeEnabled
-        ) {
-            return
-        }
-        if (item.photoFileNames.isEmpty() || item.description.isNotBlank()) return
-        if (analysisJobsByLocalId[localId]?.isActive == true) return
-        val photoKey = item.photoFileNames.joinToString(",")
-        if (photoKey in autoAnalyzedPhotoSets) return
-
-        autoAnalyzedPhotoSets.add(photoKey)
-        savedStateHandle[KEY_AUTO_ANALYZED_PHOTO_KEYS] = ArrayList(autoAnalyzedPhotoSets)
-        startPhotoAnalysis(localId = localId, photoFileNames = item.photoFileNames, isManual = false)
-    }
-
-    private fun startPhotoAnalysis(localId: Int, photoFileNames: List<String>, isManual: Boolean) {
-        val analyzer = photoAnalyzer ?: return
-        analysisJobsByLocalId.remove(localId)?.cancel()
-        val previousDescription = _uiState.value.items.firstOrNull { it.localId == localId }?.description.orEmpty()
-        if (!isManual) {
-            autoAnalysisInFlightByLocalId.add(localId)
-        } else {
-            autoAnalysisInFlightByLocalId.remove(localId)
-        }
-        _uiState.update { state ->
-            state.copy(
-                items = state.items.map { item ->
-                    if (item.localId == localId) {
-                        item.copy(
-                            isAnalyzingPhotos = true,
-                            photoAnalysisError = null,
-                            suggestedItemType = null
-                        )
-                    } else {
-                        item
-                    }
-                }
-            )
-        }
-
-        analysisJobsByLocalId[localId] = viewModelScope.launch {
-            try {
-                when (val result = analyzer.analyze(photoFileNames, locale)) {
-                    is PhotoAnalysisResult.Success -> {
-                        val suggestion = result.suggestion
-                        var applied = false
-                        _uiState.update { state ->
-                            val itemIndex = state.items.indexOfFirst { it.localId == localId }
-                            if (itemIndex < 0) return@update state
-                            val currentItem = state.items[itemIndex]
-                            if (!isManual && currentItem.description.isNotBlank()) {
-                                return@update state.copy(
-                                    items = state.items.mapIndexed { idx, item ->
-                                        if (idx == itemIndex) item.copy(isAnalyzingPhotos = false) else item
-                                    }
-                                )
-                            }
-                            applied = true
-                            val typeSuggestion = suggestion.suggestedItemType?.takeIf {
-                                it != currentItem.itemType && suggestion.typeConfidence == ItemTypeConfidence.HIGH
-                            }
-                            val undoEvent = if (
-                                isManual &&
-                                previousDescription.isNotBlank() &&
-                                previousDescription != suggestion.description
-                            ) {
-                                DescriptionUndoEvent(++nextDescriptionUndoId, itemIndex, previousDescription)
-                            } else {
-                                state.pendingDescriptionUndo
-                            }
-                            val updatedItems = state.items.mapIndexed { idx, item ->
-                                if (idx == itemIndex) {
-                                    item.copy(
-                                        description = suggestion.description,
-                                        isAnalyzingPhotos = false,
-                                        photoAnalysisError = null,
-                                        suggestedItemType = typeSuggestion
-                                    )
-                                } else {
-                                    item
-                                }
-                            }
-                            state.copy(
-                                items = updatedItems,
-                                pendingDescriptionUndo = undoEvent,
-                                hasUnsavedChanges = hasChanges(
-                                    slot = state.slot,
-                                    consumedAt = state.consumedAt,
-                                    location = state.location,
-                                    items = updatedItems
-                                )
-                            )
-                        }
-                        if (applied) persistDraft()
-                    }
-
-                    PhotoAnalysisResult.NoFoodDetected -> {
-                        _uiState.update { state ->
-                            state.copy(
-                                items = state.items.map { item ->
-                                    if (item.localId == localId) {
-                                        item.copy(
-                                            isAnalyzingPhotos = false,
-                                            photoAnalysisError = if (isManual) {
-                                                PhotoAnalysisError.NoFoodDetected
-                                            } else {
-                                                null
-                                            }
-                                        )
-                                    } else {
-                                        item
-                                    }
-                                }
-                            )
-                        }
-                    }
-
-                    PhotoAnalysisResult.Failed,
-                    PhotoAnalysisResult.Unavailable -> {
-                        _uiState.update { state ->
-                            state.copy(
-                                items = state.items.map { item ->
-                                    if (item.localId == localId) {
-                                        item.copy(
-                                            isAnalyzingPhotos = false,
-                                            photoAnalysisError = if (isManual) PhotoAnalysisError.Failed else null
-                                        )
-                                    } else {
-                                        item
-                                    }
-                                }
-                            )
-                        }
-                    }
-                }
-            } finally {
-                autoAnalysisInFlightByLocalId.remove(localId)
-                _uiState.update { state ->
-                    state.copy(
-                        items = state.items.map { item ->
-                            if (item.localId == localId) item.copy(isAnalyzingPhotos = false) else item
-                        }
-                    )
-                }
-            }
-        }
-    }
-
     /** Throws away this editing session: its draft and any photos that were never saved to an entry. */
     fun discardDraft() {
-        cancelAllPhotoAnalyses()
-        val toDelete = uncommittedPhotoFileNames.toList()
-        uncommittedPhotoFileNames.clear()
-        savedStateHandle[KEY_DRAFT_UNCOMMITTED_PHOTOS] = ArrayList<String>()
-        entryDraftRepository?.discardDraft(draftId, pendingWrites = draftWriter)
+        photoAnalysisCoordinator.cancelAll()
+        val toDelete = draftController.discardDraft()
         if (toDelete.isNotEmpty()) {
             photoStore?.deletePhotos(toDelete)
         }
@@ -808,15 +563,15 @@ class EditorViewModel(
         val state = _uiState.value
         if (!state.canSave) return
 
-        cancelAllPhotoAnalyses()
+        photoAnalysisCoordinator.cancelAll()
         _uiState.update { it.copy(isSaving = true, actionError = null) }
         viewModelScope.launch {
             try {
                 var loggedFromPlanId: Long? = null
-                val removedPhotoFileNames = draftMutex.withLock {
+                val removedPhotoFileNames = draftController.closeDraftWithLock { draftId ->
                     val planId = activePlannedEntryId
                     val planRepo = plannedEntryRepository
-                    val removed = if (entryId == null && planId != null && planRepo != null) {
+                    if (entryId == null && planId != null && planRepo != null) {
                         planRepo.logPlannedEntryFromEditor(
                             plannedEntryId = planId,
                             slot = state.slot,
@@ -868,14 +623,11 @@ class EditorViewModel(
                             discardDraftId = draftId
                         ).removedPhotoFileNames
                     }
-                    draftClosed = true
-                    removed
                 }
                 if (removedPhotoFileNames.isNotEmpty()) {
                     photoStore?.deletePhotos(removedPhotoFileNames)
                 }
-                uncommittedPhotoFileNames.clear()
-                savedStateHandle[KEY_DRAFT_UNCOMMITTED_PHOTOS] = ArrayList<String>()
+                draftController.clearUncommittedPhotos()
                 val savedPlanId = loggedFromPlanId
                 if (savedPlanId != null) {
                     _events.send(EditorEvent.SavedFromPlan(savedPlanId))
@@ -898,21 +650,18 @@ class EditorViewModel(
         val planRepo = plannedEntryRepository ?: return
         if (_uiState.value.isSaving || _uiState.value.isLoading) return
 
-        cancelAllPhotoAnalyses()
+        photoAnalysisCoordinator.cancelAll()
         _uiState.update { it.copy(isSaving = true, actionError = null) }
         viewModelScope.launch {
             try {
-                draftMutex.withLock {
+                draftController.closeDraftWithLock { draftId ->
                     planRepo.logPlannedEntry(
                         plannedEntryId = planId,
                         zoneId = zoneId,
                         discardDraftId = draftId
                     )
-                    draftClosed = true
                 }
-                val toDelete = uncommittedPhotoFileNames.toList()
-                uncommittedPhotoFileNames.clear()
-                savedStateHandle[KEY_DRAFT_UNCOMMITTED_PHOTOS] = ArrayList<String>()
+                val toDelete = draftController.clearUncommittedPhotos()
                 if (toDelete.isNotEmpty()) {
                     photoStore?.deletePhotos(toDelete)
                 }
@@ -931,17 +680,15 @@ class EditorViewModel(
         val targetId = entryId ?: return
         if (_uiState.value.isSaving) return
 
-        cancelAllPhotoAnalyses()
+        photoAnalysisCoordinator.cancelAll()
         _uiState.update { it.copy(isSaving = true, actionError = null) }
         viewModelScope.launch {
             try {
-                val deleted = draftMutex.withLock {
-                    entryRepository.deleteEntry(targetId, discardDraftId = draftId).also { draftClosed = true }
+                val deleted = draftController.closeDraftWithLock { draftId ->
+                    entryRepository.deleteEntry(targetId, discardDraftId = draftId)
                 }
                 // Clean up any newly added uncommitted photos that weren't part of the saved entry.
-                val uncommittedToDelete = uncommittedPhotoFileNames.toList()
-                uncommittedPhotoFileNames.clear()
-                savedStateHandle[KEY_DRAFT_UNCOMMITTED_PHOTOS] = ArrayList<String>()
+                val uncommittedToDelete = draftController.clearUncommittedPhotos()
                 if (uncommittedToDelete.isNotEmpty()) {
                     photoStore?.deletePhotos(uncommittedToDelete)
                 }
@@ -1009,7 +756,7 @@ class EditorViewModel(
                 )
             }
 
-            val draft = loadRestoredDraft()?.takeIf { it.entryId == null }
+            val draft = draftController.loadRestoredDraft()?.takeIf { it.entryId == null }
             val slot = if (draft != null) draft.slot else plan.slot
             val consumedAt = draft?.consumedAt ?: defaultConsumedAt
             val location = draft?.location
@@ -1022,12 +769,12 @@ class EditorViewModel(
                         origin = item.origin,
                         description = item.description,
                         photoFileNames = item.photoFileNames,
-                        canAnalyzePhotos = aiAvailable && item.photoFileNames.isNotEmpty()
+                        canAnalyzePhotos = photoAnalysisCoordinator.canAnalyze(item.photoFileNames)
                     )
                 }
             } else {
                 sortedPlanItems.mapIndexed { index, item ->
-                    val attachedPhotos = if (index == 0) initialUncommitted else emptyList()
+                    val attachedPhotos = if (index == 0) draftController.initialUncommittedPhotos else emptyList()
                     EditorItemUiState(
                         localId = nextLocalItemId++,
                         existingItemId = null,
@@ -1035,7 +782,7 @@ class EditorViewModel(
                         origin = null,
                         description = item.description,
                         photoFileNames = attachedPhotos,
-                        canAnalyzePhotos = aiAvailable && attachedPhotos.isNotEmpty()
+                        canAnalyzePhotos = photoAnalysisCoordinator.canAnalyze(attachedPhotos)
                     )
                 }
             }
@@ -1060,14 +807,14 @@ class EditorViewModel(
                     items = mergedItems
                 )
             )
-            if (hadPendingCamera || initialUncommitted.isNotEmpty()) persistDraft()
-            maybeStartAutoAnalysisForAll()
+            if (hadPendingCamera || draftController.initialUncommittedPhotos.isNotEmpty()) persistDraft()
+            photoAnalysisCoordinator.maybeStartAutoAnalysisForAll()
         }
     }
 
     private fun restoreNewEntryDraft() {
         viewModelScope.launch {
-            val draft = loadRestoredDraft()?.takeIf { it.entryId == null }
+            val draft = draftController.loadRestoredDraft()?.takeIf { it.entryId == null }
             draft?.let { initialConsumedAt = it.initialConsumedAt }
             val slot = if (draft != null) draft.slot else initialSlot
             val consumedAt = draft?.consumedAt ?: initialConsumedAt
@@ -1081,7 +828,7 @@ class EditorViewModel(
                         origin = item.origin,
                         description = item.description,
                         photoFileNames = item.photoFileNames,
-                        canAnalyzePhotos = aiAvailable && item.photoFileNames.isNotEmpty()
+                        canAnalyzePhotos = photoAnalysisCoordinator.canAnalyze(item.photoFileNames)
                     )
                 }
             } else {
@@ -1089,8 +836,8 @@ class EditorViewModel(
                     EditorItemUiState(
                         localId = nextLocalItemId++,
                         itemType = initialItemType,
-                        photoFileNames = initialUncommitted,
-                        canAnalyzePhotos = aiAvailable && initialUncommitted.isNotEmpty()
+                        photoFileNames = draftController.initialUncommittedPhotos,
+                        canAnalyzePhotos = photoAnalysisCoordinator.canAnalyze(draftController.initialUncommittedPhotos)
                     )
                 )
             }
@@ -1110,7 +857,7 @@ class EditorViewModel(
                 )
             )
             persistDraft()
-            maybeStartAutoAnalysisForAll()
+            photoAnalysisCoordinator.maybeStartAutoAnalysisForAll()
         }
     }
 
@@ -1134,7 +881,7 @@ class EditorViewModel(
                     photoFileNames = item.photos.map { it.fileName }
                 )
             }
-            val draft = loadRestoredDraft()?.takeIf { it.entryId == id }
+            val draft = draftController.loadRestoredDraft()?.takeIf { it.entryId == id }
             val slot = if (draft != null) draft.slot else entry.slot
             val consumedAt = draft?.consumedAt ?: entry.consumedAt
             val location = if (draft != null) draft.location else entry.location
@@ -1147,7 +894,7 @@ class EditorViewModel(
                         origin = item.origin,
                         description = item.description,
                         photoFileNames = item.photoFileNames,
-                        canAnalyzePhotos = aiAvailable && item.photoFileNames.isNotEmpty()
+                        canAnalyzePhotos = photoAnalysisCoordinator.canAnalyze(item.photoFileNames)
                     )
                 }
             } else {
@@ -1160,7 +907,7 @@ class EditorViewModel(
                         origin = item.origin,
                         description = item.description,
                         photoFileNames = photos,
-                        canAnalyzePhotos = aiAvailable && photos.isNotEmpty()
+                        canAnalyzePhotos = photoAnalysisCoordinator.canAnalyze(photos)
                     )
                 }
                 if (startWithNewItem) {
@@ -1200,45 +947,22 @@ class EditorViewModel(
             val merged = (current.photoFileNames + files).distinct().take(EntryRepository.MAX_PHOTOS_PER_ITEM)
             mutable[resolvedIndex] = current.copy(
                 photoFileNames = merged,
-                canAnalyzePhotos = aiAvailable && merged.isNotEmpty()
+                canAnalyzePhotos = photoAnalysisCoordinator.canAnalyze(merged)
             )
         }
         pendingCameraAdditions.clear()
         return mutable
     }
 
-    private suspend fun loadRestoredDraft(): EntryDraft? {
-        if (!isRestoredSession) return null
-        return try {
-            entryDraftRepository?.getDraft(draftId)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            null
-        }
-    }
-
     private fun persistDraft() {
         val state = _uiState.value
         if (state.isLoading) return
-        savedStateHandle[KEY_HAS_DRAFT] = true
-        savedStateHandle[KEY_DRAFT_UNCOMMITTED_PHOTOS] = ArrayList(uncommittedPhotoFileNames)
-        draftWrites.value = EntryDraft(
-            id = draftId,
-            entryId = entryId,
+        draftController.persistDraft(
             slot = state.slot,
             consumedAt = state.consumedAt,
             initialConsumedAt = initialConsumedAt,
             location = state.location,
-            items = state.items.map { item ->
-                EntryDraftItem(
-                    itemId = item.existingItemId,
-                    type = item.itemType,
-                    origin = item.origin,
-                    description = item.description,
-                    photoFileNames = item.photoFileNames
-                )
-            }
+            items = state.items
         )
     }
 
@@ -1272,11 +996,6 @@ class EditorViewModel(
     }
 
     companion object {
-        private const val KEY_DRAFT_ID = "editor_draft_id"
-        private const val KEY_HAS_DRAFT = "editor_has_draft"
-        private const val KEY_DRAFT_UNCOMMITTED_PHOTOS = "editor_draft_uncommitted_photos"
-        private const val KEY_AUTO_ANALYZED_PHOTO_KEYS = "editor_auto_analyzed_photo_keys"
-
         fun factory(
             entryId: Long?,
             initialItemType: ItemType = ItemType.FOOD,

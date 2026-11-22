@@ -28,19 +28,23 @@ class GemmaPhotoAnalyzerTest {
         val cacheDir = tempFolder.newFolder("ai_cache")
         val prefs = InMemoryAiPreferencesStore()
         val downloader = createDownloader(modelsDir, cacheDir, prefs, dispatcher)
-        val analyzer = GemmaPhotoAnalyzer(
+        val session = GemmaEngineSession(
             npuCapabilityDetector = object : NpuCapabilityDetector {
                 override suspend fun detect(): NpuCapability =
                     NpuCapability.Unsupported("Tensor G4", UnsupportedReason.UNSUPPORTED_SOC)
             },
             downloader = downloader,
             cacheDirectory = lazyOf(cacheDir),
+            backend = FakeInferenceBackend(),
+            engineDispatcher = dispatcher,
+            logWarning = { _, _ -> }
+        )
+        val analyzer = GemmaPhotoAnalyzer(
+            session = session,
             imagePreparer = object : PhotoImagePreparer {
                 override suspend fun prepareJpegs(photoFileNames: List<String>, maxImages: Int): List<ByteArray> =
                     error("Should not prepare photos when analyzer is unavailable")
             },
-            backend = FakeInferenceBackend(),
-            engineDispatcher = dispatcher,
             logWarning = { _, _ -> }
         )
 
@@ -65,20 +69,24 @@ class GemmaPhotoAnalyzerTest {
                 """{"description":"Ramen with soft-boiled egg","itemType":"FOOD","confidence":"HIGH"}"""
             }
         )
-        val analyzer = GemmaPhotoAnalyzer(
+        val session = GemmaEngineSession(
             npuCapabilityDetector = supportedDetector(artifact.id),
             downloader = downloader,
             cacheDirectory = lazyOf(cacheDir),
+            backend = backend,
+            artifactResolver = { artifact },
+            idleUnloadTimeoutMs = 5_000L,
+            engineDispatcher = dispatcher,
+            logWarning = { _, _ -> }
+        )
+        val analyzer = GemmaPhotoAnalyzer(
+            session = session,
             imagePreparer = object : PhotoImagePreparer {
                 override suspend fun prepareJpegs(photoFileNames: List<String>, maxImages: Int): List<ByteArray> =
                     photoFileNames.take(maxImages).map { name ->
                         name.encodeToByteArray().also { preparedBuffers += it }
                     }
             },
-            backend = backend,
-            artifactResolver = { artifact },
-            idleUnloadTimeoutMs = 5_000L,
-            engineDispatcher = dispatcher,
             logWarning = { _, _ -> }
         )
 
@@ -128,18 +136,22 @@ class GemmaPhotoAnalyzerTest {
             failuresBeforeSuccess = 1,
             responseProvider = { """{"description":"Iced coffee","itemType":"DRINK","confidence":"HIGH"}""" }
         )
-        val analyzer = GemmaPhotoAnalyzer(
+        val flakySession = GemmaEngineSession(
             npuCapabilityDetector = supportedDetector(artifact.id),
             downloader = downloader,
             cacheDirectory = lazyOf(cacheDir),
-            imagePreparer = object : PhotoImagePreparer {
-                override suspend fun prepareJpegs(photoFileNames: List<String>, maxImages: Int): List<ByteArray> =
-                    listOf(byteArrayOf(1, 2, 3))
-            },
             backend = flakyBackend,
             artifactResolver = { artifact },
             idleUnloadTimeoutMs = 0L,
             engineDispatcher = dispatcher,
+            logWarning = { _, _ -> }
+        )
+        val analyzer = GemmaPhotoAnalyzer(
+            session = flakySession,
+            imagePreparer = object : PhotoImagePreparer {
+                override suspend fun prepareJpegs(photoFileNames: List<String>, maxImages: Int): List<ByteArray> =
+                    listOf(byteArrayOf(1, 2, 3))
+            },
             logWarning = { _, _ -> }
         )
 
@@ -155,18 +167,22 @@ class GemmaPhotoAnalyzerTest {
 
         // Permanent init failure returns Failed cleanly without crashing or double-closing.
         val brokenBackend = FakeInferenceBackend(failuresBeforeSuccess = 10)
-        val brokenAnalyzer = GemmaPhotoAnalyzer(
+        val brokenSession = GemmaEngineSession(
             npuCapabilityDetector = supportedDetector(artifact.id),
             downloader = downloader,
             cacheDirectory = lazyOf(cacheDir),
-            imagePreparer = object : PhotoImagePreparer {
-                override suspend fun prepareJpegs(photoFileNames: List<String>, maxImages: Int): List<ByteArray> =
-                    listOf(byteArrayOf(4, 5, 6))
-            },
             backend = brokenBackend,
             artifactResolver = { artifact },
             idleUnloadTimeoutMs = 0L,
             engineDispatcher = dispatcher,
+            logWarning = { _, _ -> }
+        )
+        val brokenAnalyzer = GemmaPhotoAnalyzer(
+            session = brokenSession,
+            imagePreparer = object : PhotoImagePreparer {
+                override suspend fun prepareJpegs(photoFileNames: List<String>, maxImages: Int): List<ByteArray> =
+                    listOf(byteArrayOf(4, 5, 6))
+            },
             logWarning = { _, _ -> }
         )
         assertEquals(PhotoAnalysisResult.Failed, brokenAnalyzer.analyze(listOf("coffee.enc")))
