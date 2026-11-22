@@ -74,77 +74,79 @@ internal fun LogDestination(
         uiState = uiState,
         zoneId = zoneId,
         imageLoader = dependencies.imageLoader,
-        onAddFood = {
-            if (dependencies.photoStore != null) {
-                onNavigateToCapture(
-                    CaptureRoute(
-                        itemType = ItemType.FOOD,
-                        maxPhotos = EntryRepository.MAX_PHOTOS_PER_ITEM,
-                        returnToEditor = false
+        callbacks = LogCallbacks(
+            onAddFood = {
+                if (dependencies.photoStore != null) {
+                    onNavigateToCapture(
+                        CaptureRoute(
+                            itemType = ItemType.FOOD,
+                            maxPhotos = EntryRepository.MAX_PHOTOS_PER_ITEM,
+                            returnToEditor = false
+                        )
                     )
-                )
+                } else {
+                    onNavigateToEditor(EditorRoute(entryId = null, initialItemType = ItemType.FOOD))
+                }
+            },
+            onAddDrink = {
+                onNavigateToEditor(EditorRoute(entryId = null, initialItemType = ItemType.DRINK))
+            },
+            onFilterChange = viewModel::onFilterChange,
+            onZoomLevelChange = { level, focalDate, focalFraction ->
+                viewModel.onZoomLevelChange(level = level, focalDate = focalDate, focalFraction = focalFraction)
+            },
+            onAnchorDateChange = viewModel::onAnchorDateChange,
+            onOpenDateInDayView = viewModel::onOpenDateInDayView,
+            onJumpToToday = viewModel::onJumpToToday,
+            onOpenSettings = onNavigateToSettings,
+            onEntryClick = { entryId -> onNavigateToEditor(EditorRoute(entryId = entryId)) },
+            onAddItemToEntry = { entryId ->
+                onNavigateToEditor(EditorRoute(entryId = entryId, startWithNewItem = true))
+            },
+            onDeleteEntry = viewModel::deleteEntry,
+            onUndoDelete = viewModel::undoDelete,
+            onDismissUndo = viewModel::dismissUndo,
+            onPlanMeal = if (dependencies.plannedEntryRepository != null) {
+                { onNavigateToPlanMeal(PlanMealRoute()) }
             } else {
-                onNavigateToEditor(EditorRoute(entryId = null, initialItemType = ItemType.FOOD))
-            }
-        },
-        onAddDrink = {
-            onNavigateToEditor(EditorRoute(entryId = null, initialItemType = ItemType.DRINK))
-        },
-        onFilterChange = viewModel::onFilterChange,
-        onZoomLevelChange = { level, focalDate, focalFraction ->
-            viewModel.onZoomLevelChange(level = level, focalDate = focalDate, focalFraction = focalFraction)
-        },
-        onAnchorDateChange = viewModel::onAnchorDateChange,
-        onOpenDateInDayView = viewModel::onOpenDateInDayView,
-        onJumpToToday = viewModel::onJumpToToday,
-        onOpenSettings = onNavigateToSettings,
-        onEntryClick = { entryId -> onNavigateToEditor(EditorRoute(entryId = entryId)) },
-        onAddItemToEntry = { entryId ->
-            onNavigateToEditor(EditorRoute(entryId = entryId, startWithNewItem = true))
-        },
-        onDeleteEntry = viewModel::deleteEntry,
-        onUndoDelete = viewModel::undoDelete,
-        onDismissUndo = viewModel::dismissUndo,
-        onPlanMeal = if (dependencies.plannedEntryRepository != null) {
-            { onNavigateToPlanMeal(PlanMealRoute()) }
-        } else {
-            null
-        },
-        onPlanMealForDate = if (dependencies.plannedEntryRepository != null) {
-            { date -> onNavigateToPlanMeal(PlanMealRoute(initialDateIso = date.toString())) }
-        } else {
-            null
-        },
-        onLogPlannedEntry = viewModel::logPlannedEntry,
-        onLogPlannedWithPhoto = { plan: PlannedEntry ->
-            val primaryType = plan.items.firstOrNull()?.type ?: ItemType.FOOD
-            if (dependencies.photoStore != null) {
-                onNavigateToCapture(
-                    CaptureRoute(
-                        itemType = primaryType,
-                        initialSlot = plan.slot,
-                        plannedEntryId = plan.id,
-                        maxPhotos = EntryRepository.MAX_PHOTOS_PER_ITEM,
-                        returnToEditor = false
-                    )
-                )
+                null
+            },
+            onPlanMealForDate = if (dependencies.plannedEntryRepository != null) {
+                { date -> onNavigateToPlanMeal(PlanMealRoute(initialDateIso = date.toString())) }
             } else {
-                onNavigateToEditor(
-                    EditorRoute(
-                        entryId = null,
-                        initialItemType = primaryType,
-                        initialSlot = plan.slot,
-                        plannedEntryId = plan.id
+                null
+            },
+            onLogPlannedEntry = viewModel::logPlannedEntry,
+            onLogPlannedWithPhoto = { plan: PlannedEntry ->
+                val primaryType = plan.items.firstOrNull()?.type ?: ItemType.FOOD
+                if (dependencies.photoStore != null) {
+                    onNavigateToCapture(
+                        CaptureRoute(
+                            itemType = primaryType,
+                            initialSlot = plan.slot,
+                            plannedEntryId = plan.id,
+                            maxPhotos = EntryRepository.MAX_PHOTOS_PER_ITEM,
+                            returnToEditor = false
+                        )
                     )
-                )
-            }
-        },
-        onEditPlannedEntry = { plannedId ->
-            onNavigateToPlanMeal(PlanMealRoute(plannedEntryId = plannedId))
-        },
-        onSkipPlannedEntry = viewModel::skipPlannedEntry,
-        onDeletePlannedEntry = viewModel::deletePlannedEntry,
-        onUndoPlanAction = viewModel::undoPlanAction,
-        onDismissPlanUndo = viewModel::dismissPlanUndo
+                } else {
+                    onNavigateToEditor(
+                        EditorRoute(
+                            entryId = null,
+                            initialItemType = primaryType,
+                            initialSlot = plan.slot,
+                            plannedEntryId = plan.id
+                        )
+                    )
+                }
+            },
+            onEditPlannedEntry = { plannedId ->
+                onNavigateToPlanMeal(PlanMealRoute(plannedEntryId = plannedId))
+            },
+            onSkipPlannedEntry = viewModel::skipPlannedEntry,
+            onDeletePlannedEntry = viewModel::deletePlannedEntry,
+            onUndoPlanAction = viewModel::undoPlanAction,
+            onDismissPlanUndo = viewModel::dismissPlanUndo
+        )
     )
 }

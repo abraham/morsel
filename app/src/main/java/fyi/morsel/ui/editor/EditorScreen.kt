@@ -71,6 +71,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -122,6 +123,32 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
 
+@Immutable
+data class EditorCallbacks(
+    val onSlotChange: (EntrySlot?) -> Unit = {},
+    val onItemTypeChange: (Int, ItemType) -> Unit = { _, _ -> },
+    val onOriginChange: (Int, Origin?) -> Unit = { _, _ -> },
+    val onDescriptionChange: (Int, String) -> Unit = { _, _ -> },
+    val onConsumedAtChange: (Instant) -> Unit = {},
+    val onAddFromCamera: (Int, Int) -> Unit = { _, _ -> },
+    val onAddFromGallery: (Int, List<Uri>) -> Unit = { _, _ -> },
+    val onRemovePhoto: (Int, String) -> Unit = { _, _ -> },
+    val onAddItem: () -> Unit = {},
+    val onRemoveItem: (Int) -> Unit = {},
+    val onEditLocation: () -> Unit = {},
+    val onRemoveLocation: () -> Unit = {},
+    val onSave: () -> Unit = {},
+    val onDelete: () -> Unit = {},
+    val onDiscardAndNavigateBack: () -> Unit = {},
+    val onDescribePhotos: (Int) -> Unit = {},
+    val onCancelPhotoAnalysis: (Int) -> Unit = {},
+    val onAcceptSuggestedItemType: (Int) -> Unit = {},
+    val onDismissSuggestedItemType: (Int) -> Unit = {},
+    val onUndoDescriptionReplace: () -> Unit = {},
+    val onDismissDescriptionUndo: (Long) -> Unit = {},
+    val onLogPlannedNow: () -> Unit = {}
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditorScreen(
@@ -130,29 +157,8 @@ fun EditorScreen(
     zoneId: ZoneId,
     imageLoader: ImageLoader?,
     canAddFromCamera: Boolean,
-    onSlotChange: (EntrySlot?) -> Unit,
-    onItemTypeChange: (Int, ItemType) -> Unit,
-    onOriginChange: (Int, Origin?) -> Unit,
-    onDescriptionChange: (Int, String) -> Unit,
-    onConsumedAtChange: (Instant) -> Unit,
-    onAddFromCamera: (Int, Int) -> Unit,
-    onAddFromGallery: (Int, List<Uri>) -> Unit,
-    onRemovePhoto: (Int, String) -> Unit,
-    onAddItem: () -> Unit,
-    onRemoveItem: (Int) -> Unit,
-    onEditLocation: () -> Unit,
-    onRemoveLocation: () -> Unit,
-    onSave: () -> Unit,
-    onDelete: () -> Unit,
-    onDiscardAndNavigateBack: () -> Unit,
-    modifier: Modifier = Modifier,
-    onDescribePhotos: (Int) -> Unit = {},
-    onCancelPhotoAnalysis: (Int) -> Unit = {},
-    onAcceptSuggestedItemType: (Int) -> Unit = {},
-    onDismissSuggestedItemType: (Int) -> Unit = {},
-    onUndoDescriptionReplace: () -> Unit = {},
-    onDismissDescriptionUndo: (Long) -> Unit = {},
-    onLogPlannedNow: () -> Unit = {}
+    callbacks: EditorCallbacks,
+    modifier: Modifier = Modifier
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val descriptionUpdatedMessage = stringResource(R.string.editor_ai_description_updated)
@@ -173,8 +179,8 @@ fun EditorScreen(
             duration = SnackbarDuration.Short
         )
         when (result) {
-            SnackbarResult.ActionPerformed -> onUndoDescriptionReplace()
-            SnackbarResult.Dismissed -> onDismissDescriptionUndo(pending.eventId)
+            SnackbarResult.ActionPerformed -> callbacks.onUndoDescriptionReplace()
+            SnackbarResult.Dismissed -> callbacks.onDismissDescriptionUndo(pending.eventId)
         }
     }
 
@@ -183,7 +189,7 @@ fun EditorScreen(
     val singlePhotoPicker = rememberLauncherForActivityResult(
         contract = remember { ActivityResultContracts.PickVisualMedia() }
     ) { uri ->
-        if (uri != null) onAddFromGallery(galleryTargetItemIndex, listOf(uri))
+        if (uri != null) callbacks.onAddFromGallery(galleryTargetItemIndex, listOf(uri))
     }
 
     val maxPickerSlots = (uiState.items.getOrNull(galleryTargetItemIndex)?.remainingPhotoSlots ?: 1).coerceAtLeast(2)
@@ -192,7 +198,7 @@ fun EditorScreen(
             ActivityResultContracts.PickMultipleVisualMedia(maxItems = maxPickerSlots)
         }
     ) { uris ->
-        if (uris.isNotEmpty()) onAddFromGallery(galleryTargetItemIndex, uris)
+        if (uris.isNotEmpty()) callbacks.onAddFromGallery(galleryTargetItemIndex, uris)
     }
 
     val launchGalleryForItem: (Int) -> Unit = { itemIndex ->
@@ -211,7 +217,7 @@ fun EditorScreen(
         if (uiState.hasUnsavedChanges) {
             showDiscardDialog = true
         } else {
-            onDiscardAndNavigateBack()
+            callbacks.onDiscardAndNavigateBack()
         }
     }
 
@@ -266,7 +272,7 @@ fun EditorScreen(
                 actions = {
                     if (uiState.isEditMode) {
                         IconButton(
-                            onClick = onDelete,
+                            onClick = callbacks.onDelete,
                             enabled = !uiState.isSaving && !uiState.isLoading
                         ) {
                             Icon(
@@ -282,7 +288,7 @@ fun EditorScreen(
                         }
                     }
                     TextButton(
-                        onClick = onSave,
+                        onClick = callbacks.onSave,
                         enabled = uiState.canSave
                     ) {
                         Text(text = stringResource(R.string.action_save))
@@ -349,7 +355,7 @@ fun EditorScreen(
                     EditorPlannedBanner(
                         banner = banner,
                         enabled = !uiState.isSaving && !uiState.isImportingPhoto,
-                        onLogNow = onLogPlannedNow
+                        onLogNow = callbacks.onLogPlannedNow
                     )
                 }
 
@@ -366,21 +372,21 @@ fun EditorScreen(
                             hasImportError = uiState.photoImportError && index == galleryTargetItemIndex,
                             imageLoader = imageLoader,
                             descriptionFocusRequester = if (index == 0) focusRequester else null,
-                            onItemTypeChange = { type -> onItemTypeChange(index, type) },
-                            onOriginChange = { origin -> onOriginChange(index, origin) },
-                            onDescriptionChange = { text -> onDescriptionChange(index, text) },
-                            onAddFromCamera = { onAddFromCamera(index, item.remainingPhotoSlots) },
+                            onItemTypeChange = { type -> callbacks.onItemTypeChange(index, type) },
+                            onOriginChange = { origin -> callbacks.onOriginChange(index, origin) },
+                            onDescriptionChange = { text -> callbacks.onDescriptionChange(index, text) },
+                            onAddFromCamera = { callbacks.onAddFromCamera(index, item.remainingPhotoSlots) },
                             onAddFromGallery = { launchGalleryForItem(index) },
                             onViewPhoto = { fileName ->
                                 fullScreenPhotoIsDrink = item.itemType == ItemType.DRINK
                                 fullScreenPhotoFileName = fileName
                             },
-                            onRemovePhoto = { fileName -> onRemovePhoto(index, fileName) },
-                            onRemoveItem = { onRemoveItem(index) },
-                            onDescribePhotos = { onDescribePhotos(index) },
-                            onCancelPhotoAnalysis = { onCancelPhotoAnalysis(index) },
-                            onAcceptSuggestedItemType = { onAcceptSuggestedItemType(index) },
-                            onDismissSuggestedItemType = { onDismissSuggestedItemType(index) }
+                            onRemovePhoto = { fileName -> callbacks.onRemovePhoto(index, fileName) },
+                            onRemoveItem = { callbacks.onRemoveItem(index) },
+                            onDescribePhotos = { callbacks.onDescribePhotos(index) },
+                            onCancelPhotoAnalysis = { callbacks.onCancelPhotoAnalysis(index) },
+                            onAcceptSuggestedItemType = { callbacks.onAcceptSuggestedItemType(index) },
+                            onDismissSuggestedItemType = { callbacks.onDismissSuggestedItemType(index) }
                         )
                     }
                     if (isSingleEntry) {
@@ -395,7 +401,7 @@ fun EditorScreen(
                 }
 
                 OutlinedButton(
-                    onClick = onAddItem,
+                    onClick = callbacks.onAddItem,
                     enabled = !uiState.isSaving,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -413,7 +419,7 @@ fun EditorScreen(
                 EntrySlotSelector(
                     selectedSlot = uiState.slot,
                     enabled = !uiState.isSaving,
-                    onSelectSlot = onSlotChange
+                    onSelectSlot = callbacks.onSlotChange
                 )
 
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -447,8 +453,8 @@ fun EditorScreen(
                 EditorLocationSection(
                     location = uiState.location,
                     enabled = !uiState.isSaving,
-                    onEditLocation = onEditLocation,
-                    onRemoveLocation = onRemoveLocation
+                    onEditLocation = callbacks.onEditLocation,
+                    onRemoveLocation = callbacks.onRemoveLocation
                 )
 
                 if (uiState.isEditMode && uiState.createdAt != null && uiState.updatedAt != null) {
@@ -475,7 +481,7 @@ fun EditorScreen(
                 TextButton(
                     onClick = {
                         showDiscardDialog = false
-                        onDiscardAndNavigateBack()
+                        callbacks.onDiscardAndNavigateBack()
                     }
                 ) {
                     Text(text = stringResource(R.string.action_discard))
@@ -538,7 +544,7 @@ fun EditorScreen(
                             minute = timePickerState.minute,
                             zoneId = zoneId
                         )
-                        onConsumedAtChange(updated)
+                        callbacks.onConsumedAtChange(updated)
                         pickedUtcDateMillis = null
                     }
                 ) {
@@ -1269,21 +1275,7 @@ private fun EditorScreenNewItemPreview() {
             zoneId = ZoneOffset.UTC,
             imageLoader = null,
             canAddFromCamera = true,
-            onSlotChange = {},
-            onItemTypeChange = { _, _ -> },
-            onOriginChange = { _, _ -> },
-            onDescriptionChange = { _, _ -> },
-            onConsumedAtChange = {},
-            onAddFromCamera = { _, _ -> },
-            onAddFromGallery = { _, _ -> },
-            onRemovePhoto = { _, _ -> },
-            onAddItem = {},
-            onRemoveItem = {},
-            onEditLocation = {},
-            onRemoveLocation = {},
-            onSave = {},
-            onDelete = {},
-            onDiscardAndNavigateBack = {}
+            callbacks = EditorCallbacks()
         )
     }
 }
@@ -1310,21 +1302,7 @@ private fun EditorScreenNewDrinkPreview() {
             zoneId = ZoneOffset.UTC,
             imageLoader = null,
             canAddFromCamera = true,
-            onSlotChange = {},
-            onItemTypeChange = { _, _ -> },
-            onOriginChange = { _, _ -> },
-            onDescriptionChange = { _, _ -> },
-            onConsumedAtChange = {},
-            onAddFromCamera = { _, _ -> },
-            onAddFromGallery = { _, _ -> },
-            onRemovePhoto = { _, _ -> },
-            onAddItem = {},
-            onRemoveItem = {},
-            onEditLocation = {},
-            onRemoveLocation = {},
-            onSave = {},
-            onDelete = {},
-            onDiscardAndNavigateBack = {}
+            callbacks = EditorCallbacks()
         )
     }
 }
@@ -1363,21 +1341,7 @@ private fun EditorScreenEditWithErrorPreview() {
             zoneId = ZoneOffset.UTC,
             imageLoader = null,
             canAddFromCamera = true,
-            onSlotChange = {},
-            onItemTypeChange = { _, _ -> },
-            onOriginChange = { _, _ -> },
-            onDescriptionChange = { _, _ -> },
-            onConsumedAtChange = {},
-            onAddFromCamera = { _, _ -> },
-            onAddFromGallery = { _, _ -> },
-            onRemovePhoto = { _, _ -> },
-            onAddItem = {},
-            onRemoveItem = {},
-            onEditLocation = {},
-            onRemoveLocation = {},
-            onSave = {},
-            onDelete = {},
-            onDiscardAndNavigateBack = {}
+            callbacks = EditorCallbacks()
         )
     }
 }

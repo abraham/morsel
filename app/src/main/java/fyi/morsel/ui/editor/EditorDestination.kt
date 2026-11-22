@@ -92,43 +92,45 @@ internal fun EditorDestination(
         zoneId = zoneId,
         imageLoader = dependencies.imageLoader,
         canAddFromCamera = dependencies.photoStore != null,
-        onSlotChange = viewModel::onSlotChange,
-        onItemTypeChange = { index, type -> viewModel.onItemTypeChange(type, itemIndex = index) },
-        onOriginChange = { index, origin -> viewModel.onOriginChange(origin, itemIndex = index) },
-        onDescriptionChange = { index, text -> viewModel.onDescriptionChange(text, itemIndex = index) },
-        onConsumedAtChange = viewModel::onConsumedAtChange,
-        onAddFromCamera = { itemIndex, remainingSlots ->
-            val targetType = uiState.items.getOrNull(itemIndex)?.itemType ?: ItemType.FOOD
-            onNavigateToCapture(
-                CaptureRoute(
-                    itemType = targetType,
-                    maxPhotos = remainingSlots,
-                    returnToEditor = true,
-                    targetItemIndex = itemIndex
+        callbacks = EditorCallbacks(
+            onSlotChange = viewModel::onSlotChange,
+            onItemTypeChange = { index, type -> viewModel.onItemTypeChange(type, itemIndex = index) },
+            onOriginChange = { index, origin -> viewModel.onOriginChange(origin, itemIndex = index) },
+            onDescriptionChange = { index, text -> viewModel.onDescriptionChange(text, itemIndex = index) },
+            onConsumedAtChange = viewModel::onConsumedAtChange,
+            onAddFromCamera = { itemIndex, remainingSlots ->
+                val targetType = uiState.items.getOrNull(itemIndex)?.itemType ?: ItemType.FOOD
+                onNavigateToCapture(
+                    CaptureRoute(
+                        itemType = targetType,
+                        maxPhotos = remainingSlots,
+                        returnToEditor = true,
+                        targetItemIndex = itemIndex
+                    )
                 )
-            )
-        },
-        onAddFromGallery = { index, uris ->
-            viewModel.importPhotosFromPicker(uris, itemIndex = index)
-        },
-        onRemovePhoto = { index, fileName -> viewModel.onRemovePhoto(fileName, itemIndex = index) },
-        onAddItem = { viewModel.onAddItem() },
-        onRemoveItem = viewModel::onRemoveItem,
-        onEditLocation = { showLocationPicker = true },
-        onRemoveLocation = { viewModel.onLocationChange(null) },
-        onSave = viewModel::save,
-        onDelete = viewModel::delete,
-        onDiscardAndNavigateBack = {
-            viewModel.discardDraft()
-            onNavigateBack()
-        },
-        onDescribePhotos = { index -> viewModel.describePhotos(itemIndex = index) },
-        onCancelPhotoAnalysis = { index -> viewModel.cancelPhotoAnalysis(itemIndex = index) },
-        onAcceptSuggestedItemType = { index -> viewModel.onAcceptSuggestedItemType(itemIndex = index) },
-        onDismissSuggestedItemType = { index -> viewModel.onDismissSuggestedItemType(itemIndex = index) },
-        onUndoDescriptionReplace = viewModel::undoDescriptionReplace,
-        onDismissDescriptionUndo = viewModel::dismissDescriptionUndo,
-        onLogPlannedNow = viewModel::logPlannedEntryNow
+            },
+            onAddFromGallery = { index, uris ->
+                viewModel.importPhotosFromPicker(uris, itemIndex = index)
+            },
+            onRemovePhoto = { index, fileName -> viewModel.onRemovePhoto(fileName, itemIndex = index) },
+            onAddItem = { viewModel.onAddItem() },
+            onRemoveItem = viewModel::onRemoveItem,
+            onEditLocation = { showLocationPicker = true },
+            onRemoveLocation = { viewModel.onLocationChange(null) },
+            onSave = viewModel::save,
+            onDelete = viewModel::delete,
+            onDiscardAndNavigateBack = {
+                viewModel.discardDraft()
+                onNavigateBack()
+            },
+            onDescribePhotos = { index -> viewModel.describePhotos(itemIndex = index) },
+            onCancelPhotoAnalysis = { index -> viewModel.cancelPhotoAnalysis(itemIndex = index) },
+            onAcceptSuggestedItemType = { index -> viewModel.onAcceptSuggestedItemType(itemIndex = index) },
+            onDismissSuggestedItemType = { index -> viewModel.onDismissSuggestedItemType(itemIndex = index) },
+            onUndoDescriptionReplace = viewModel::undoDescriptionReplace,
+            onDismissDescriptionUndo = viewModel::dismissDescriptionUndo,
+            onLogPlannedNow = viewModel::logPlannedEntryNow
+        )
     )
 
     if (showLocationPicker) {

@@ -57,6 +57,7 @@ import androidx.compose.material3.ToggleFloatingActionButton
 import androidx.compose.material3.ToggleFloatingActionButtonDefaults.animateIcon
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -109,6 +110,32 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 
 const val CALENDAR_VIEWPORT_TEST_TAG = "calendar_viewport"
 
+@Immutable
+data class LogCallbacks(
+    val onAddFood: () -> Unit = {},
+    val onAddDrink: () -> Unit = {},
+    val onFilterChange: (ItemType?) -> Unit = {},
+    val onZoomLevelChange: (CalendarZoomLevel, LocalDate?, Float) -> Unit = { _, _, _ -> },
+    val onAnchorDateChange: (LocalDate) -> Unit = {},
+    val onOpenDateInDayView: (LocalDate) -> Unit = {},
+    val onJumpToToday: (isTodayVisible: Boolean) -> Unit = {},
+    val onOpenSettings: () -> Unit = {},
+    val onEntryClick: (Long) -> Unit = {},
+    val onAddItemToEntry: (Long) -> Unit = {},
+    val onDeleteEntry: (Long) -> Unit = {},
+    val onUndoDelete: () -> Unit = {},
+    val onDismissUndo: (Long) -> Unit = {},
+    val onPlanMeal: (() -> Unit)? = null,
+    val onPlanMealForDate: ((LocalDate) -> Unit)? = null,
+    val onLogPlannedEntry: (Long) -> Unit = {},
+    val onLogPlannedWithPhoto: (PlannedEntry) -> Unit = {},
+    val onEditPlannedEntry: (Long) -> Unit = {},
+    val onSkipPlannedEntry: (Long) -> Unit = {},
+    val onDeletePlannedEntry: (Long) -> Unit = {},
+    val onUndoPlanAction: () -> Unit = {},
+    val onDismissPlanUndo: (Long) -> Unit = {}
+)
+
 @OptIn(
     ExperimentalMaterial3Api::class,
     ExperimentalMaterial3ExpressiveApi::class
@@ -118,29 +145,8 @@ fun LogScreen(
     uiState: LogUiState,
     zoneId: ZoneId,
     imageLoader: ImageLoader?,
-    onAddFood: () -> Unit,
-    onAddDrink: () -> Unit,
-    onFilterChange: (ItemType?) -> Unit,
-    onZoomLevelChange: (CalendarZoomLevel, LocalDate?, Float) -> Unit,
-    onAnchorDateChange: (LocalDate) -> Unit,
-    onOpenDateInDayView: (LocalDate) -> Unit,
-    onJumpToToday: (isTodayVisible: Boolean) -> Unit,
-    onOpenSettings: () -> Unit,
-    onEntryClick: (Long) -> Unit,
-    onAddItemToEntry: (Long) -> Unit,
-    onDeleteEntry: (Long) -> Unit,
-    onUndoDelete: () -> Unit,
-    onDismissUndo: (Long) -> Unit,
-    modifier: Modifier = Modifier,
-    onPlanMeal: (() -> Unit)? = null,
-    onPlanMealForDate: ((LocalDate) -> Unit)? = null,
-    onLogPlannedEntry: (Long) -> Unit = {},
-    onLogPlannedWithPhoto: (PlannedEntry) -> Unit = {},
-    onEditPlannedEntry: (Long) -> Unit = {},
-    onSkipPlannedEntry: (Long) -> Unit = {},
-    onDeletePlannedEntry: (Long) -> Unit = {},
-    onUndoPlanAction: () -> Unit = {},
-    onDismissPlanUndo: (Long) -> Unit = {}
+    callbacks: LogCallbacks,
+    modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -232,7 +238,7 @@ fun LogScreen(
         snapshotFlow { activeListState.firstVisibleItemIndex }
             .distinctUntilChanged()
             .collect { index ->
-                resolveDateAtIndex(uiState, index)?.let(onAnchorDateChange)
+                resolveDateAtIndex(uiState, index)?.let(callbacks.onAnchorDateChange)
             }
     }
 
@@ -283,8 +289,8 @@ fun LogScreen(
             duration = SnackbarDuration.Short
         )
         when (result) {
-            SnackbarResult.ActionPerformed -> onUndoDelete()
-            SnackbarResult.Dismissed -> onDismissUndo(pending.eventId)
+            SnackbarResult.ActionPerformed -> callbacks.onUndoDelete()
+            SnackbarResult.Dismissed -> callbacks.onDismissUndo(pending.eventId)
         }
     }
 
@@ -310,8 +316,8 @@ fun LogScreen(
             duration = SnackbarDuration.Short
         )
         when (result) {
-            SnackbarResult.ActionPerformed -> onUndoPlanAction()
-            SnackbarResult.Dismissed -> onDismissPlanUndo(pending.eventId)
+            SnackbarResult.ActionPerformed -> callbacks.onUndoPlanAction()
+            SnackbarResult.Dismissed -> callbacks.onDismissPlanUndo(pending.eventId)
         }
     }
 
@@ -349,17 +355,17 @@ fun LogScreen(
                         if (!isTodayVisible || uiState.zoomLevel != CalendarZoomLevel.DAY) {
                             JumpToTodayButton(
                                 dayOfMonth = uiState.today.dayOfMonth,
-                                onClick = { onJumpToToday(isTodayVisible) }
+                                onClick = { callbacks.onJumpToToday(isTodayVisible) }
                             )
                         }
                         ZoomLevelMenuButton(
                             currentLevel = uiState.zoomLevel,
                             onSelectLevel = { level ->
-                                onZoomLevelChange(level, visibleAnchorDate, 0f)
+                                callbacks.onZoomLevelChange(level, visibleAnchorDate, 0f)
                             }
                         )
                     }
-                    IconButton(onClick = onOpenSettings) {
+                    IconButton(onClick = callbacks.onOpenSettings) {
                         Icon(
                             imageVector = Icons.Filled.Settings,
                             contentDescription = stringResource(R.string.action_open_settings)
@@ -389,11 +395,11 @@ fun LogScreen(
                     }
                 }
             ) {
-                if (onPlanMeal != null) {
+                callbacks.onPlanMeal?.let { planMeal ->
                     FloatingActionButtonMenuItem(
                         onClick = {
                             fabMenuExpanded = false
-                            onPlanMeal()
+                            planMeal()
                         },
                         icon = {
                             Icon(
@@ -407,7 +413,7 @@ fun LogScreen(
                 FloatingActionButtonMenuItem(
                     onClick = {
                         fabMenuExpanded = false
-                        onAddDrink()
+                        callbacks.onAddDrink()
                     },
                     icon = {
                         Icon(
@@ -420,7 +426,7 @@ fun LogScreen(
                 FloatingActionButtonMenuItem(
                     onClick = {
                         fabMenuExpanded = false
-                        onAddFood()
+                        callbacks.onAddFood()
                     },
                     icon = {
                         Icon(
@@ -462,7 +468,7 @@ fun LogScreen(
                         if (uiState.showTypeFilter) {
                             ItemTypeFilterBar(
                                 selectedFilter = uiState.selectedFilter,
-                                onFilterChange = onFilterChange,
+                                onFilterChange = callbacks.onFilterChange,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(
@@ -477,7 +483,7 @@ fun LogScreen(
                         if (!hasVisibleCalendarContent) {
                             EmptyFilteredLogState(
                                 filter = uiState.selectedFilter,
-                                onShowAll = { onFilterChange(null) },
+                                onShowAll = { callbacks.onFilterChange(null) },
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth()
@@ -500,7 +506,11 @@ fun LogScreen(
                                             resolveFocalAnchor(uiState, activeListState, centroidY)
                                         },
                                         onCommitZoom = { targetLevel, anchor ->
-                                            onZoomLevelChange(targetLevel, anchor.date, anchor.viewportFraction)
+                                            callbacks.onZoomLevelChange(
+                                                targetLevel,
+                                                anchor.date,
+                                                anchor.viewportFraction
+                                            )
                                         }
                                     )
                                     .graphicsLayer {
@@ -529,16 +539,16 @@ fun LogScreen(
                                             zoneId = zoneId,
                                             imageLoader = imageLoader,
                                             isPinching = pinchState.isPinching,
-                                            onEntryClick = onEntryClick,
-                                            onAddItemToEntry = onAddItemToEntry,
-                                            onDeleteEntry = onDeleteEntry,
-                                            onLogPlannedEntry = onLogPlannedEntry,
-                                            onLogPlannedWithPhoto = onLogPlannedWithPhoto,
+                                            onEntryClick = callbacks.onEntryClick,
+                                            onAddItemToEntry = callbacks.onAddItemToEntry,
+                                            onDeleteEntry = callbacks.onDeleteEntry,
+                                            onLogPlannedEntry = callbacks.onLogPlannedEntry,
+                                            onLogPlannedWithPhoto = callbacks.onLogPlannedWithPhoto,
                                             onOpenPlannedActions = { plan -> actionSheetPlanId = plan.id },
-                                            onEditPlannedEntry = onEditPlannedEntry,
-                                            onSkipPlannedEntry = onSkipPlannedEntry,
-                                            onDeletePlannedEntry = onDeletePlannedEntry,
-                                            onPlanForDate = onPlanMealForDate,
+                                            onEditPlannedEntry = callbacks.onEditPlannedEntry,
+                                            onSkipPlannedEntry = callbacks.onSkipPlannedEntry,
+                                            onDeletePlannedEntry = callbacks.onDeletePlannedEntry,
+                                            onPlanForDate = callbacks.onPlanMealForDate,
                                             modifier = Modifier.fillMaxSize()
                                         )
 
@@ -547,8 +557,8 @@ fun LogScreen(
                                             today = uiState.today,
                                             listState = weekListState,
                                             sidePadding = sidePadding,
-                                            onEntryClick = onEntryClick,
-                                            onOpenDateInDayView = onOpenDateInDayView,
+                                            onEntryClick = callbacks.onEntryClick,
+                                            onOpenDateInDayView = callbacks.onOpenDateInDayView,
                                             modifier = Modifier.fillMaxSize()
                                         )
 
@@ -556,8 +566,8 @@ fun LogScreen(
                                             sections = uiState.monthSections,
                                             listState = monthListState,
                                             sidePadding = sidePadding,
-                                            onOpenDateInDayView = onOpenDateInDayView,
-                                            onPlanForDate = onPlanMealForDate,
+                                            onOpenDateInDayView = callbacks.onOpenDateInDayView,
+                                            onPlanForDate = callbacks.onPlanMealForDate,
                                             modifier = Modifier.fillMaxSize()
                                         )
                                     }
@@ -581,23 +591,23 @@ fun LogScreen(
             plan = activeSheetPlan,
             onLogNow = {
                 actionSheetPlanId = null
-                onLogPlannedEntry(activeSheetPlan.id)
+                callbacks.onLogPlannedEntry(activeSheetPlan.id)
             },
             onLogWithPhoto = {
                 actionSheetPlanId = null
-                onLogPlannedWithPhoto(activeSheetPlan)
+                callbacks.onLogPlannedWithPhoto(activeSheetPlan)
             },
             onEdit = {
                 actionSheetPlanId = null
-                onEditPlannedEntry(activeSheetPlan.id)
+                callbacks.onEditPlannedEntry(activeSheetPlan.id)
             },
             onSkip = {
                 actionSheetPlanId = null
-                onSkipPlannedEntry(activeSheetPlan.id)
+                callbacks.onSkipPlannedEntry(activeSheetPlan.id)
             },
             onDelete = {
                 actionSheetPlanId = null
-                onDeletePlannedEntry(activeSheetPlan.id)
+                callbacks.onDeletePlannedEntry(activeSheetPlan.id)
             },
             onDismiss = { actionSheetPlanId = null }
         )
@@ -976,19 +986,7 @@ private fun LogScreenDayPreview() {
             ),
             zoneId = ZoneOffset.UTC,
             imageLoader = null,
-            onAddFood = {},
-            onAddDrink = {},
-            onFilterChange = {},
-            onZoomLevelChange = { _, _, _ -> },
-            onAnchorDateChange = {},
-            onOpenDateInDayView = {},
-            onJumpToToday = {},
-            onOpenSettings = {},
-            onEntryClick = {},
-            onAddItemToEntry = {},
-            onDeleteEntry = {},
-            onUndoDelete = {},
-            onDismissUndo = {}
+            callbacks = LogCallbacks()
         )
     }
 }
@@ -1016,19 +1014,7 @@ private fun LogScreenWeekPreview() {
             ),
             zoneId = ZoneOffset.UTC,
             imageLoader = null,
-            onAddFood = {},
-            onAddDrink = {},
-            onFilterChange = {},
-            onZoomLevelChange = { _, _, _ -> },
-            onAnchorDateChange = {},
-            onOpenDateInDayView = {},
-            onJumpToToday = {},
-            onOpenSettings = {},
-            onEntryClick = {},
-            onAddItemToEntry = {},
-            onDeleteEntry = {},
-            onUndoDelete = {},
-            onDismissUndo = {}
+            callbacks = LogCallbacks()
         )
     }
 }
@@ -1055,19 +1041,7 @@ private fun LogScreenMonthPreview() {
             ),
             zoneId = ZoneOffset.UTC,
             imageLoader = null,
-            onAddFood = {},
-            onAddDrink = {},
-            onFilterChange = {},
-            onZoomLevelChange = { _, _, _ -> },
-            onAnchorDateChange = {},
-            onOpenDateInDayView = {},
-            onJumpToToday = {},
-            onOpenSettings = {},
-            onEntryClick = {},
-            onAddItemToEntry = {},
-            onDeleteEntry = {},
-            onUndoDelete = {},
-            onDismissUndo = {}
+            callbacks = LogCallbacks()
         )
     }
 }
@@ -1080,19 +1054,7 @@ private fun LogScreenEmptyPreview() {
             uiState = LogUiState(isLoading = false, today = PreviewToday, anchorDate = PreviewToday),
             zoneId = ZoneOffset.UTC,
             imageLoader = null,
-            onAddFood = {},
-            onAddDrink = {},
-            onFilterChange = {},
-            onZoomLevelChange = { _, _, _ -> },
-            onAnchorDateChange = {},
-            onOpenDateInDayView = {},
-            onJumpToToday = {},
-            onOpenSettings = {},
-            onEntryClick = {},
-            onAddItemToEntry = {},
-            onDeleteEntry = {},
-            onUndoDelete = {},
-            onDismissUndo = {}
+            callbacks = LogCallbacks()
         )
     }
 }
