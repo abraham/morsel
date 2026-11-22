@@ -6,7 +6,7 @@ This specification defines the target item-logging architecture for **Morsel** (
 
 It generalizes Morsel's v1 meal-logging flow into a unified **item log** that supports:
 
-- **Food** (meals and snacks — preserving all existing v1 capabilities),
+- **Food** (meals and snacks — preserving all existing v1 capabilities, with an optional **Meal Origin** tag: `Home made`, `Pre-made`, `Takeout`, or `Dining out`),
 - **Drinks** (liquids — keeping the same lightweight text + optional photo model as food), and
 - **Optional Locations** powered by **OpenStreetMap (OSM)** with offline-first fallbacks and opt-in foreground GPS.
 
@@ -14,8 +14,8 @@ The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHOULD**, **SHO
 
 ### Design Principles
 
-1. **Minimalist parity between food and drinks:** Food and drinks share one simple core shape — item type, text description, consumed-at timestamp, optional photos (0–5), and optional location. Morsel MUST NOT introduce calorie counting, macro databases, volume/hydration targets, or mandatory metadata fields.
-2. **Fast, low-friction capture:** Logging an item MUST take minimal taps. Photos, time overrides, and locations are strictly optional, and users can switch an item between food and drink at any time before or after saving.
+1. **Minimalist parity between food and drinks:** Food and drinks share one simple core shape — item type, text description, consumed-at timestamp, optional photos (0–5), and optional location (with an optional meal origin tag for food). Morsel MUST NOT introduce calorie counting, macro databases, volume/hydration targets, or mandatory metadata fields.
+2. **Fast, low-friction capture:** Logging an item MUST take minimal taps. Photos, time overrides, meal origin, and locations are strictly optional, and users can switch an item between food and drink at any time before or after saving.
 3. **Offline-first by default:** Viewing the log, creating, editing, and deleting food or drink items, attaching photos, entering manual place names, and reusing saved or recent places MUST work completely offline without errors or spinners.
 4. **Explicit, user-triggered OpenStreetMap networking:** Network requests to OpenStreetMap services (geocoding, reverse geocoding, map tiles) and one-shot foreground GPS reads MUST occur only on explicit user action inside the location picker — never in the background, never on app launch, and never by extracting EXIF GPS from photos.
 5. **Encrypted at rest, minimal in transit:** All persisted items, photos, drafts, and saved places MUST conform to [`on-device-encryption.md`](./on-device-encryption.md). Network requests MUST NOT transmit item descriptions, timestamps, photos, cookies, or tracking identifiers.
@@ -36,6 +36,21 @@ Every logged entry is a `LogItem` tagged with an `ItemType`:
 
 `ItemType` MUST be persisted using its stable string name (`"FOOD"`, `"DRINK"`), never its enum ordinal.
 
+### Meal Origin (Optional, Food Only)
+
+`FOOD` items MAY carry an optional `MealOrigin` tag indicating how the meal was prepared or obtained:
+
+| `MealOrigin` | Stored Value   | Display Label | Typical Meaning                                            |
+| ------------ | -------------- | ------------- | ---------------------------------------------------------- |
+| `HOMEMADE`   | `"HOMEMADE"`   | `Home made`   | Cooked or assembled from ingredients at home.              |
+| `PRE_MADE`   | `"PRE_MADE"`   | `Pre-made`    | Packaged, frozen, deli, or ready-to-eat store-bought meal. |
+| `TAKEOUT`    | `"TAKEOUT"`    | `Takeout`     | Restaurant or cafe food ordered to go or delivered.        |
+| `DINING_OUT` | `"DINING_OUT"` | `Dining out`  | Eaten at a restaurant, cafe, bar, or food hall.            |
+
+- `MealOrigin` MUST be persisted using its stable string name (`"HOMEMADE"`, `"PRE_MADE"`, `"TAKEOUT"`, `"DINING_OUT"`), never its enum ordinal.
+- `mealOrigin` MUST default to `null` (unset) on new items and migrated historical rows.
+- **No silent inference:** Morsel MUST NEVER silently infer or overwrite `mealOrigin` from GPS coordinates, `SavedPlace`, or item descriptions; it is always explicitly selected by the user.
+
 ### Core Entities
 
 ```text
@@ -43,6 +58,7 @@ LogItem
 ├── id: Long                    (local autoincrement PK)
 ├── uuid: String                (stable UUIDv4 generated on creation)
 ├── type: ItemType              (FOOD | DRINK)
+├── mealOrigin: MealOrigin?     (optional; FOOD only; null for DRINK)
 ├── description: String         (required, trimmed, non-blank)
 ├── consumedAt: Instant         (UTC epoch millis; defaults to creation time)
 ├── location: ItemLocation?     (optional immutable place snapshot)
@@ -83,13 +99,14 @@ SavedPlace (reusable offline favorite)
    - `latitude` and `longitude` MUST either both be `null` (manual text-only place, e.g., `"Home"`) or both be finite numbers with `latitude in -90.0..90.0` and `longitude in -180.0..180.0`.
    - `osmType` and `osmId` MUST either both be `null` or both be non-null with `osmId > 0`.
    - Whenever `osmType != null`, both `latitude` and `longitude` MUST be non-null.
+6. **Meal origin scope:** `mealOrigin` is optional (`null` by default) for `ItemType.FOOD` and MUST be normalized to `null` when persisting an `ItemType.DRINK`.
 
 ### Unsaved Drafts
 
 `ItemDraft` extends v1's `MealDraft` so unsaved edits survive process death (common when switching to the System Photo Picker or returning from a permission prompt) without storing plaintext in Android `SavedStateHandle` bundles:
 
-- `ItemDraft` MUST store `id` (opaque UUID), `itemId` (`null` for new items), `type`, `description`, `consumedAt`, `initialConsumedAt`, optional `location` fields, and `updatedAt` inside the encrypted SQLCipher database.
-- `SavedStateHandle` MUST store only the opaque `draftId` and encrypted photo filenames (`<uuid>.enc`), never plaintext descriptions, timestamps, place names, or coordinates.
+- `ItemDraft` MUST store `id` (opaque UUID), `itemId` (`null` for new items), `type`, optional `mealOrigin`, `description`, `consumedAt`, `initialConsumedAt`, optional `location` fields, and `updatedAt` inside the encrypted SQLCipher database.
+- `SavedStateHandle` MUST store only the opaque `draftId` and encrypted photo filenames (`<uuid>.enc`), never plaintext descriptions, timestamps, meal origin tags, place names, or coordinates.
 
 ---
 
@@ -101,24 +118,28 @@ All structured item, photo, draft, and saved-place data MUST reside in the SQLCi
 
 #### `items` (replaces `meals`)
 
-| Column               | SQLite Type | Constraints / Notes                                                                           |
-| -------------------- | ----------- | --------------------------------------------------------------------------------------------- |
-| `id`                 | `INTEGER`   | `PRIMARY KEY AUTOINCREMENT NOT NULL`                                                          |
-| `uuid`               | `TEXT`      | `NOT NULL`, `UNIQUE` (`idx_items_uuid`)                                                       |
-| `type`               | `TEXT`      | `NOT NULL DEFAULT 'FOOD'` (`'FOOD'` or `'DRINK'`)                                             |
-| `description`        | `TEXT`      | `NOT NULL`                                                                                    |
-| `consumed_at`        | `INTEGER`   | `NOT NULL`, indexed (`idx_items_consumed_at`)                                                 |
-| `location_label`     | `TEXT`      | Nullable                                                                                      |
-| `location_address`   | `TEXT`      | Nullable                                                                                      |
-| `location_latitude`  | `REAL`      | Nullable                                                                                      |
-| `location_longitude` | `REAL`      | Nullable                                                                                      |
-| `location_osm_type`  | `TEXT`      | Nullable (`'NODE'`, `'WAY'`, `'RELATION'`)                                                    |
-| `location_osm_id`    | `INTEGER`   | Nullable                                                                                      |
-| `location_source`    | `TEXT`      | Nullable (`'OSM_SEARCH'`, `'OSM_MAP_PIN'`, `'SAVED_PLACE'`, `'MANUAL'`, `'CURRENT_LOCATION'`) |
-| `created_at`         | `INTEGER`   | `NOT NULL`                                                                                    |
-| `updated_at`         | `INTEGER`   | `NOT NULL`                                                                                    |
+| Column               | SQLite Type | Constraints / Notes                                                                              |
+| -------------------- | ----------- | ------------------------------------------------------------------------------------------------ |
+| `id`                 | `INTEGER`   | `PRIMARY KEY AUTOINCREMENT NOT NULL`                                                             |
+| `uuid`               | `TEXT`      | `NOT NULL`, `UNIQUE` (`idx_items_uuid`)                                                          |
+| `type`               | `TEXT`      | `NOT NULL DEFAULT 'FOOD'` (`'FOOD'` or `'DRINK'`)                                                |
+| `meal_origin`        | `TEXT`      | Nullable (`'HOMEMADE'`, `'PRE_MADE'`, `'TAKEOUT'`, `'DINING_OUT'`; added via additive migration) |
+| `description`        | `TEXT`      | `NOT NULL`                                                                                       |
+| `consumed_at`        | `INTEGER`   | `NOT NULL`, indexed (`idx_items_consumed_at`)                                                    |
+| `location_label`     | `TEXT`      | Nullable                                                                                         |
+| `location_address`   | `TEXT`      | Nullable                                                                                         |
+| `location_latitude`  | `REAL`      | Nullable                                                                                         |
+| `location_longitude` | `REAL`      | Nullable                                                                                         |
+| `location_osm_type`  | `TEXT`      | Nullable (`'NODE'`, `'WAY'`, `'RELATION'`)                                                       |
+| `location_osm_id`    | `INTEGER`   | Nullable                                                                                         |
+| `location_source`    | `TEXT`      | Nullable (`'OSM_SEARCH'`, `'OSM_MAP_PIN'`, `'SAVED_PLACE'`, `'MANUAL'`, `'CURRENT_LOCATION'`)    |
+| `created_at`         | `INTEGER`   | `NOT NULL`                                                                                       |
+| `updated_at`         | `INTEGER`   | `NOT NULL`                                                                                       |
 
-Additional index: `idx_items_type_consumed_at(type, consumed_at)` to support filtered timeline queries without full table scans.
+Additional indices:
+
+- `idx_items_type_consumed_at(type, consumed_at)` to support filtered timeline queries without full table scans.
+- `idx_items_origin_consumed_at(meal_origin, consumed_at)` (added alongside `meal_origin`) to support origin-filtered queries and SMART goals without full table scans.
 
 #### `item_photos` (replaces `meal_photos`)
 
@@ -139,6 +160,7 @@ Index: `idx_item_photos_item_id(item_id)`.
 | `id`                  | `TEXT`      | `PRIMARY KEY NOT NULL` (draft UUID)                |
 | `item_id`             | `INTEGER`   | Nullable (`NULL` for new items)                    |
 | `type`                | `TEXT`      | `NOT NULL DEFAULT 'FOOD'`                          |
+| `meal_origin`         | `TEXT`      | Nullable (added via additive migration)            |
 | `description`         | `TEXT`      | `NOT NULL`                                         |
 | `consumed_at`         | `INTEGER`   | `NOT NULL`                                         |
 | `initial_consumed_at` | `INTEGER`   | `NOT NULL`                                         |
@@ -175,7 +197,15 @@ The `Migration(1, 2)` implementation MUST run atomically inside Room's migration
 4. Copy any rows from `meal_drafts` into `item_drafts`, mapping `meal_id` -> `item_id`, `eaten_at` -> `consumed_at`, `initial_eaten_at` -> `initial_consumed_at`, `type = 'FOOD'`, and `location_* = NULL`.
 5. Drop `meal_photos`, `meal_drafts`, and `meals`.
 
-Destructive fallback migrations (`fallbackToDestructiveMigration`) MUST NOT be enabled. Room schema JSON snapshots (`app/schemas/fyi.morsel.data.db.MorselDatabase/1.json` and `2.json`) MUST be committed and verified by automated migration tests.
+Destructive fallback migrations (`fallbackToDestructiveMigration`) MUST NOT be enabled. Room schema JSON snapshots (`app/schemas/fyi.morsel.data.db.MorselDatabase/1.json`, `2.json`, and subsequent schema versions) MUST be committed and verified by automated migration tests.
+
+### Additive Meal Origin Migration (`MIGRATION_<V>_<V+1>`)
+
+Because `version = 2` is already deployed without `meal_origin`, adding `meal_origin` MUST use an additive, lossless Room migration:
+
+1. `ALTER TABLE items ADD COLUMN meal_origin TEXT` (existing rows remain `NULL`).
+2. `CREATE INDEX IF NOT EXISTS idx_items_origin_consumed_at ON items (meal_origin, consumed_at)`.
+3. `ALTER TABLE item_drafts ADD COLUMN meal_origin TEXT` (existing drafts remain `NULL`).
 
 ### Repository & Transactional Rules
 
@@ -208,7 +238,7 @@ LogRoute
    - **Thumbnail (optional):** Preserves v1's `56.dp` rounded thumbnail with `+N` extra-photo badge when photos are attached.
    - **Type indicator:** A subtle, consistent Material icon (e.g., food vs. drink glyph) distinguishing food from drinks at a glance without adding visual noise.
    - **Description:** Up to 3 lines with ellipsis.
-   - **Metadata line:** Short local time (`12:30 PM`), followed by `· <location.label>` (single-line truncated with ellipsis) when a location is attached.
+   - **Metadata line:** Short local time (`12:30 PM`), followed by `· <mealOrigin>` when set (e.g., `Dining out`) and `· <location.label>` (single-line truncated with ellipsis) when a location is attached.
 4. **Delete & Undo:**
    - Swipe end-to-start (plus a TalkBack custom action) deletes the item and shows an **Undo** snackbar (`"Meal deleted"` / `"Drink deleted"` or `"Item deleted"`).
    - Tapping **Undo** restores the complete `LogItem` (including `id`, `uuid`, `type`, `location`, and photos).
@@ -243,14 +273,19 @@ The editor is unified across both food and drinks and preserves v1's single-colu
 4. **Consumed-At Timestamp:**
    - `AssistChip` showing relative/formatted date and time (`Today · 12:30 PM`, `Yesterday · 8:15 AM`, or formatted date + time).
    - Tapping opens Material 3 `DatePickerDialog` followed by `TimePicker` (respecting system 12/24-hour format).
-5. **Location Section:**
+5. **Meal Origin Section (Food only, optional):**
+   - Shown only when `itemType == ItemType.FOOD`.
+   - A compact, horizontally scrollable row of 4 single-select Material 3 `FilterChip`s (`Home made`, `Pre-made`, `Takeout`, `Dining out`), each meeting `48.dp` minimum touch-target height.
+   - Tapping the already-selected chip clears `mealOrigin` back to `null`.
+   - Switching `FOOD -> DRINK` hides the row (preserving the draft value in case the user toggles back before saving, and normalizing `mealOrigin = null` on save for `DRINK`).
+6. **Location Section:**
    - **Empty state:** `AssistChip` (**Add location**) that opens the Location Picker.
    - **Attached state:** Compact card/chip displaying `location.label`, optional `location.address` subtitle, a tap target to open the Location Picker pre-centered on the current location, and a trailing **Remove location** icon button.
    - **Optional favorite toggle:** Users MAY save an attached location to `SavedPlaces` (or remove it) from the Location Picker so frequently visited spots (home, work, favorite cafés) are available in one tap offline.
    - **Optional external map view:** In edit/detail mode, if coordinates are present, the user MAY explicitly tap **Open in maps** to fire a standard `geo:<lat>,<lon>?q=<lat>,<lon>(<label>)` intent to an installed maps app (never invoked automatically).
-6. **Metadata, Save & Discard:**
+7. **Metadata, Save & Discard:**
    - Edit mode displays `Created <datetime> · Edited <datetime>`.
-   - `hasUnsavedChanges` MUST compare `type`, trimmed `description`, `consumedAt`, ordered `photoFileNames`, and `location` against the initial baseline.
+   - `hasUnsavedChanges` MUST compare `type`, `mealOrigin` (normalized to `null` for `DRINK`), trimmed `description`, `consumedAt`, ordered `photoFileNames`, and `location` against the initial baseline.
    - Navigating back with unsaved changes prompts a discard confirmation dialog; confirming deletes the encrypted draft and any uncommitted photo files.
    - **Save** is enabled whenever `!isLoading && !isSaving && !isImportingPhoto && description.isNotBlank()`.
 
@@ -370,6 +405,7 @@ To stay aligned with [`on-device-encryption.md`](./on-device-encryption.md) Sect
     {
       "uuid": "550e8400-e29b-41d4-a716-446655440000",
       "type": "DRINK",
+      "mealOrigin": null,
       "description": "Oat milk cortado",
       "consumedAt": "2026-11-21T16:10:00Z",
       "createdAt": "2026-11-21T16:10:05Z",
@@ -401,24 +437,24 @@ To stay aligned with [`on-device-encryption.md`](./on-device-encryption.md) Sect
 
 ### Compatibility & Validation Rules
 
-- **Backward compatibility (`schemaVersion = 1`):** Importing a v1 archive containing `meals` and `eatenAt` MUST succeed by mapping each entry to `type = FOOD`, `consumedAt = eatenAt`, and `location = null`.
-- **Validation on import:** Every imported `type`, `location`, coordinate range, and `osmType`/`osmId` pair MUST pass the same domain invariants defined in Section 2 before committing the Room transaction.
+- **Backward compatibility (`schemaVersion = 1`):** Importing a v1 archive containing `meals` and `eatenAt` MUST succeed by mapping each entry to `type = FOOD`, `mealOrigin = null`, `consumedAt = eatenAt`, and `location = null`. Older v2 archives without `mealOrigin` MUST default `mealOrigin` to `null`.
+- **Validation on import:** Every imported `type`, `mealOrigin`, `location`, coordinate range, and `osmType`/`osmId` pair MUST pass the same domain invariants defined in Section 2 before committing the Room transaction.
 - **Deduplication:** Items MUST deduplicate by `uuid`; `savedPlaces` SHOULD deduplicate by `(osmType, osmId)` or normalized `(label, latitude, longitude)`.
 
 ---
 
 ## 8. Offline Behavior, Error Handling & Edge Cases
 
-| Scenario                                        | Required Behavior                                                                                                           |
-| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Device offline when opening Location Picker     | Saved places, recent locations, and manual text-only place entry work immediately; search shows polite inline offline hint. |
-| OSM endpoint returns HTTP `429` or `5xx`        | Show polite inline error (`LiveRegionMode.Polite`), honor `Retry-After` if present, keep manual/saved selection active.     |
-| Location permission denied / permanently denied | Never block saving or searching; show concise rationale or **Open settings** action if permanently denied.                  |
-| Approximate-only location granted               | Center map and run coarse-zoom reverse geocode (`zoom = 14`, 4-decimal rounding) without repeatedly prompting for fine GPS. |
-| GPS disabled or fix times out (> 10 s)          | Cancel request cleanly, show non-blocking inline message, keep manual search and map pan usable.                            |
-| Process death during Photo or Location Picker   | Restore `type`, `description`, `consumedAt`, `location`, and photos from encrypted `item_drafts` + `SavedStateHandle` ID.   |
-| Midnight or timezone change while app is open   | Recompute `Today` / `Yesterday` / date groupings and editor date-time chip automatically for both food and drinks.          |
-| Switching Food <-> Drink in editor              | Preserve description, photos, timestamp, and location; update labels and `hasUnsavedChanges`.                               |
+| Scenario                                        | Required Behavior                                                                                                                                                                                       |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Device offline when opening Location Picker     | Saved places, recent locations, and manual text-only place entry work immediately; search shows polite inline offline hint.                                                                             |
+| OSM endpoint returns HTTP `429` or `5xx`        | Show polite inline error (`LiveRegionMode.Polite`), honor `Retry-After` if present, keep manual/saved selection active.                                                                                 |
+| Location permission denied / permanently denied | Never block saving or searching; show concise rationale or **Open settings** action if permanently denied.                                                                                              |
+| Approximate-only location granted               | Center map and run coarse-zoom reverse geocode (`zoom = 14`, 4-decimal rounding) without repeatedly prompting for fine GPS.                                                                             |
+| GPS disabled or fix times out (> 10 s)          | Cancel request cleanly, show non-blocking inline message, keep manual search and map pan usable.                                                                                                        |
+| Process death during Photo or Location Picker   | Restore `type`, `mealOrigin`, `description`, `consumedAt`, `location`, and photos from encrypted `item_drafts` + `SavedStateHandle` ID.                                                                 |
+| Midnight or timezone change while app is open   | Recompute `Today` / `Yesterday` / date groupings and editor date-time chip automatically for both food and drinks.                                                                                      |
+| Switching Food <-> Drink in editor              | Preserve description, photos, timestamp, and location; hide `MealOrigin` on Drink (restorable if switched back before save, normalized to `null` on Drink save); update labels and `hasUnsavedChanges`. |
 
 ---
 
@@ -438,12 +474,13 @@ To stay aligned with [`on-device-encryption.md`](./on-device-encryption.md) Sect
 A conforming implementation MUST enforce these checks in automated unit, instrumented, and build-time verification:
 
 1. **Domain & Repository Unit Tests:**
-   - Create, edit, delete, and undo-restore flows for both `FOOD` and `DRINK` items, including type changes, photo additions/removals (max 5), and location attach/change/remove.
+   - Create, edit, delete, and undo-restore flows for both `FOOD` and `DRINK` items, including type changes, optional `MealOrigin` selection/clearing and `DRINK` normalization to `null`, photo additions/removals (max 5), and location attach/change/remove.
    - Domain validation rejecting blank descriptions, out-of-range coordinates, half-populated `(latitude, longitude)` or `(osmType, osmId)` pairs, non-positive `osmId`, or `osmType` without coordinates.
    - Snapshot isolation verifying edits/deletions in `saved_places` do not mutate historical `items`.
-   - Recent-location deduplication and ordering; encrypted `item_drafts` save, restore, transactional discard, and 24-hour sweep.
+   - Recent-location deduplication and ordering; encrypted `item_drafts` save, restore (including `mealOrigin`), transactional discard, and 24-hour sweep.
 2. **Room Migration Instrumented Tests:**
    - `MigrationTestHelper` test migrating `version = 1` (`meals`, `meal_photos`, `meal_drafts`) -> `version = 2` (`items`, `item_photos`, `item_drafts`, `saved_places`), verifying every v1 meal becomes `FOOD` with preserved timestamps, descriptions, photo ordering, non-null unique UUIDs, and null location fields.
+   - `MigrationTestHelper` test for the additive `meal_origin` migration verifying existing `items` and `item_drafts` rows preserve all fields with `meal_origin = NULL` and `idx_items_origin_consumed_at` is created.
 3. **OpenStreetMap Client & Location Unit Tests:**
    - Verify `User-Agent` header format, HTTPS-only URL validation, client-side rate limiting (`<= 1 req/s`), response size cap, coordinate rounding, Nominatim response normalization, malformed JSON rejection, HTTP `429`/timeout fallback, and hard blocking of all requests when offline-only mode is enabled.
    - Verify no HTTP disk cache or cookies are configured.
@@ -452,7 +489,7 @@ A conforming implementation MUST enforce these checks in automated unit, instrum
    - Verify `network_security_config.xml` sets `cleartextTrafficPermitted="false"`.
    - Instrumented checks verifying zero network calls on startup/log/editor save, in-memory tile cache eviction on background transition, zero plaintext location files in `cacheDir`, no plaintext `description` or `location` in `SavedStateHandle`/undo bundles, and photo EXIF/GPS stripping unchanged.
 5. **Compose UI & Accessibility Instrumented Tests:**
-   - End-to-end flows: Log Food (camera/skip -> editor -> log), Log Drink (direct to editor -> save -> log), switching Food <-> Drink, filtering by type, attaching a manual/saved/OSM location, editing and removing a location, and Undo delete restoring item type, photos, and location.
-   - Accessibility checks verifying TalkBack semantics for food/drink rows, connected button type selector, and keyboard/screen-reader location selection without map gestures.
+   - End-to-end flows: Log Food (camera/skip -> editor -> log), Log Drink (direct to editor -> save -> log), switching Food <-> Drink, selecting and clearing `MealOrigin` chips on Food items, filtering by type, attaching a manual/saved/OSM location, editing and removing a location, and Undo delete restoring item type, `mealOrigin`, photos, and location.
+   - Accessibility checks verifying TalkBack semantics for food/drink rows, connected button type selector, `MealOrigin` filter chips, and keyboard/screen-reader location selection without map gestures.
 6. **Export / Import Round-Trip Tests:**
-   - Verify `.morsel` v2 round-trip for food, drinks, locations, photos, and saved places, plus backward-compatible import of v1 archives.
+   - Verify `.morsel` v2 round-trip for food (including `mealOrigin`), drinks, locations, photos, and saved places, plus backward-compatible import of v1 and pre-`mealOrigin` v2 archives.
