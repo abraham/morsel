@@ -149,4 +149,37 @@
     </plurals>
     <string name="settings_title">Settings</string>
     <string name="action_open_settings">Settings</string>
+    <string name="settings_meal_notifications_title">Meal notifications</string>
+    <string name="settings_meal_notifications_off">Off</string>
+    <string name="settings_meal_notifications_blocked">Notifications blocked in system settings</string>
+    <plurals name="settings_meal_notifications_enabled_count">
+        <item quantity="one">%1$d reminder enabled</item>
+        <item quantity="other">%1$d reminders enabled</item>
+    </plurals>
+    <string name="meal_notifications_title">Meal notifications</string>
+    <string name="meal_notifications_section_daily">Daily reminders</string>
+    <string name="meal_notifications_section_delivery">Delivery</string>
+    <string name="meal_notifications_permission_banner_title">Notifications are turned off</string>
+    <string name="meal_notifications_permission_banner_body">Allow notifications in Android settings so Morsel can remind you to log meals.</string>
+    <string name="meal_notifications_exact_title">Exact timing</string>
+    <string name="meal_notifications_exact_body_off">Reminders arrive within a few minutes by default. Allow exact alarms for on-the-minute delivery.</string>
+    <string name="meal_notifications_exact_body_on">On-the-minute delivery is active.</string>
+    <string name="meal_notifications_exact_allow">Allow</string>
+    <string name="meal_notifications_exact_manage">Manage</string>
+    <string name="meal_notifications_suppression_note">Reminders are skipped automatically if you’ve logged food in the past 90 minutes.</string>
+    <string name="meal_notifications_time_picker_title">%1$s reminder time</string>
+    <string name="meal_notifications_row_time_cd">%1$s reminder time, %2$s. Change time</string>
+    <string name="meal_notifications_switch_cd">Enable %1$s reminder</string>
+    <string name="meal_reminder_slot_breakfast">Breakfast</string>
+    <string name="meal_reminder_slot_morning_snack">Morning snack</string>
+    <string name="meal_reminder_slot_lunch">Lunch</string>
+    <string name="meal_reminder_slot_afternoon_snack">Afternoon snack</string>
+    <string name="meal_reminder_slot_dinner">Dinner</string>
+    <string name="meal_reminder_body_breakfast">Time to log your breakfast.</string>
+    <string name="meal_reminder_body_morning_snack">Time to log your morning snack.</string>
+    <string name="meal_reminder_body_lunch">Time to log your lunch.</string>
+    <string name="meal_reminder_body_afternoon_snack">Time to log your afternoon snack.</string>
+    <string name="meal_reminder_body_dinner">Time to log your dinner.</string>
+    <string name="notification_channel_meal_reminders_name">Meal reminders</string>
+    <string name="notification_channel_meal_reminders_description">Daily reminders to log meals and snacks</string>
 </resources>

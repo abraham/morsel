@@ -461,4 +461,52 @@ class ItemRepositoryTest {
         assertEquals("Tea", kept.description)
         assertEquals(location, kept.location)
     }
+
+    @Test
+    fun hasFoodConsumedBetween_matchesOnlyFoodInRangeAndNotifiesFoodCallback() = runTest {
+        var foodChangeCount = 0
+        val repo = ItemRepository(
+            itemDao = dao,
+            transactionRunner = txRunner,
+            clock = clock,
+            externalScope = this,
+            onFoodItemsChanged = { foodChangeCount += 1 }
+        )
+
+        val drinkTime = Instant.parse("2026-11-21T11:30:00Z")
+        val drinkId = repo.createItem(type = ItemType.DRINK, description = "Latte", consumedAt = drinkTime)
+        assertEquals(0, foodChangeCount)
+        assertFalse(
+            repo.hasFoodConsumedBetween(
+                Instant.parse("2026-11-21T10:30:00Z"),
+                Instant.parse("2026-11-21T12:15:00Z")
+            )
+        )
+
+        val foodTime = Instant.parse("2026-11-21T11:15:00Z")
+        val foodId = repo.createItem(type = ItemType.FOOD, description = "Toast", consumedAt = foodTime)
+        assertEquals(1, foodChangeCount)
+        assertTrue(
+            repo.hasFoodConsumedBetween(
+                Instant.parse("2026-11-21T10:30:00Z"),
+                Instant.parse("2026-11-21T12:15:00Z")
+            )
+        )
+        assertFalse(
+            repo.hasFoodConsumedBetween(
+                Instant.parse("2026-11-21T11:16:00Z"),
+                Instant.parse("2026-11-21T12:15:00Z")
+            )
+        )
+
+        // Updating a drink without touching food does not fire the food callback.
+        repo.updateItem(drinkId, ItemType.DRINK, "Iced latte", drinkTime, null, emptyList())
+        assertEquals(1, foodChangeCount)
+
+        // Deleting and restoring a food item fires the callback each time.
+        val deleted = repo.deleteItem(foodId)!!
+        assertEquals(2, foodChangeCount)
+        repo.restoreItem(deleted)
+        assertEquals(3, foodChangeCount)
+    }
 }

@@ -10,6 +10,7 @@ import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import fyi.morsel.data.StorageStatus
+import fyi.morsel.data.notifications.MealReminderNotifications
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -31,6 +32,16 @@ class MorselApplication :
         super.onCreate()
         container = AppContainer(this)
         container.applicationScope.launch {
+            try {
+                MealReminderNotifications.ensureChannel(this@MorselApplication)
+                if (container.mealReminderStore.getSchedule().enabledCount > 0) {
+                    container.mealReminderScheduler.rescheduleAll()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Meal reminder initialization failed", e)
+            }
             container.storage.check()
             // Cleanup only runs once the encrypted storage has opened (possibly after a user-confirmed reset).
             container.storage.status.first { it == StorageStatus.Ready }
@@ -38,6 +49,9 @@ class MorselApplication :
                 container.itemRepository.sweepAbandonedDrafts()
                 val referenced = container.itemRepository.getAllReferencedPhotoFileNames()
                 container.photoStore.sweepOrphans(referenced)
+                if (container.mealReminderStore.getSchedule().enabledCount > 0) {
+                    container.mealReminderScheduler.rescheduleAll()
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

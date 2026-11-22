@@ -1,14 +1,20 @@
 package fyi.morsel
 
 import android.content.Context
+import android.util.Log
 import coil3.ImageLoader
 import fyi.morsel.data.EncryptedStorage
 import fyi.morsel.data.ItemRepository
 import fyi.morsel.data.RoomTransactionRunner
+import fyi.morsel.data.StorageStatus
 import fyi.morsel.data.db.DatabaseKeyProvider
 import fyi.morsel.data.db.MorselDatabase
 import fyi.morsel.data.location.AndroidDeviceLocationProvider
 import fyi.morsel.data.location.DeviceLocationProvider
+import fyi.morsel.data.notifications.AndroidMealAlarmClient
+import fyi.morsel.data.notifications.MealReminderScheduler
+import fyi.morsel.data.notifications.MealReminderStore
+import fyi.morsel.data.notifications.SharedPreferencesMealReminderStore
 import fyi.morsel.data.osm.NominatimGeocodingClient
 import fyi.morsel.data.osm.OsmGeocodingClient
 import fyi.morsel.data.osm.OsmPolicy
@@ -19,10 +25,13 @@ import fyi.morsel.data.photo.PhotoStore
 import fyi.morsel.data.photo.TinkStreamingPhotoCipher
 import fyi.morsel.data.photo.WrappedPhotoKeysetSource
 import java.time.Clock
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 
 class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
     private val appContext = context.applicationContext
@@ -45,12 +54,42 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             databaseInstance ?: MorselDatabase.create(appContext, databaseKeyProvider).also { databaseInstance = it }
         }
 
+    val mealReminderStore: MealReminderStore by lazy {
+        SharedPreferencesMealReminderStore(appContext)
+    }
+
+    val mealReminderScheduler: MealReminderScheduler by lazy {
+        MealReminderScheduler(
+            store = mealReminderStore,
+            alarmClient = AndroidMealAlarmClient(appContext),
+            hasFoodConsumedBetween = { start, end ->
+                if (storage.status.value == StorageStatus.Ready) {
+                    itemRepository.hasFoodConsumedBetween(start, end)
+                } else {
+                    null
+                }
+            },
+            clock = clock
+        )
+    }
+
     val itemRepository: ItemRepository by lazy {
         ItemRepository(
             itemDao = database.itemDao(),
             transactionRunner = RoomTransactionRunner(database),
             clock = clock,
-            externalScope = applicationScope
+            externalScope = applicationScope,
+            onFoodItemsChanged = {
+                applicationScope.launch {
+                    try {
+                        mealReminderScheduler.rescheduleAll()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Failed to update meal reminders after food log change", e)
+                    }
+                }
+            }
         )
     }
 
@@ -102,6 +141,11 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             photoKeysetSource.destroy()
             photoCipher.reset()
             photosDirectory.value.deleteRecursively()
+            runBlocking { mealReminderScheduler.cancelAllAndClear() }
         }
     )
+
+    private companion object {
+        const val TAG = "AppContainer"
+    }
 }
