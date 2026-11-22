@@ -147,4 +147,6 @@
         <item quantity="one">%1$d drink</item>
         <item quantity="other">%1$d drinks</item>
     </plurals>
+    <string name="settings_title">Settings</string>
+    <string name="action_open_settings">Settings</string>
 </resources>
