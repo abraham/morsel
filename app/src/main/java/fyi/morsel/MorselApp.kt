@@ -313,12 +313,16 @@ fun MorselApp(
 
         composable<EditorRoute> { backStackEntry ->
             val route = backStackEntry.toRoute<EditorRoute>()
+            val locale = LocalLocale.current.platformLocale
             val viewModel: EditorViewModel = viewModel(
                 factory = EditorViewModel.factory(
                     itemId = route.itemId,
                     initialItemType = route.initialItemType,
                     itemRepository = itemRepository,
                     photoStore = photoStore,
+                    photoAnalyzer = photoAnalyzer,
+                    aiPreferencesStore = aiPreferencesStore,
+                    locale = locale,
                     initialPhotoFileNames = route.initialPhotoFileNames,
                     clock = clock
                 )
@@ -382,7 +386,13 @@ fun MorselApp(
                 onDiscardAndNavigateBack = {
                     viewModel.discardDraft()
                     navController.popBackStack()
-                }
+                },
+                onDescribePhotos = viewModel::describePhotos,
+                onCancelPhotoAnalysis = viewModel::cancelPhotoAnalysis,
+                onAcceptSuggestedItemType = viewModel::onAcceptSuggestedItemType,
+                onDismissSuggestedItemType = viewModel::onDismissSuggestedItemType,
+                onUndoDescriptionReplace = viewModel::undoDescriptionReplace,
+                onDismissDescriptionUndo = viewModel::dismissDescriptionUndo
             )
 
             if (showLocationPicker) {

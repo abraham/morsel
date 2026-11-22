@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -134,6 +135,81 @@ class EditorScreenTest {
         composeRule.onNodeWithText("Drunk at").assertIsDisplayed()
         composeRule.onNodeWithText("Matcha").assertIsDisplayed()
         assertEquals(ItemType.DRINK, uiState.itemType)
+    }
+
+    @Test
+    fun aiControls_describePhotoTypeSuggestionAndUndoMeetAccessibilityChecks() {
+        val now = Instant.parse("2026-11-21T12:00:00Z")
+        var uiState by mutableStateOf(
+            EditorUiState(
+                isEditMode = false,
+                isLoading = false,
+                itemType = ItemType.FOOD,
+                description = "My snack",
+                consumedAt = now,
+                photoFileNames = listOf("drink.enc"),
+                canAnalyzePhotos = true
+            )
+        )
+
+        composeRule.setContent {
+            MorselTheme(dynamicColor = false) {
+                EditorScreen(
+                    uiState = uiState,
+                    clock = Clock.fixed(now, ZoneOffset.UTC),
+                    zoneId = ZoneOffset.UTC,
+                    imageLoader = null,
+                    canAddFromCamera = false,
+                    onItemTypeChange = { uiState = uiState.copy(itemType = it, suggestedItemType = null) },
+                    onDescriptionChange = { uiState = uiState.copy(description = it) },
+                    onConsumedAtChange = {},
+                    onAddFromCamera = {},
+                    onAddFromGallery = {},
+                    onRemovePhoto = {},
+                    onEditLocation = {},
+                    onRemoveLocation = {},
+                    onSave = {},
+                    onDelete = {},
+                    onDiscardAndNavigateBack = {},
+                    onDescribePhotos = {
+                        uiState = uiState.copy(
+                            description = "Iced matcha latte",
+                            suggestedItemType = ItemType.DRINK,
+                            pendingDescriptionUndo = DescriptionUndoEvent(1L, "My snack")
+                        )
+                    },
+                    onAcceptSuggestedItemType = {
+                        uiState = uiState.copy(itemType = ItemType.DRINK, suggestedItemType = null)
+                    },
+                    onDismissSuggestedItemType = {
+                        uiState = uiState.copy(suggestedItemType = null)
+                    },
+                    onUndoDescriptionReplace = {
+                        uiState = uiState.copy(description = "My snack", pendingDescriptionUndo = null)
+                    },
+                    onDismissDescriptionUndo = {
+                        uiState = uiState.copy(pendingDescriptionUndo = null)
+                    }
+                )
+            }
+        }
+
+        // Manual "Describe photo" updates text, shows type suggestion chip and Undo snackbar.
+        composeRule.onNodeWithText("Describe photo").assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("Iced matcha latte").assertIsDisplayed()
+        composeRule.onNodeWithText("Looks like a drink · Switch to Drink").assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("Drink").assertIsOn()
+        composeRule.onNodeWithText("Looks like a drink · Switch to Drink").assertDoesNotExist()
+
+        // Undo snackbar restores previous description.
+        composeRule.onNodeWithText("Undo").assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("My snack").assertIsDisplayed()
+
+        // Dismissing a type suggestion hides it without changing itemType.
+        uiState = uiState.copy(suggestedItemType = ItemType.FOOD)
+        composeRule.onNodeWithContentDescription("Dismiss suggestion").assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("Drink").assertIsOn()
+        composeRule.onNodeWithText("Looks like food · Switch to Food").assertDoesNotExist()
     }
 }
 

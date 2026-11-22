@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -40,6 +41,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -51,6 +53,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -126,12 +133,35 @@ fun EditorScreen(
     onSave: () -> Unit,
     onDelete: () -> Unit,
     onDiscardAndNavigateBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onDescribePhotos: () -> Unit = {},
+    onCancelPhotoAnalysis: () -> Unit = {},
+    onAcceptSuggestedItemType: () -> Unit = {},
+    onDismissSuggestedItemType: () -> Unit = {},
+    onUndoDescriptionReplace: () -> Unit = {},
+    onDismissDescriptionUndo: (Long) -> Unit = {}
 ) {
+    val snackbarHostState = remember { SnackbarHostState() }
+    val descriptionUpdatedMessage = stringResource(R.string.editor_ai_description_updated)
+    val undoLabel = stringResource(R.string.action_undo)
     var showDiscardDialog by rememberSaveable { mutableStateOf(false) }
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
     var pickedUtcDateMillis by rememberSaveable { mutableStateOf<Long?>(null) }
     var fullScreenPhotoFileName by rememberSaveable { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(uiState.pendingDescriptionUndo?.eventId) {
+        val pending = uiState.pendingDescriptionUndo ?: return@LaunchedEffect
+        val result = snackbarHostState.showSnackbar(
+            message = descriptionUpdatedMessage,
+            actionLabel = undoLabel,
+            withDismissAction = true,
+            duration = SnackbarDuration.Short
+        )
+        when (result) {
+            SnackbarResult.ActionPerformed -> onUndoDescriptionReplace()
+            SnackbarResult.Dismissed -> onDismissDescriptionUndo(pending.eventId)
+        }
+    }
 
     // Contracts are remembered because rememberLauncherForActivityResult re-registers the launcher
     // whenever the contract instance changes, which would otherwise happen on every recomposition.
@@ -231,7 +261,8 @@ fun EditorScreen(
                     }
                 }
             )
-        }
+        },
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { innerPadding ->
         if (uiState.isLoading) {
             Box(
@@ -282,6 +313,15 @@ fun EditorScreen(
                     onSelectType = onItemTypeChange
                 )
 
+                uiState.suggestedItemType?.let { suggested ->
+                    ItemTypeSuggestionBanner(
+                        suggestedType = suggested,
+                        enabled = !uiState.isSaving,
+                        onAccept = onAcceptSuggestedItemType,
+                        onDismiss = onDismissSuggestedItemType
+                    )
+                }
+
                 EditorPhotoSection(
                     itemType = uiState.itemType,
                     photoFileNames = uiState.photoFileNames,
@@ -295,39 +335,51 @@ fun EditorScreen(
                     onRemovePhoto = onRemovePhoto
                 )
 
-                IncognitoTextInput {
-                    OutlinedTextField(
-                        value = uiState.description,
-                        onValueChange = onDescriptionChange,
-                        label = {
-                            Text(
-                                text = stringResource(
-                                    if (isDrink) {
-                                        R.string.editor_description_label_drink
-                                    } else {
-                                        R.string.editor_description_label
-                                    }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    IncognitoTextInput {
+                        OutlinedTextField(
+                            value = uiState.description,
+                            onValueChange = onDescriptionChange,
+                            label = {
+                                Text(
+                                    text = stringResource(
+                                        if (isDrink) {
+                                            R.string.editor_description_label_drink
+                                        } else {
+                                            R.string.editor_description_label
+                                        }
+                                    )
                                 )
-                            )
-                        },
-                        placeholder = {
-                            Text(
-                                text = stringResource(
-                                    if (isDrink) {
-                                        R.string.editor_description_placeholder_drink
-                                    } else {
-                                        R.string.editor_description_placeholder
-                                    }
+                            },
+                            placeholder = {
+                                Text(
+                                    text = stringResource(
+                                        if (isDrink) {
+                                            R.string.editor_description_placeholder_drink
+                                        } else {
+                                            R.string.editor_description_placeholder
+                                        }
+                                    )
                                 )
-                            )
-                        },
-                        minLines = 4,
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                        textStyle = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .focusRequester(focusRequester)
-                    )
+                            },
+                            minLines = 4,
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                            textStyle = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(focusRequester)
+                        )
+                    }
+
+                    if (uiState.isAnalyzingPhotos || uiState.canAnalyzePhotos || uiState.photoAnalysisError != null) {
+                        PhotoAnalysisBar(
+                            isAnalyzing = uiState.isAnalyzingPhotos,
+                            canAnalyze = uiState.canAnalyzePhotos && !uiState.isSaving,
+                            error = uiState.photoAnalysisError,
+                            onDescribePhotos = onDescribePhotos,
+                            onCancel = onCancelPhotoAnalysis
+                        )
+                    }
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -501,6 +553,135 @@ fun EditorScreen(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ItemTypeSuggestionBanner(
+    suggestedType: ItemType,
+    enabled: Boolean,
+    onAccept: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val label = stringResource(
+        if (suggestedType == ItemType.DRINK) R.string.editor_ai_suggest_drink else R.string.editor_ai_suggest_food
+    )
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 48.dp)
+                    .clickable(enabled = enabled, role = Role.Button, onClick = onAccept)
+                    .semantics(mergeDescendants = true) {}
+                    .padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_sparkle),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            IconButton(
+                onClick = onDismiss,
+                enabled = enabled
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = stringResource(R.string.editor_ai_dismiss_suggestion_cd),
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PhotoAnalysisBar(
+    isAnalyzing: Boolean,
+    canAnalyze: Boolean,
+    error: PhotoAnalysisError?,
+    onDescribePhotos: () -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        if (isAnalyzing) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp
+                )
+                Text(
+                    text = stringResource(R.string.editor_ai_analyzing),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics { liveRegion = LiveRegionMode.Polite }
+                )
+                TextButton(
+                    onClick = onCancel,
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                ) {
+                    Text(text = stringResource(R.string.action_cancel))
+                }
+            }
+        } else if (canAnalyze) {
+            AssistChip(
+                onClick = onDescribePhotos,
+                label = { Text(text = stringResource(R.string.editor_ai_describe_photo)) },
+                leadingIcon = {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_sparkle),
+                        contentDescription = null,
+                        modifier = Modifier.size(AssistChipDefaults.IconSize)
+                    )
+                },
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+            )
+        }
+
+        if (error != null) {
+            Text(
+                text = stringResource(
+                    when (error) {
+                        PhotoAnalysisError.NoFoodDetected -> R.string.editor_ai_no_food
+                        PhotoAnalysisError.Failed -> R.string.editor_ai_failed
+                    }
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            )
         }
     }
 }

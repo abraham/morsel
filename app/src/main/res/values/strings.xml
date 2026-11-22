@@ -228,4 +228,12 @@
     <string name="ai_settings_auto_describe_body">Automatically prefill the description when logging a new item with a photo. You can always tap “Describe photo” manually in the editor.</string>
     <string name="ai_settings_auto_describe_cd">Automatically describe photos</string>
     <string name="ai_settings_privacy_body">Photos are analyzed completely offline on your device’s NPU and never leave your phone.</string>
+    <string name="editor_ai_describe_photo">Describe photo</string>
+    <string name="editor_ai_analyzing">Analyzing photo…</string>
+    <string name="editor_ai_no_food">Couldn’t recognize food or drink in this photo.</string>
+    <string name="editor_ai_failed">Couldn’t describe this photo. Try again.</string>
+    <string name="editor_ai_description_updated">Description updated</string>
+    <string name="editor_ai_suggest_drink">Looks like a drink · Switch to Drink</string>
+    <string name="editor_ai_suggest_food">Looks like food · Switch to Food</string>
+    <string name="editor_ai_dismiss_suggestion_cd">Dismiss suggestion</string>
 </resources>
