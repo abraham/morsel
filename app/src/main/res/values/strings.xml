@@ -492,4 +492,67 @@
     <string name="signals_settings_clear_dialog_title">Clear recorded action history?</string>
     <string name="signals_settings_clear_dialog_body">This permanently deletes recorded local action events (capture flow, reminder taps, and AI stats). Your logged meals, drinks, photos, and saved places will not be affected.</string>
     <string name="signals_settings_clear_confirm">Clear actions</string>
+    <string name="action_shopping_list">Shopping list</string>
+    <string name="shopping_list_title">Shopping list</string>
+    <string name="shopping_list_resume_banner">Shopping list · %1$s left</string>
+    <string name="shopping_list_resume_banner_cd">Open shopping list, %1$s left</string>
+    <plurals name="shopping_list_items_count">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
+    <plurals name="shopping_list_planned_meals_count">
+        <item quantity="one">%1$d planned meal</item>
+        <item quantity="other">%1$d planned meals</item>
+    </plurals>
+    <plurals name="shopping_list_meals_count">
+        <item quantity="one">%1$d meal</item>
+        <item quantity="other">%1$d meals</item>
+    </plurals>
+    <plurals name="shopping_list_checked_items_count">
+        <item quantity="one">%1$d checked item</item>
+        <item quantity="other">%1$d checked items</item>
+    </plurals>
+    <string name="shopping_list_source_summary_range">From %1$s · %2$s</string>
+    <string name="shopping_list_source_summary_count_only">From %1$s</string>
+    <string name="shopping_list_source_summary_ai">%1$s · Organized with Gemma</string>
+    <string name="shopping_list_stale_banner">Your planned meals changed</string>
+    <string name="shopping_list_stale_update">Update</string>
+    <string name="shopping_list_organize_ai_cd">Organize with Gemma</string>
+    <string name="shopping_list_organizing_ai">Organizing with Gemma…</string>
+    <string name="shopping_list_ai_error">Couldn’t organize with Gemma. Your list wasn’t changed.</string>
+    <string name="shopping_list_ai_error_dismiss">Dismiss</string>
+    <string name="shopping_list_regenerate_cd">Update from planned meals</string>
+    <string name="shopping_list_more_options_cd">More options</string>
+    <string name="shopping_list_clear_checked">Clear checked</string>
+    <string name="shopping_list_clear_list">Clear list</string>
+    <string name="shopping_list_clear_dialog_title">Clear shopping list?</string>
+    <string name="shopping_list_clear_dialog_body">This removes all items from your shopping list. Your planned meals will not be affected.</string>
+    <string name="shopping_list_clear_confirm">Clear</string>
+    <string name="shopping_list_empty_title">No shopping list yet</string>
+    <string name="shopping_list_empty_body">Plan upcoming meals to build an organized shopping list automatically, or add items below for this trip.</string>
+    <string name="shopping_list_empty_has_plans_title">Ready to build your list</string>
+    <string name="shopping_list_empty_has_plans_body">Build an organized grocery list from your upcoming planned meals, or add items below.</string>
+    <string name="shopping_list_empty_plan_cta">Plan a meal</string>
+    <string name="shopping_list_empty_generate_cta">Build from planned meals</string>
+    <string name="shopping_list_all_checked_title">Everything checked off</string>
+    <string name="shopping_list_all_checked_body">All items on this list are checked off.</string>
+    <string name="shopping_list_checked_header">Checked (%1$d)</string>
+    <string name="shopping_list_checked_clear">Clear</string>
+    <string name="shopping_list_checked_toggle_expand_cd">Expand checked items</string>
+    <string name="shopping_list_checked_toggle_collapse_cd">Collapse checked items</string>
+    <string name="shopping_list_meal_count_badge">×%1$d</string>
+    <string name="shopping_list_item_with_count_cd">%1$s, for %2$s</string>
+    <string name="shopping_list_remove_item_cd">Remove item</string>
+    <string name="shopping_list_add_placeholder">Add item for this trip…</string>
+    <string name="shopping_list_add_button_cd">Add item</string>
+    <string name="shopping_list_snackbar_item_removed">Item removed</string>
+    <string name="shopping_list_snackbar_checked_cleared">Cleared %1$s</string>
+    <string name="shopping_category_produce">Produce</string>
+    <string name="shopping_category_bakery_grains">Bakery &amp; grains</string>
+    <string name="shopping_category_meat_seafood">Meat &amp; seafood</string>
+    <string name="shopping_category_dairy_eggs">Dairy &amp; eggs</string>
+    <string name="shopping_category_frozen">Frozen</string>
+    <string name="shopping_category_pantry">Pantry</string>
+    <string name="shopping_category_beverages">Beverages</string>
+    <string name="shopping_category_other">Other</string>
 </resources>

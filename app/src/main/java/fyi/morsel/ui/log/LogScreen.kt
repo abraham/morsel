@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
@@ -26,6 +27,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
@@ -73,9 +75,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
@@ -87,6 +91,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import coil3.ImageLoader
 import fyi.morsel.R
 import fyi.morsel.data.EntrySlot
@@ -126,6 +131,7 @@ data class LogCallbacks(
     val onUndoDelete: () -> Unit = {},
     val onDismissUndo: (Long) -> Unit = {},
     val onPlanMeal: (() -> Unit)? = null,
+    val onOpenShoppingList: (() -> Unit)? = null,
     val onPlanMealForDate: ((LocalDate) -> Unit)? = null,
     val onLogPlannedEntry: (Long) -> Unit = {},
     val onLogPlannedWithPhoto: (PlannedEntry) -> Unit = {},
@@ -395,6 +401,21 @@ fun LogScreen(
                     }
                 }
             ) {
+                callbacks.onOpenShoppingList?.let { openShoppingList ->
+                    FloatingActionButtonMenuItem(
+                        onClick = {
+                            fabMenuExpanded = false
+                            openShoppingList()
+                        },
+                        icon = {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_shopping_cart),
+                                contentDescription = null
+                            )
+                        },
+                        text = { Text(text = stringResource(R.string.action_shopping_list)) }
+                    )
+                }
                 callbacks.onPlanMeal?.let { planMeal ->
                     FloatingActionButtonMenuItem(
                         onClick = {
@@ -449,11 +470,28 @@ fun LogScreen(
             }
 
             isFirstRunEmpty -> {
-                EmptyLogState(
+                Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(innerPadding)
-                )
+                        .padding(innerPadding),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    val openShoppingList = callbacks.onOpenShoppingList
+                    if (uiState.activeShoppingListUncheckedCount > 0 && openShoppingList != null) {
+                        ShoppingListResumeBanner(
+                            uncheckedCount = uiState.activeShoppingListUncheckedCount,
+                            onClick = openShoppingList,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                        )
+                    }
+                    EmptyLogState(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    )
+                }
             }
 
             else -> {
@@ -461,6 +499,13 @@ fun LogScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding)
+                        .then(
+                            if (fabMenuExpanded) {
+                                Modifier.clearAndSetSemantics {}
+                            } else {
+                                Modifier
+                            }
+                        )
                 ) {
                     // Center a readable column on wide screens while keeping the full width scrollable.
                     val sidePadding = ((maxWidth - MaxContentWidth) / 2).coerceAtLeast(0.dp)
@@ -471,10 +516,27 @@ fun LogScreen(
                                 onFilterChange = callbacks.onFilterChange,
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .zIndex(1f)
                                     .padding(
                                         start = sidePadding + 16.dp,
                                         end = sidePadding + 16.dp,
                                         top = 4.dp,
+                                        bottom = 8.dp
+                                    )
+                            )
+                        }
+                        val openShoppingList = callbacks.onOpenShoppingList
+                        if (uiState.activeShoppingListUncheckedCount > 0 && openShoppingList != null) {
+                            ShoppingListResumeBanner(
+                                uncheckedCount = uiState.activeShoppingListUncheckedCount,
+                                onClick = openShoppingList,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .zIndex(1f)
+                                    .padding(
+                                        start = sidePadding + 16.dp,
+                                        end = sidePadding + 16.dp,
+                                        top = 2.dp,
                                         bottom = 8.dp
                                     )
                             )
@@ -816,6 +878,7 @@ private fun ItemTypeFilterBar(
             shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
             modifier = Modifier
                 .weight(1f)
+                .heightIn(min = 48.dp)
                 .semantics { role = Role.RadioButton }
         ) {
             Text(text = stringResource(R.string.filter_all))
@@ -826,6 +889,7 @@ private fun ItemTypeFilterBar(
             shapes = ButtonGroupDefaults.connectedMiddleButtonShapes(),
             modifier = Modifier
                 .weight(1f)
+                .heightIn(min = 48.dp)
                 .semantics { role = Role.RadioButton }
         ) {
             Text(text = stringResource(R.string.filter_food))
@@ -836,9 +900,55 @@ private fun ItemTypeFilterBar(
             shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
             modifier = Modifier
                 .weight(1f)
+                .heightIn(min = 48.dp)
                 .semantics { role = Role.RadioButton }
         ) {
             Text(text = stringResource(R.string.filter_drinks))
+        }
+    }
+}
+
+@Composable
+private fun ShoppingListResumeBanner(uncheckedCount: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val itemsText = pluralStringResource(R.plurals.shopping_list_items_count, uncheckedCount, uncheckedCount)
+    val label = stringResource(R.string.shopping_list_resume_banner, itemsText)
+    val cd = stringResource(R.string.shopping_list_resume_banner_cd, itemsText)
+
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        shape = RoundedCornerShape(14.dp),
+        modifier = modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = cd }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_shopping_cart),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.size(20.dp)
+            )
         }
     }
 }

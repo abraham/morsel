@@ -47,6 +47,9 @@ data object SettingsRoute
 data object SignalsRoute
 
 @Serializable
+data object ShoppingListRoute
+
+@Serializable
 data object MealNotificationsRoute
 
 @Serializable

@@ -10,6 +10,7 @@ import fyi.morsel.data.ItemType
 import fyi.morsel.data.LogEntry
 import fyi.morsel.data.PlannedEntry
 import fyi.morsel.data.PlannedEntryRepository
+import fyi.morsel.data.shopping.ShoppingListRepository
 import fyi.morsel.data.signals.NoOpSignalEventCollector
 import fyi.morsel.data.signals.SignalEntrySource
 import fyi.morsel.data.signals.SignalEventCollector
@@ -68,6 +69,7 @@ data class LogUiState(
     val selectedFilter: ItemType? = null,
     val showTypeFilter: Boolean = false,
     val hasAnyItems: Boolean = false,
+    val activeShoppingListUncheckedCount: Int = 0,
     val pendingUndo: PendingUndoDelete? = null,
     val pendingPlanUndo: PendingPlanUndo? = null,
     val scrollCommand: CalendarScrollCommand? = null
@@ -76,6 +78,7 @@ data class LogUiState(
 class LogViewModel(
     private val entryRepository: EntryRepository,
     private val plannedEntryRepository: PlannedEntryRepository? = null,
+    private val shoppingListRepository: ShoppingListRepository? = null,
     private val clock: Clock = Clock.systemUTC(),
     zoneId: ZoneId = ZoneId.systemDefault(),
     locale: Locale = Locale.getDefault(),
@@ -101,14 +104,18 @@ class LogViewModel(
     }
 
     val uiState: StateFlow<LogUiState> = combine(
-        combine(entryRepository.observeEntries(), visiblePlannedEntries) { entries, planned ->
-            entries to planned
+        combine(
+            entryRepository.observeEntries(),
+            visiblePlannedEntries,
+            shoppingListRepository?.observeUncheckedCount() ?: flowOf(0)
+        ) { entries, planned, uncheckedShoppingCount ->
+            Triple(entries, planned, uncheckedShoppingCount)
         },
         selectedFilter,
         calendarState,
         combine(pendingUndo, pendingPlanUndo) { entryUndo, planUndo -> entryUndo to planUndo },
         timeContext
-    ) { (entries, plannedEntries), filter, calendar, undos, time ->
+    ) { (entries, plannedEntries, uncheckedShoppingCount), filter, calendar, undos, time ->
         val (undo, planUndo) = undos
         val today = clock.instant().atZone(time.zoneId).toLocalDate()
         val firstDayOfWeek = WeekFields.of(time.locale).firstDayOfWeek
@@ -161,6 +168,7 @@ class LogViewModel(
             selectedFilter = filter,
             showTypeFilter = (hasFood && hasDrink) || filter != null,
             hasAnyItems = entries.isNotEmpty() || plannedEntries.isNotEmpty(),
+            activeShoppingListUncheckedCount = uncheckedShoppingCount,
             pendingUndo = undo,
             pendingPlanUndo = planUndo,
             scrollCommand = calendar.scrollCommand
@@ -414,6 +422,7 @@ class LogViewModel(
         fun factory(
             entryRepository: EntryRepository,
             plannedEntryRepository: PlannedEntryRepository? = null,
+            shoppingListRepository: ShoppingListRepository? = null,
             clock: Clock = Clock.systemUTC(),
             zoneId: ZoneId = ZoneId.systemDefault(),
             locale: Locale = Locale.getDefault(),
@@ -424,6 +433,7 @@ class LogViewModel(
                 LogViewModel(
                     entryRepository = entryRepository,
                     plannedEntryRepository = plannedEntryRepository,
+                    shoppingListRepository = shoppingListRepository,
                     clock = clock,
                     zoneId = zoneId,
                     locale = locale,
