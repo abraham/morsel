@@ -6,6 +6,9 @@ build/
 # Kotlin compiler session data
 .kotlin/
 
+# Node (commit message tooling)
+node_modules/
+
 # Android / Local configuration
 local.properties
 *.apk
