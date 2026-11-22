@@ -131,13 +131,18 @@ androidComponents {
             // instead of reading AGP's internal intermediates path.
             val manifestFile = variant.artifacts.get(SingleArtifact.MERGED_MANIFEST)
             val dataExtractionRulesFile = layout.projectDirectory.file("src/main/res/xml/data_extraction_rules.xml")
+            val networkSecurityConfigFile =
+                layout.projectDirectory.file("src/main/res/xml/network_security_config.xml")
 
             inputs.file(manifestFile)
             inputs.file(dataExtractionRulesFile)
+            inputs.file(networkSecurityConfigFile)
 
             doLast {
                 val allowedPermissions = setOf(
                     "android.permission.CAMERA",
+                    // User-initiated OpenStreetMap lookups only; HTTPS is enforced below.
+                    "android.permission.INTERNET",
                     "fyi.morsel.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
                 )
                 val androidNs = "http://schemas.android.com/apk/res/android"
@@ -167,6 +172,33 @@ androidComponents {
                 }
                 if (appElement.getAttributeNS(androidNs, "dataExtractionRules") != "@xml/data_extraction_rules") {
                     throw GradleException("Privacy audit failed: android:dataExtractionRules must be set")
+                }
+                if (appElement.getAttributeNS(androidNs, "usesCleartextTraffic") == "true") {
+                    throw GradleException("Privacy audit failed: android:usesCleartextTraffic must not be true")
+                }
+                if (appElement.getAttributeNS(androidNs, "networkSecurityConfig") != "@xml/network_security_config") {
+                    throw GradleException("Privacy audit failed: android:networkSecurityConfig must be set")
+                }
+
+                val networkDoc = parser.newDocumentBuilder().parse(networkSecurityConfigFile.asFile)
+                val baseConfig = networkDoc.getElementsByTagName("base-config").item(0) as? Element
+                if (baseConfig?.getAttribute("cleartextTrafficPermitted") != "false") {
+                    throw GradleException(
+                        "Privacy audit failed: network_security_config base-config must set " +
+                            "cleartextTrafficPermitted=\"false\""
+                    )
+                }
+                for (tag in listOf("domain-config", "debug-overrides")) {
+                    val nodes = networkDoc.getElementsByTagName(tag)
+                    if (nodes.length > 0) {
+                        throw GradleException("Privacy audit failed: network_security_config must not use <$tag>")
+                    }
+                }
+                val certificates = networkDoc.getElementsByTagName("certificates")
+                for (i in 0 until certificates.length) {
+                    if ((certificates.item(i) as Element).getAttribute("src") != "system") {
+                        throw GradleException("Privacy audit failed: network_security_config may only trust system CAs")
+                    }
                 }
 
                 val requiredExcludedDomains = setOf("root", "file", "database", "sharedpref", "external")

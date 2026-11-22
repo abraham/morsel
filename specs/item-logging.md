@@ -346,7 +346,7 @@ Adding opt-in OpenStreetMap lookups and one-shot foreground GPS requires targete
 1. **HTTPS-only transport:** `AndroidManifest.xml` MUST reference a `res/xml/network_security_config.xml` setting `cleartextTrafficPermitted="false"` globally so all OSM requests and tile fetches require TLS.
 2. **Zero unsolicited traffic:** Launching the app, scrolling the log, taking/importing photos, editing item text or timestamps, and saving/deleting items MUST produce zero network requests.
 3. **Zero plaintext disk caching of locations or tiles:**
-   - HTTP clients used for OSM MUST disable disk caches and cookie jars (`CookieJar.NO_COOKIES`, no `HttpResponseCache` / OkHttp disk cache).
+   - HTTP clients used for OSM MUST disable response caches and cookie storage (`useCaches = false`, no `HttpResponseCache` or `CookieHandler` installed, or the OkHttp equivalents), and MUST NOT follow redirects.
    - Map tile and geocoding response caches MUST be **in-memory only** (bounded LRU) and MUST be evicted when the app moves to the background (`ProcessLifecycleOwner` `ON_STOP` / `onTrimMemory(TRIM_MEMORY_UI_HIDDEN)`), matching Morsel's Coil memory-only image cache policy.
    - Search queries typed into the Location Picker MUST NOT be persisted to disk or logged.
 4. **No plaintext IPC leakage in Undo or Drafts:**

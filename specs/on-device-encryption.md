@@ -268,7 +268,7 @@ An export file consists of an unencrypted, self-describing binary header followe
 
 ### Manifest, Backup & Permission Invariants
 
-- **Permissions:** Only optional `android.permission.CAMERA` (`android:required="false"`) MAY be declared. `INTERNET`, storage, and location permissions MUST NOT be present. `ACCESS_NETWORK_STATE` MUST be explicitly stripped (`tools:node="remove"`).
+- **Permissions:** Only optional `android.permission.CAMERA` (`android:required="false"`) and `android.permission.INTERNET` (exclusively for user-initiated OpenStreetMap lookups, governed by [`item-logging.md`](./item-logging.md) Section 6) MAY be declared. Storage permissions MUST NOT be present, and location permissions are limited to those allowed by `item-logging.md` Section 6. `ACCESS_NETWORK_STATE` MUST be explicitly stripped (`tools:node="remove"`).
 - **Backup & transfer exclusions:** `AndroidManifest.xml` MUST set `android:allowBackup="false"` and reference `data_extraction_rules.xml` excluding `root`, `file`, `database`, `sharedpref`, and `external` for both `<cloud-backup>` and `<device-transfer>`.
 - **Release hardening:** Release builds MUST set `isMinifyEnabled = true`, `isShrinkResources = true`, and `debuggable = false`.
 

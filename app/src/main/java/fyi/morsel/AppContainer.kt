@@ -7,6 +7,11 @@ import fyi.morsel.data.ItemRepository
 import fyi.morsel.data.RoomTransactionRunner
 import fyi.morsel.data.db.DatabaseKeyProvider
 import fyi.morsel.data.db.MorselDatabase
+import fyi.morsel.data.osm.NominatimGeocodingClient
+import fyi.morsel.data.osm.OsmGeocodingClient
+import fyi.morsel.data.osm.OsmPolicy
+import fyi.morsel.data.osm.OsmSettings
+import fyi.morsel.data.osm.UrlConnectionOsmTransport
 import fyi.morsel.data.photo.MorselImageLoader
 import fyi.morsel.data.photo.PhotoStore
 import fyi.morsel.data.photo.TinkStreamingPhotoCipher
@@ -15,6 +20,7 @@ import java.time.Clock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 
 class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
     private val appContext = context.applicationContext
@@ -60,6 +66,20 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
 
     val imageLoader: ImageLoader by lazy {
         MorselImageLoader.create(appContext, photoStore)
+    }
+
+    // In memory until there's a settings screen; defaults allow lookups against public Nominatim.
+    val osmSettings = MutableStateFlow(OsmSettings())
+
+    val osmGeocodingClient: OsmGeocodingClient by lazy {
+        NominatimGeocodingClient(
+            transport = UrlConnectionOsmTransport(),
+            settings = { osmSettings.value },
+            userAgent = OsmPolicy.userAgent(
+                appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName ?: "unknown"
+            ),
+            clock = clock
+        )
     }
 
     val storage = EncryptedStorage(
