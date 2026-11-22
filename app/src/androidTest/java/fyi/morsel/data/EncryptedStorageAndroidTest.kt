@@ -17,7 +17,11 @@ import fyi.morsel.data.db.EntryEntity
 import fyi.morsel.data.db.MorselDatabase
 import fyi.morsel.data.db.PlannedEntryEntity
 import fyi.morsel.data.db.PlannedEntryItemEntity
+import fyi.morsel.data.db.SignalEventEntity
 import fyi.morsel.data.photo.TinkStreamingPhotoCipher
+import fyi.morsel.data.signals.SharedPreferencesSignalsPreferencesStore
+import fyi.morsel.data.signals.SignalEventType
+import fyi.morsel.data.signals.SignalsPreferences
 import java.io.File
 import java.util.Locale
 import java.util.UUID
@@ -213,6 +217,63 @@ class EncryptedStorageAndroidTest {
             assertEquals(AiPreferences(), prefsStore.getPreferences())
         } finally {
             aiRoot.deleteRecursively()
+            context.deleteSharedPreferences(prefsName)
+        }
+    }
+
+    @Test
+    fun reset_wipesSignalEventsAndClearsSignalsPreferences() = runTest {
+        val prefsName = "signals_reset_prefs_${UUID.randomUUID()}"
+        try {
+            val signalsPrefs = SharedPreferencesSignalsPreferencesStore(context, prefsName = prefsName)
+            signalsPrefs.setActionCollectionEnabled(false)
+            signalsPrefs.setSelectedWindowDays(90)
+            signalsPrefs.setLateNightHour(22)
+
+            // Verify only non-sensitive Signals settings keys are stored in SharedPreferences.
+            val rawPrefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+            assertEquals(
+                setOf("action_collection_enabled", "selected_window_days", "late_night_hour"),
+                rawPrefs.all.keys
+            )
+
+            storage.check()
+            assertEquals(StorageStatus.Ready, storage.status.value)
+            database().signalEventDao().insertEvent(
+                SignalEventEntity(
+                    eventType = SignalEventType.ENTRY_SAVED.name,
+                    occurredAt = 1_795_200_000_000L,
+                    utcOffsetMinutes = -360,
+                    itemType = ItemType.FOOD.name,
+                    entrySource = "CAMERA_FIRST",
+                    slotId = EntrySlot.LUNCH.name,
+                    durationMs = 60_000L,
+                    countValue = 1,
+                    boolFlag = true
+                )
+            )
+            assertEquals(1, database().signalEventDao().countEvents())
+
+            // Mirrors AppContainer.storage.wipe's signals cleanup sequence.
+            val keyProvider = fixture.databaseKeyProvider()
+            val resetStorage = EncryptedStorage(
+                openDatabase = { database(keyProvider).openHelper.writableDatabase },
+                loadPhotoKeys = {},
+                wipe = {
+                    closeDatabase()
+                    context.deleteDatabase(fixture.databaseName)
+                    keyProvider.destroy()
+                    signalsPrefs.clear()
+                }
+            )
+
+            resetStorage.reset()
+
+            assertEquals(StorageStatus.Ready, resetStorage.status.value)
+            assertEquals(0, database().signalEventDao().countEvents())
+            assertEquals(SignalsPreferences(), signalsPrefs.getPreferences())
+            assertTrue(rawPrefs.all.isEmpty())
+        } finally {
             context.deleteSharedPreferences(prefsName)
         }
     }
