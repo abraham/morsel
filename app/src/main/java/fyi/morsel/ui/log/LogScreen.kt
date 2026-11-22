@@ -382,69 +382,11 @@ fun LogScreen(
                 }
             )
         },
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-        floatingActionButton = {
-            FloatingActionButtonMenu(
-                expanded = fabMenuExpanded,
-                button = {
-                    ToggleFloatingActionButton(
-                        checked = fabMenuExpanded,
-                        onCheckedChange = { fabMenuExpanded = it },
-                        modifier = Modifier.semantics {
-                            contentDescription = if (fabMenuExpanded) closeLogMenuCd else openLogMenuCd
-                        }
-                    ) {
-                        val iconVector = if (checkedProgress > 0.5f) Icons.Filled.Close else Icons.Filled.Add
-                        Icon(
-                            imageVector = iconVector,
-                            contentDescription = null,
-                            modifier = Modifier.animateIcon({ checkedProgress })
-                        )
-                    }
-                }
-            ) {
-                callbacks.onPlanMeal?.let { planMeal ->
-                    FloatingActionButtonMenuItem(
-                        onClick = {
-                            fabMenuExpanded = false
-                            planMeal()
-                        },
-                        icon = {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_calendar_plan),
-                                contentDescription = null
-                            )
-                        },
-                        text = { Text(text = stringResource(R.string.action_plan_meal)) }
-                    )
-                }
-                FloatingActionButtonMenuItem(
-                    onClick = {
-                        fabMenuExpanded = false
-                        callbacks.onAddDrink()
-                    },
-                    icon = {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_drink),
-                            contentDescription = null
-                        )
-                    },
-                    text = { Text(text = stringResource(R.string.action_log_drink)) }
-                )
-                FloatingActionButtonMenuItem(
-                    onClick = {
-                        fabMenuExpanded = false
-                        callbacks.onAddFood()
-                    },
-                    icon = {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_food),
-                            contentDescription = null
-                        )
-                    },
-                    text = { Text(text = stringResource(R.string.action_log_food)) }
-                )
-            }
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.padding(bottom = 84.dp)
+            )
         }
     ) { innerPadding ->
         Box(modifier = Modifier.fillMaxSize()) {
@@ -607,6 +549,74 @@ fun LogScreen(
                         .align(Alignment.BottomStart)
                         .navigationBarsPadding()
                         .padding(start = 16.dp, bottom = FloatingToolbarDefaults.ScreenOffset)
+                )
+            }
+
+            // FloatingActionButtonMenu includes its own 16.dp horizontal and bottom padding; an extra 4.dp
+            // vertically centers the 56.dp ToggleFloatingActionButton with the 64.dp HorizontalFloatingToolbar.
+            FloatingActionButtonMenu(
+                expanded = fabMenuExpanded,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(bottom = 4.dp),
+                button = {
+                    ToggleFloatingActionButton(
+                        checked = fabMenuExpanded,
+                        onCheckedChange = { fabMenuExpanded = it },
+                        modifier = Modifier.semantics {
+                            contentDescription = if (fabMenuExpanded) closeLogMenuCd else openLogMenuCd
+                        }
+                    ) {
+                        val iconVector = if (checkedProgress > 0.5f) Icons.Filled.Close else Icons.Filled.Add
+                        Icon(
+                            imageVector = iconVector,
+                            contentDescription = null,
+                            modifier = Modifier.animateIcon({ checkedProgress })
+                        )
+                    }
+                }
+            ) {
+                callbacks.onPlanMeal?.let { planMeal ->
+                    FloatingActionButtonMenuItem(
+                        onClick = {
+                            fabMenuExpanded = false
+                            planMeal()
+                        },
+                        icon = {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_calendar_plan),
+                                contentDescription = null
+                            )
+                        },
+                        text = { Text(text = stringResource(R.string.action_plan_meal)) }
+                    )
+                }
+                FloatingActionButtonMenuItem(
+                    onClick = {
+                        fabMenuExpanded = false
+                        callbacks.onAddDrink()
+                    },
+                    icon = {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_drink),
+                            contentDescription = null
+                        )
+                    },
+                    text = { Text(text = stringResource(R.string.action_log_drink)) }
+                )
+                FloatingActionButtonMenuItem(
+                    onClick = {
+                        fabMenuExpanded = false
+                        callbacks.onAddFood()
+                    },
+                    icon = {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_food),
+                            contentDescription = null
+                        )
+                    },
+                    text = { Text(text = stringResource(R.string.action_log_food)) }
                 )
             }
         }

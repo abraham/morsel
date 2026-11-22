@@ -405,9 +405,9 @@ fun ShoppingListScreen(uiState: ShoppingListUiState, callbacks: ShoppingListCall
                 onSelectShopping = {},
                 shoppingBadgeCount = uiState.uncheckedCount,
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
+                    .align(Alignment.BottomStart)
                     .navigationBarsPadding()
-                    .padding(bottom = FloatingToolbarDefaults.ScreenOffset)
+                    .padding(start = 16.dp, bottom = FloatingToolbarDefaults.ScreenOffset)
             )
         }
     }

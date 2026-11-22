@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
@@ -97,8 +98,20 @@ class ShoppingListScreenTest {
             }
         }
 
+        // Verify floating toolbar and FAB are vertically centered together on LogScreen.
+        val logTabBounds = composeRule.onNodeWithContentDescription(
+            "Log"
+        ).assertIsDisplayed().getUnclippedBoundsInRoot()
+        val fabBounds = composeRule.onNodeWithContentDescription("Log food or drink").assertIsDisplayed()
+            .getUnclippedBoundsInRoot()
+        val logCenterY = (logTabBounds.top + logTabBounds.bottom) / 2f
+        val fabCenterY = (fabBounds.top + fabBounds.bottom) / 2f
+        assertTrue(
+            "Expected floating toolbar ($logCenterY) and FAB ($fabCenterY) to be vertically aligned",
+            kotlin.math.abs((logCenterY - fabCenterY).value) <= 2f
+        )
+
         // Open Shopping from the floating toolbar -> empty state.
-        composeRule.onNodeWithContentDescription("Log").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Shopping").performClick()
         composeRule.waitUntil(5_000L) {
             composeRule.onAllNodesWithText("No shopping list yet").fetchSemanticsNodes().isNotEmpty()
