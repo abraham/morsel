@@ -287,9 +287,11 @@ See [`home-calendar-view.md`](./home-calendar-view.md) for the full pinch-to-zoo
 2. **Type filter (unobtrusive):**
    - When the log contains both `FOOD` and `DRINK` items, a compact connected filter row (`All`, `Food`, `Drinks`) appears above the calendar.
    - Filtering by `Food` or `Drinks` includes any `LogEntry` containing at least one matching item and displays only matching items inside mixed food+drink entries.
-3. **Entry card layout:**
-   - **Single-item one-off entry (`slot == null`, `items.size == 1`):** Renders with minimal visual overhead — thumbnail (if present), type icon, description (up to 3 lines), and metadata line (`12:30 PM`, optional `· <origin>`, optional `· <location.label>`).
-   - **Slotted or multi-item entry (`slot != null` or `items.size > 1`):** Renders a unified Material 3 card with a compact entry header (`Breakfast · 8:15 AM · Home`), stacked child item rows (each with its own optional `56.dp` thumbnail + `+N` badge, food/drink icon, description, and optional `origin`), and an optional quick `"+ Add item"` affordance on `today`'s entries.
+3. **Entry card layout** (see [`entry-ui-redesign.md`](./entry-ui-redesign.md) for full visual tokens):
+   - **Unified editorial card:** Every `LogEntry` renders on a clean `surfaceContainerLow` card (`20.dp` corners, zero full-card tint wash) with a consistent top rail (slot label, `Food`/`Drink` cue, or `N items` on the start; right-aligned `tabularNumbers()` timestamp on the end).
+   - **Single-item entry (`items.size == 1`, slotted or one-off):** Displays the description in `titleMedium` (up to 3 lines), an optional tonal `Origin` micro-pill (`surfaceContainerHigh`), and an optional trailing `72.dp` rounded (`14.dp`) encrypted thumbnail with `+N` badge so the left text margin stays aligned across photo and photo-free entries.
+   - **Multi-item entry (`items.size > 1`):** Renders stacked child item rows separated by subtle inset hairline dividers, each with a `24.dp` tonal `ic_food`/`ic_drink` badge, `bodyLarge` description, optional tonal `Origin` micro-pill, and optional trailing `56.dp` rounded (`12.dp`) thumbnail + `+N` badge.
+   - **Optional footer:** When `location != null` or (`today` and slotted/multi-item), a single hairline-separated footer row shows `location.label` on the start and the `"+ Add item"` action on the end.
 4. **Delete & Undo:**
    - Swipe end-to-start on an entry card (plus TalkBack custom action) deletes the `LogEntry` and its child items and shows an **Undo** snackbar (`"Entry deleted"` / `"Meal deleted"` / `"Drink deleted"`).
    - Tapping **Undo** restores the complete `LogEntry` (including `id`, `uuid`, `slot`, `consumedAt`, `location`, and all child `items` + `photos`).
@@ -310,30 +312,27 @@ Preserves all v1 requirements:
 
 ### Editor Screen (Create & Edit `LogEntry`)
 
-The editor edits a single `LogEntry` and its `1..N` child `LogItem`s in a single-column responsive layout (`MaxContentWidth` centered inside the scroll container), keeping single-item logging just as fast as before while letting users expand any entry into a multi-item meal:
+The editor edits a single `LogEntry` and its `1..N` child `LogItem`s in a calm, grouped 3-zone layout (`MaxContentWidth` centered inside the scroll container; see [`entry-ui-redesign.md`](./entry-ui-redesign.md)), keeping single-item logging fast while letting users expand any entry into a multi-item meal:
 
-1. **Entry-Level Details (Shared across all items in the entry):**
-   - **Slot Selector (optional):** Horizontally scrollable row of 5 single-select `FilterChip`s (`Breakfast`, `Morning snack`, `Lunch`, `Afternoon snack`, `Dinner`), each meeting `48.dp` minimum touch-target height. Tapping the active chip clears `slot` back to `null` (one-off entry).
-   - **Consumed-At Timestamp:** `AssistChip` showing relative/formatted date and time (`Today · 12:30 PM`, `Yesterday · 8:15 AM`, or formatted date + time). Tapping opens Material 3 `DatePickerDialog` followed by `TimePicker` (respecting system 12/24-hour format).
-   - **Location Section:**
-     - **Empty state:** `AssistChip` (**Add location**) that opens the Location Picker.
-     - **Attached state:** Compact card/chip displaying `location.label`, optional `location.address` subtitle, a tap target to open the Location Picker pre-centered on the current location, and a trailing **Remove location** icon button.
-     - **Optional favorite toggle:** Users MAY save an attached location to `SavedPlaces` (or remove it) from the Location Picker.
-     - **Optional external map view:** In edit/detail mode, if coordinates are present, the user MAY explicitly tap **Open in maps** (`geo:<lat>,<lon>?q=<lat>,<lon>(<label>)`, never invoked automatically).
-2. **Items Section (`1..N` inline items):**
+1. **Items Section (`1..N` tonal `MorselCard`s):**
    - New entries start with `1` item (so single-item logging like `"Glass of water"` requires zero extra taps).
-   - Each item card/section contains:
+   - Every item card (`surfaceContainerLow`, `20.dp` corners) contains:
+     - **Header (multi-item only):** `Item N` label and trailing **Remove item** action (removing an item marks `hasUnsavedChanges = true` and queues its removed photos for cleanup on save).
      - **Item Type Selector:** Material 3 connected button group (`ToggleButton` with `ButtonGroupDefaults.connectedLeadingButtonShapes()` / `connectedTrailingButtonShapes()`, `Role.RadioButton` semantics) with **Food** and **Drink** options. Switching type updates contextual labels (`"What did you eat?"` vs. `"What did you drink?"`) and preserves description and photos.
-     - **Remove Item Action:** Shown only when `items.size > 1` (removing an item marks `hasUnsavedChanges = true` and queues its removed photos for cleanup on save).
-     - **Origin (optional):** Compact, horizontally scrollable row of 4 single-select `FilterChip`s (`Home made`, `Pre-made`, `Takeout`, `Dining out`). Tapping the active chip clears `origin` back to `null`. Preserved when switching between `FOOD` and `DRINK`.
-     - **Description Field:** Wrapped in `IncognitoTextInput` (`IME_FLAG_NO_PERSONALIZED_LEARNING`, `IMPORTANT_FOR_AUTOFILL_NO`), sentence capitalization, multi-line (`minLines = 3` for multi-item, `4` for single-item). Auto-focused once on initial entry for new single-item entries (never re-focused after configuration change).
-     - **Photos (`Photos (N/5)`):** Horizontal thumbnail strip for this specific item, tap thumbnail for full-screen encrypted photo preview, remove button per photo, and **Take photo** / **Choose photo** actions while `remainingPhotoSlots > 0`.
-   - **`+ Add item` Button:** Compact tonal/outlined button below the item list (`+ Add another item`) appending a new item to the entry and scrolling it into view cleanly.
+     - **Photos Carousel (shown at top only when photos are attached):** Horizontal `96.dp` rounded (`14.dp`) encrypted thumbnail strip with `Photos (N/5)` tabular count, tap thumbnail for full-screen encrypted photo preview, remove button per photo, and inline `PhotoAnalysisBar` (**Describe photo**) directly below when Gemma is available.
+     - **Description Field:** Paper-filled (`surfaceContainerLowest`) `OutlinedTextField` wrapped in `IncognitoTextInput` (`IME_FLAG_NO_PERSONALIZED_LEARNING`, `IMPORTANT_FOR_AUTOFILL_NO`), sentence capitalization, multi-line (`minLines = 3` single-item, `2` multi-item). Auto-focused once on initial entry for new single-item entries (never re-focused after configuration change).
+     - **Photo Actions:** Quiet **Take photo** (when camera available) and **Choose photo** chips beneath the description while `remainingPhotoSlots > 0`.
+     - **Origin (optional):** Single-line horizontally scrollable `LazyRow` of 4 single-select `FilterChip`s (`Home made`, `Pre-made`, `Takeout`, `Dining out`). Tapping the active chip clears `origin` back to `null`. Preserved when switching between `FOOD` and `DRINK`.
+   - **`+ Add item` Button:** Compact outlined button below the item list (`+ Add another item`) appending a new item to the entry.
+2. **Grouped Occasion & Details Card (`MorselCard`):**
+   - **Slot Selector (optional):** Single-line horizontally scrollable `LazyRow` of 5 single-select `FilterChip`s (`Breakfast`, `Morning snack`, `Lunch`, `Afternoon snack`, `Dinner`), each meeting `48.dp` minimum touch-target height. Tapping the active chip clears `slot` back to `null` (one-off entry).
+   - **Consumed-At Timestamp Row:** Clickable `56.dp` list row showing contextual overline (`Eaten at` / `Drunk at` / `Time`) above the tabular date/time (`Today, 12:30 PM`). Tapping opens Material 3 `DatePickerDialog` followed by `TimePicker` (respecting system 12/24-hour format).
+   - **Location Row:** Clickable `56.dp` list row showing `Location` overline above either `"Add location"` (empty state) or `location.label` + optional `location.address` subtitle and a trailing **Remove location** icon button (attached state). Tapping opens the Location Picker (where users may also star/unstar `SavedPlaces`).
 3. **Metadata, Save & Discard:**
-   - Edit mode displays `Created <datetime> · Edited <datetime>`.
+   - Top app bar features a `FilledTonalButton` pill **Save** action enabled whenever `!isLoading && !isSaving && !isImportingPhoto && items.isNotEmpty() && items.all { it.description.isNotBlank() }`.
+   - Edit mode displays a quiet `bodySmall.tabularNumbers()` footer (`Created <datetime> · Edited <datetime>`).
    - `hasUnsavedChanges` MUST compare entry-level `slot`, `consumedAt`, and `location`, plus the ordered list of items (`type`, `origin`, trimmed `description`, ordered `photoFileNames`) against the initial baseline.
    - Navigating back with unsaved changes prompts a discard confirmation dialog; confirming deletes the encrypted draft (`entry_drafts` + `entry_draft_items`) and any uncommitted photo files.
-   - **Save** is enabled whenever `!isLoading && !isSaving && !isImportingPhoto && items.isNotEmpty() && items.all { it.description.isNotBlank() }`.
 
 ---
 

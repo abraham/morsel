@@ -112,9 +112,11 @@ Because Morsel is primarily a retrospective log (most logged items are today and
   - For `today`, the day numeral MUST sit inside a filled `MaterialTheme.colorScheme.primary` circle (`onPrimary` text) to match Google Calendar's visual anchor.
   - When a day contains multiple items, the gutter SHOULD visually pin at the top of that day's block while the day's items scroll past (sticky per-day gutter) and push off cleanly when the next day arrives.
 - **Right Entry Stack:**
-  - Renders one Material 3 card per `LogEntry` (defined in [`item-logging.md`](./item-logging.md)):
-    - **Single-item one-off entry (`slot == null`, `items.size == 1`):** Compact row displaying optional `56.dp` rounded encrypted thumbnail (`EncryptedPhotoRequest(fileName, thumbnail = true)`) with `+N` extra-photo badge, type accent & `ic_food`/`ic_drink` vector icon, description (up to 3 lines), and metadata row (`12:30 PM`, optional `· <origin>`, optional `· <location.label>`).
-    - **Slotted or multi-item entry (`slot != null` or `items.size > 1`):** Unified entry card with a compact header (`Breakfast · 8:15 AM · Home`) above stacked child item rows (each with its own optional thumbnail, `ic_food`/`ic_drink` icon, description, and optional `origin`), plus a subtle `"+ Add item"` affordance on `today`'s entries.
+  - Renders one clean `surfaceContainerLow` Material 3 card per `LogEntry` (defined in [`item-logging.md`](./item-logging.md) and [`entry-ui-redesign.md`](./entry-ui-redesign.md)):
+    - **Unified top rail:** Slot label (`Breakfast`..`Dinner`), `Food`/`Drink` cue, or `N items` on the start, paired with a right-aligned `tabularNumbers()` timestamp (`12:30 PM`) on the end.
+    - **Single-item entry (`items.size == 1`):** `titleMedium` description (up to 3 lines), optional `surfaceContainerHigh` `Origin` micro-pill, and optional trailing `72.dp` rounded (`14.dp`) encrypted thumbnail (`EncryptedPhotoRequest(fileName, thumbnail = true)`) with `+N` badge.
+    - **Multi-item entry (`items.size > 1`):** Stacked child rows with `24.dp` tonal `ic_food`/`ic_drink` badges, `bodyLarge` descriptions, optional `Origin` micro-pills, and optional trailing `56.dp` rounded (`12.dp`) thumbnails + `+N` badges.
+    - **Optional footer:** Hairline-separated single row for `location.label` and/or `today`'s `"+ Add item"` action.
   - When a type filter (`Food` or `Drinks`) is active, entries containing at least one matching item are shown with only their matching child items rendered.
 - **Sparse Days & Today Anchor:**
   - Empty past days with zero matching entries MUST be omitted from `DAY` view so the stream stays scannable (just like Google Calendar Schedule).
