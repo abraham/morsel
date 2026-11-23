@@ -22,7 +22,9 @@ enum class SignalEventType {
     AI_PREFILL_GENERATED,
     AI_PREFILL_CANCELLED,
     AI_PREFILL_OUTCOME,
-    AI_TYPE_SUGGESTION_OUTCOME
+    AI_TYPE_SUGGESTION_OUTCOME,
+    GOAL_CREATED,
+    GOAL_STATUS_CHANGED
 }
 
 /**
@@ -48,6 +50,30 @@ enum class AiPrefillOutcome {
 }
 
 /**
+ * Creation-flow token for [SignalEventType.GOAL_CREATED].
+ * Stored by enum name in `signal_events.entry_source`; never contains goal text.
+ */
+@Keep
+enum class GoalCreationSource {
+    FORM,
+    TEMPLATE,
+    QUICK_INPUT_DETERMINISTIC,
+    QUICK_INPUT_AI
+}
+
+/**
+ * Lifecycle action token for [SignalEventType.GOAL_STATUS_CHANGED].
+ * Stored by enum name in `signal_events.entry_source`; never contains goal text.
+ */
+@Keep
+enum class GoalStatusChangeAction {
+    PAUSED,
+    RESUMED,
+    ARCHIVED,
+    DELETED
+}
+
+/**
  * Persisted local action signal read from `signal_events`.
  */
 data class SignalEvent(
@@ -58,14 +84,17 @@ data class SignalEvent(
     val itemType: ItemType? = null,
     val entrySource: SignalEntrySource? = null,
     val aiPrefillOutcome: AiPrefillOutcome? = null,
+    val goalCreationSource: GoalCreationSource? = null,
+    val goalStatusChangeAction: GoalStatusChangeAction? = null,
     val slot: EntrySlot? = null,
     val durationMs: Long? = null,
     val countValue: Int? = null,
     val boolFlag: Boolean? = null
 ) {
     init {
-        require(entrySource == null || aiPrefillOutcome == null) {
-            "SignalEvent cannot set both entrySource and aiPrefillOutcome"
+        val setTokens = listOfNotNull(entrySource, aiPrefillOutcome, goalCreationSource, goalStatusChangeAction).size
+        require(setTokens <= 1) {
+            "SignalEvent can set at most one entry_source enum token"
         }
     }
 }
@@ -79,6 +108,8 @@ data class SignalEventDraft(
     val itemType: ItemType? = null,
     val entrySource: SignalEntrySource? = null,
     val aiPrefillOutcome: AiPrefillOutcome? = null,
+    val goalCreationSource: GoalCreationSource? = null,
+    val goalStatusChangeAction: GoalStatusChangeAction? = null,
     val slot: EntrySlot? = null,
     val durationMs: Long? = null,
     val countValue: Int? = null,
@@ -87,8 +118,9 @@ data class SignalEventDraft(
     val utcOffsetMinutes: Int? = null
 ) {
     init {
-        require(entrySource == null || aiPrefillOutcome == null) {
-            "SignalEventDraft cannot set both entrySource and aiPrefillOutcome"
+        val setTokens = listOfNotNull(entrySource, aiPrefillOutcome, goalCreationSource, goalStatusChangeAction).size
+        require(setTokens <= 1) {
+            "SignalEventDraft can set at most one entry_source enum token"
         }
     }
 
@@ -237,6 +269,21 @@ data class SignalEventDraft(
             boolFlag = accepted,
             occurredAt = occurredAt
         )
+
+        fun goalCreated(source: GoalCreationSource, targetCount: Int, occurredAt: Instant? = null): SignalEventDraft =
+            SignalEventDraft(
+                eventType = SignalEventType.GOAL_CREATED,
+                goalCreationSource = source,
+                countValue = clampCountValue(targetCount),
+                occurredAt = occurredAt
+            )
+
+        fun goalStatusChanged(action: GoalStatusChangeAction, occurredAt: Instant? = null): SignalEventDraft =
+            SignalEventDraft(
+                eventType = SignalEventType.GOAL_STATUS_CHANGED,
+                goalStatusChangeAction = action,
+                occurredAt = occurredAt
+            )
     }
 }
 

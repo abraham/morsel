@@ -16,10 +16,12 @@ import fyi.morsel.data.ai.AndroidDownloadManagerClient
 import fyi.morsel.data.ai.AndroidPhotoImagePreparer
 import fyi.morsel.data.ai.DefaultNpuCapabilityDetector
 import fyi.morsel.data.ai.GemmaEngineSession
+import fyi.morsel.data.ai.GemmaGoalParser
 import fyi.morsel.data.ai.GemmaMealPlanParser
 import fyi.morsel.data.ai.GemmaModelDownloader
 import fyi.morsel.data.ai.GemmaPhotoAnalyzer
 import fyi.morsel.data.ai.GemmaShoppingListOrganizer
+import fyi.morsel.data.ai.GoalAiParser
 import fyi.morsel.data.ai.LiteRtLmPhotoInferenceBackend
 import fyi.morsel.data.ai.MealPlanAiParser
 import fyi.morsel.data.ai.NpuCapabilityDetector
@@ -29,6 +31,7 @@ import fyi.morsel.data.ai.SharedPreferencesAiPreferencesStore
 import fyi.morsel.data.ai.ShoppingListAiOrganizer
 import fyi.morsel.data.db.DatabaseKeyProvider
 import fyi.morsel.data.db.MorselDatabase
+import fyi.morsel.data.goals.GoalRepository
 import fyi.morsel.data.location.AndroidDeviceLocationProvider
 import fyi.morsel.data.location.DeviceLocationProvider
 import fyi.morsel.data.notifications.AndroidMealAlarmClient
@@ -83,7 +86,8 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
         val savedPlaceRepository: SavedPlaceRepository,
         val plannedEntryRepository: PlannedEntryRepository,
         val signalEventRepository: SignalEventRepository,
-        val shoppingListRepository: ShoppingListRepository
+        val shoppingListRepository: ShoppingListRepository,
+        val goalRepository: GoalRepository
     )
 
     private val databaseLock = Any()
@@ -140,6 +144,11 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             transactionRunner = transactionRunner,
             clock = clock
         )
+        val goals = GoalRepository(
+            goalDao = db.goalDao(),
+            transactionRunner = transactionRunner,
+            clock = clock
+        )
         return DatabaseGraph(
             database = db,
             entryRepository = entries,
@@ -147,7 +156,8 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             savedPlaceRepository = places,
             plannedEntryRepository = planned,
             signalEventRepository = signalEvents,
-            shoppingListRepository = shoppingList
+            shoppingListRepository = shoppingList,
+            goalRepository = goals
         )
     }
 
@@ -171,6 +181,9 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
 
     val shoppingListRepository: ShoppingListRepository
         get() = getOrCreateDatabaseGraph().shoppingListRepository
+
+    val goalRepository: GoalRepository
+        get() = getOrCreateDatabaseGraph().goalRepository
 
     val signalsPreferencesStore: SignalsPreferencesStore by lazy {
         SharedPreferencesSignalsPreferencesStore(appContext)
@@ -308,6 +321,10 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
         GemmaShoppingListOrganizer(session = gemmaEngineSession)
     }
 
+    val goalAiParser: GoalAiParser by lazy {
+        GemmaGoalParser(session = gemmaEngineSession)
+    }
+
     val storage = EncryptedStorage(
         openDatabase = { database.openHelper.writableDatabase },
         loadPhotoKeys = { photoCipher.warmUp() },
@@ -353,6 +370,7 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             plannedEntryRepository = dbGraph.plannedEntryRepository,
             signalEventRepository = dbGraph.signalEventRepository,
             shoppingListRepository = dbGraph.shoppingListRepository,
+            goalRepository = dbGraph.goalRepository,
             signalsPreferencesStore = signalsPreferencesStore,
             signalEventCollector = signalEventCollector,
             photoStore = photoStore,
@@ -367,6 +385,7 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             photoAnalyzer = photoAnalyzer,
             mealPlanAiParser = mealPlanAiParser,
             shoppingListAiOrganizer = shoppingListAiOrganizer,
+            goalAiParser = goalAiParser,
             aiDownloadScope = applicationScope,
             clock = clock
         )

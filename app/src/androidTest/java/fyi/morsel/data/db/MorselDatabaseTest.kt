@@ -12,6 +12,7 @@ import fyi.morsel.data.EntryRepository
 import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.NewItemInput
+import fyi.morsel.data.Origin
 import fyi.morsel.data.PlannedEntryRepository
 import fyi.morsel.data.PlannedEntryStatus
 import fyi.morsel.data.PlannedItemInput
@@ -19,6 +20,13 @@ import fyi.morsel.data.RoomTransactionRunner
 import fyi.morsel.data.crypto.KeyEncryptionKeys
 import fyi.morsel.data.crypto.UnrecoverableKeyException
 import fyi.morsel.data.crypto.WrappedSecret
+import fyi.morsel.data.goals.GoalCategory
+import fyi.morsel.data.goals.GoalInput
+import fyi.morsel.data.goals.GoalOperator
+import fyi.morsel.data.goals.GoalPeriod
+import fyi.morsel.data.goals.GoalRepository
+import fyi.morsel.data.goals.GoalStatus
+import fyi.morsel.data.goals.GoalTargetUnit
 import fyi.morsel.data.notifications.MealReminderSlot
 import fyi.morsel.data.shopping.OrganizedShoppingItem
 import fyi.morsel.data.shopping.OrganizedShoppingList
@@ -664,6 +672,119 @@ class MorselDatabaseTest {
         assertTrue(expiredRepo.sweepExpiredList())
         assertTrue(expiredRepo.getShoppingList().isEmpty)
         assertNull(expiredRepo.getShoppingList().metadata)
+    }
+
+    @Test
+    fun migrate6To7_addsGoalsTableAndIndicesPreservingExistingRows() {
+        val migrationDbName = "migration-6-to-7-${UUID.randomUUID()}.db"
+        try {
+            migrationHelper.createDatabase(migrationDbName, 6).apply {
+                execSQL(
+                    "INSERT INTO entries (id, uuid, slot, consumed_at, created_at, updated_at) " +
+                        "VALUES (10, '00000000-0000-4000-8000-000000000010', 'DINNER', 1000, 1001, 1002)"
+                )
+                execSQL(
+                    "INSERT INTO items (id, uuid, entry_id, position, type, origin, description, " +
+                        "created_at, updated_at) VALUES " +
+                        "(20, '00000000-0000-4000-9000-000000000020', 10, 0, 'FOOD', 'DINING_OUT', " +
+                        "'Ramen', 1001, 1002)"
+                )
+                execSQL(
+                    "INSERT INTO shopping_list_state (id, source_plan_fingerprint, source_meal_count, " +
+                        "source_start_date, source_end_date, organizer_mode, generated_at, updated_at) " +
+                        "VALUES (1, 'fp1', 1, '2026-11-23', '2026-11-23', 'DETERMINISTIC', 5000, 5000)"
+                )
+                close()
+            }
+
+            val migrated = migrationHelper.runMigrationsAndValidate(
+                migrationDbName,
+                7,
+                true,
+                MorselDatabaseMigrations.MIGRATION_6_7
+            )
+
+            migrated.query("SELECT description FROM items WHERE id = 20").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("Ramen", cursor.getString(0))
+            }
+            migrated.query("SELECT source_plan_fingerprint FROM shopping_list_state WHERE id = 1").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("fp1", cursor.getString(0))
+            }
+
+            val indices = mutableSetOf<String>()
+            migrated.query("PRAGMA index_list('goals')").use { cursor ->
+                val nameIndex = cursor.getColumnIndexOrThrow("name")
+                while (cursor.moveToNext()) {
+                    indices += cursor.getString(nameIndex)
+                }
+            }
+            assertTrue("idx_goals_uuid" in indices)
+            assertTrue("idx_goals_status_pinned" in indices)
+
+            migrated.execSQL(
+                "INSERT INTO goals (uuid, title, category, operator, target_count, target_unit, period, " +
+                    "origins_csv, start_date, status, pinned_to_home, created_at, updated_at) VALUES " +
+                    "('00000000-0000-4000-b000-000000000001', 'Eat out at most twice per week', 'ORIGIN', " +
+                    "'AT_MOST', 2, 'ENTRIES', 'WEEKLY', 'DINING_OUT,TAKEOUT', '2026-11-22', 'ACTIVE', 1, 5000, 5000)"
+            )
+            migrated.query("SELECT title, target_count, pinned_to_home FROM goals").use { cursor ->
+                assertEquals(1, cursor.count)
+                assertTrue(cursor.moveToFirst())
+                assertEquals("Eat out at most twice per week", cursor.getString(0))
+                assertEquals(2, cursor.getInt(1))
+                assertEquals(1, cursor.getInt(2))
+            }
+
+            migrated.close()
+        } finally {
+            context.deleteDatabase(migrationDbName)
+        }
+    }
+
+    @Test
+    fun goals_roundTripAndPinCapInEncryptedDatabase() = runTest {
+        val db = database!!
+        val now = Instant.parse("2026-11-22T12:00:00Z")
+        val repository = GoalRepository(
+            goalDao = db.goalDao(),
+            transactionRunner = RoomTransactionRunner(db),
+            clock = Clock.fixed(now, ZoneOffset.UTC)
+        )
+
+        val goalId = repository.createGoal(
+            GoalInput(
+                title = "Eat out at most twice per week",
+                motivationNote = "Save money",
+                category = GoalCategory.ORIGIN,
+                operator = GoalOperator.AT_MOST,
+                targetCount = 2,
+                targetUnit = GoalTargetUnit.ENTRIES,
+                period = GoalPeriod.WEEKLY,
+                origins = setOf(Origin.DINING_OUT, Origin.TAKEOUT),
+                startDate = LocalDate.of(2026, 11, 22),
+                status = GoalStatus.ACTIVE,
+                pinnedToHome = true
+            )
+        )
+
+        // Close and reopen encrypted DB to confirm persistence.
+        db.close()
+        val reopened = MorselDatabase.create(context, keyProvider, databaseName = dbName)
+        database = reopened
+
+        val reopenedRepo = GoalRepository(
+            goalDao = reopened.goalDao(),
+            transactionRunner = RoomTransactionRunner(reopened),
+            clock = Clock.fixed(now, ZoneOffset.UTC)
+        )
+        val loaded = reopenedRepo.getGoal(goalId)
+        assertNotNull(loaded)
+        assertEquals("Eat out at most twice per week", loaded!!.title)
+        assertEquals("Save money", loaded.motivationNote)
+        assertEquals(setOf(Origin.DINING_OUT, Origin.TAKEOUT), loaded.origins)
+        assertTrue(loaded.pinnedToHome)
     }
 
     @Test

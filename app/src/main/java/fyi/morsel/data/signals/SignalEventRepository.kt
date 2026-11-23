@@ -55,7 +55,10 @@ class SignalEventRepository(
             occurredAt = occurredAt.toEpochMilli(),
             utcOffsetMinutes = utcOffsetMinutes,
             itemType = draft.itemType?.name,
-            entrySource = draft.entrySource?.name ?: draft.aiPrefillOutcome?.name,
+            entrySource = draft.entrySource?.name
+                ?: draft.aiPrefillOutcome?.name
+                ?: draft.goalCreationSource?.name
+                ?: draft.goalStatusChangeAction?.name,
             slotId = draft.slot?.name,
             durationMs = draft.durationMs?.let(SignalEventDraft::clampDurationMs),
             countValue = draft.countValue?.let(SignalEventDraft::clampCountValue),
@@ -127,6 +130,16 @@ private fun SignalEventEntity.toDomainOrNull(): SignalEvent? {
     } else {
         null
     }
+    val parsedGoalCreation = if (parsedEntrySource == null && parsedAiOutcome == null) {
+        entrySource?.let { enumValueOfOrNull<GoalCreationSource>(it) }
+    } else {
+        null
+    }
+    val parsedGoalStatus = if (parsedEntrySource == null && parsedAiOutcome == null && parsedGoalCreation == null) {
+        entrySource?.let { enumValueOfOrNull<GoalStatusChangeAction>(it) }
+    } else {
+        null
+    }
     return SignalEvent(
         id = id,
         eventType = parsedType,
@@ -135,6 +148,8 @@ private fun SignalEventEntity.toDomainOrNull(): SignalEvent? {
         itemType = itemType?.let { enumValueOfOrNull<ItemType>(it) },
         entrySource = parsedEntrySource,
         aiPrefillOutcome = parsedAiOutcome,
+        goalCreationSource = parsedGoalCreation,
+        goalStatusChangeAction = parsedGoalStatus,
         slot = slotId?.let { enumValueOfOrNull<EntrySlot>(it) },
         durationMs = durationMs?.let(SignalEventDraft::clampDurationMs),
         countValue = countValue?.let(SignalEventDraft::clampCountValue),

@@ -14,6 +14,7 @@ import fyi.morsel.data.ai.SystemDownloadProgress
 import fyi.morsel.data.ai.SystemDownloadStatus
 import fyi.morsel.data.db.DatabaseKeyProvider
 import fyi.morsel.data.db.EntryEntity
+import fyi.morsel.data.db.GoalEntity
 import fyi.morsel.data.db.MorselDatabase
 import fyi.morsel.data.db.PlannedEntryEntity
 import fyi.morsel.data.db.PlannedEntryItemEntity
@@ -116,6 +117,23 @@ class EncryptedStorageAndroidTest {
                 updatedAt = 1L
             )
         )
+        database().goalDao().insertGoal(
+            GoalEntity(
+                uuid = "00000000-0000-4000-b000-000000000001",
+                title = "Eat out at most twice per week",
+                category = "ORIGIN",
+                operator = "AT_MOST",
+                targetCount = 2,
+                targetUnit = "ENTRIES",
+                period = "WEEKLY",
+                originsCsv = "DINING_OUT,TAKEOUT",
+                startDate = "2026-11-22",
+                status = "ACTIVE",
+                pinnedToHome = true,
+                createdAt = 1L,
+                updatedAt = 1L
+            )
+        )
         // As if the app restarted after the Keystore lost the KEK.
         closeDatabase()
 
@@ -133,6 +151,7 @@ class EncryptedStorageAndroidTest {
         assertTrue(database().plannedEntryDao().observeAllPlannedEntries().first().isEmpty())
         assertEquals(0, database().shoppingListDao().countItems())
         assertEquals(null, database().shoppingListDao().getState())
+        assertTrue(database().goalDao().observeAllGoals().first().isEmpty())
         dao.insertEntry(
             EntryEntity(
                 uuid = "00000000-0000-4000-8000-000000000002",
@@ -291,6 +310,53 @@ class EncryptedStorageAndroidTest {
             assertTrue(rawPrefs.all.isEmpty())
         } finally {
             context.deleteSharedPreferences(prefsName)
+        }
+    }
+
+    @Test
+    fun goals_leaveNoPlaintextOutsideEncryptedDatabase() = runTest {
+        storage.check()
+        assertEquals(StorageStatus.Ready, storage.status.value)
+
+        val secretTitle = "SaffronCardamomGoalTitle99"
+        val secretKeyword = "cardamomsecret"
+        val secretMotivation = "PrivateMotivationPhrase77"
+        database().goalDao().insertGoal(
+            GoalEntity(
+                uuid = "00000000-0000-4000-b000-000000000077",
+                title = secretTitle,
+                motivationNote = secretMotivation,
+                category = "KEYWORD_FREQUENCY",
+                operator = "AT_MOST",
+                targetCount = 2,
+                targetUnit = "ITEMS",
+                period = "WEEKLY",
+                keyword = secretKeyword,
+                startDate = "2026-11-22",
+                status = "ACTIVE",
+                pinnedToHome = false,
+                createdAt = 1L,
+                updatedAt = 1L
+            )
+        )
+        closeDatabase()
+
+        val secrets = listOf(secretTitle, secretKeyword, secretMotivation)
+        // Encrypted database file on disk must not contain plaintext goal strings.
+        val dbBytes = fixture.databaseFile.readBytes().toString(Charsets.ISO_8859_1)
+        secrets.forEach { secret ->
+            assertFalse("Plaintext '$secret' leaked into morsel.db", dbBytes.contains(secret))
+        }
+
+        // No file in shared_prefs or filesDir may contain plaintext goal strings.
+        val sharedPrefsDir = File(context.applicationInfo.dataDir, "shared_prefs")
+        val filesToScan = sharedPrefsDir.listFiles().orEmpty().toList() +
+            context.filesDir.walkTopDown().filter { it.isFile }.toList()
+        filesToScan.forEach { file ->
+            val content = file.readBytes().toString(Charsets.ISO_8859_1)
+            secrets.forEach { secret ->
+                assertFalse("Plaintext '$secret' leaked into ${file.name}", content.contains(secret))
+            }
         }
     }
 }

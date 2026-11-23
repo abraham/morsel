@@ -56,8 +56,15 @@ fun SettingsScreen(
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
     signalsActionCollectionEnabled: Boolean = true,
+    activeGoalCount: Int = 0,
+    onOpenGoals: (() -> Unit)? = null,
     onOpenSignals: () -> Unit = {}
 ) {
+    val goalsSummaryText = if (activeGoalCount == 0) {
+        stringResource(R.string.settings_goals_summary_empty)
+    } else {
+        pluralStringResource(R.plurals.settings_goals_active_count, activeGoalCount, activeGoalCount)
+    }
     val signalsSummaryText = if (signalsActionCollectionEnabled) {
         stringResource(R.string.settings_signals_summary)
     } else {
@@ -111,6 +118,28 @@ fun SettingsScreen(
                 .padding(innerPadding),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            if (onOpenGoals != null) {
+                SettingsRow(
+                    title = stringResource(R.string.settings_goals_title),
+                    summary = goalsSummaryText,
+                    isErrorSummary = false,
+                    icon = {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_target),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    onClick = onOpenGoals
+                )
+                HorizontalDivider(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = MaxContentWidth)
+                        .padding(horizontal = 16.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant
+                )
+            }
             SettingsRow(
                 title = stringResource(R.string.settings_signals_title),
                 summary = signalsSummaryText,

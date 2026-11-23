@@ -27,6 +27,7 @@ internal fun LogDestination(
     onNavigateToEditor: (EditorRoute) -> Unit,
     onNavigateToPlanMeal: (PlanMealRoute) -> Unit,
     onNavigateToShoppingList: () -> Unit,
+    onNavigateToGoal: (Long) -> Unit,
     onNavigateToSettings: () -> Unit
 ) {
     val locale = LocalLocale.current.platformLocale
@@ -35,6 +36,8 @@ internal fun LogDestination(
             entryRepository = dependencies.entryRepository,
             plannedEntryRepository = dependencies.plannedEntryRepository,
             shoppingListRepository = dependencies.shoppingListRepository,
+            goalRepository = dependencies.goalRepository,
+            mealReminderStore = dependencies.mealReminderStore,
             clock = dependencies.clock,
             zoneId = zoneId,
             locale = locale,
@@ -121,6 +124,7 @@ internal fun LogDestination(
             } else {
                 null
             },
+            onOpenGoal = if (dependencies.goalRepository != null) onNavigateToGoal else null,
             onPlanMealForDate = if (dependencies.plannedEntryRepository != null) {
                 { date -> onNavigateToPlanMeal(PlanMealRoute(initialDateIso = date.toString())) }
             } else {

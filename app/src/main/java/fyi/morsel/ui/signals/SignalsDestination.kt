@@ -3,6 +3,7 @@ package fyi.morsel.ui.signals
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalLocale
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import fyi.morsel.AppDependencies
@@ -13,8 +14,10 @@ internal fun SignalsDestination(
     dependencies: AppDependencies,
     zoneId: ZoneId,
     timeRevision: Int,
+    onOpenGoals: () -> Unit,
     onNavigateBack: () -> Unit
 ) {
+    val locale = LocalLocale.current.platformLocale
     val viewModel: SignalsViewModel = viewModel(
         factory = SignalsViewModel.factory(
             entryRepository = dependencies.entryRepository,
@@ -22,14 +25,17 @@ internal fun SignalsDestination(
             savedPlaceRepository = dependencies.savedPlaceRepository,
             mealReminderStore = dependencies.mealReminderStore,
             signalsPreferencesStore = dependencies.signalsPreferencesStore,
+            goalRepository = dependencies.goalRepository,
+            plannedEntryRepository = dependencies.plannedEntryRepository,
             clock = dependencies.clock,
-            zoneId = zoneId
+            zoneId = zoneId,
+            locale = locale
         )
     )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-    LaunchedEffect(viewModel, zoneId, timeRevision) {
-        viewModel.onTimeChanged(zoneId)
+    LaunchedEffect(viewModel, zoneId, locale, timeRevision) {
+        viewModel.onTimeChanged(zoneId = zoneId, locale = locale)
     }
 
     SignalsScreen(
@@ -39,6 +45,7 @@ internal fun SignalsDestination(
             onActionCollectionChange = viewModel::setActionCollectionEnabled,
             onLateNightHourChange = viewModel::setLateNightHour,
             onClearRecordedActions = viewModel::clearRecordedActions,
+            onOpenGoals = if (dependencies.goalRepository != null) onOpenGoals else null,
             onNavigateBack = onNavigateBack
         )
     )

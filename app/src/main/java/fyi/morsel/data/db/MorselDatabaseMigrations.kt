@@ -495,5 +495,51 @@ internal object MorselDatabaseMigrations {
         }
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+    val MIGRATION_6_7: Migration = object : Migration(6, 7) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `goals` (
+                    `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    `uuid` TEXT NOT NULL,
+                    `title` TEXT NOT NULL,
+                    `motivation_note` TEXT,
+                    `category` TEXT NOT NULL,
+                    `operator` TEXT NOT NULL,
+                    `target_count` INTEGER NOT NULL,
+                    `target_unit` TEXT NOT NULL,
+                    `period` TEXT NOT NULL,
+                    `origins_csv` TEXT,
+                    `slot_id` TEXT,
+                    `max_drift_minutes` INTEGER,
+                    `cutoff_minute` INTEGER,
+                    `max_window_minutes` INTEGER,
+                    `keyword` TEXT,
+                    `item_type_filter` TEXT,
+                    `require_flag` INTEGER NOT NULL DEFAULT 0,
+                    `start_date` TEXT NOT NULL,
+                    `end_date` TEXT,
+                    `status` TEXT NOT NULL DEFAULT 'ACTIVE',
+                    `pinned_to_home` INTEGER NOT NULL DEFAULT 0,
+                    `created_at` INTEGER NOT NULL,
+                    `updated_at` INTEGER NOT NULL
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `idx_goals_uuid` ON `goals` (`uuid`)")
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `idx_goals_status_pinned` " +
+                    "ON `goals` (`status`, `pinned_to_home`, `updated_at`)"
+            )
+        }
+    }
+
+    val ALL: Array<Migration> = arrayOf(
+        MIGRATION_1_2,
+        MIGRATION_2_3,
+        MIGRATION_3_4,
+        MIGRATION_4_5,
+        MIGRATION_5_6,
+        MIGRATION_6_7
+    )
 }

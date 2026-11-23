@@ -13,6 +13,7 @@ import fyi.morsel.data.notifications.MealReminderNotifications
 @Composable
 internal fun SettingsDestination(
     dependencies: AppDependencies,
+    onOpenGoals: () -> Unit,
     onOpenSignals: () -> Unit,
     onOpenMealNotifications: () -> Unit,
     onOpenAiSettings: () -> Unit,
@@ -26,7 +27,8 @@ internal fun SettingsDestination(
             npuCapabilityDetector = dependencies.npuCapabilityDetector,
             downloader = dependencies.gemmaModelDownloader,
             initialNotificationsAllowed = MealReminderNotifications.areNotificationsEnabled(context),
-            signalsPreferencesStore = dependencies.signalsPreferencesStore
+            signalsPreferencesStore = dependencies.signalsPreferencesStore,
+            goalRepository = dependencies.goalRepository
         )
     )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -42,6 +44,8 @@ internal fun SettingsDestination(
         notificationsBlocked = uiState.notificationsBlocked,
         aiStatus = uiState.aiStatus,
         signalsActionCollectionEnabled = uiState.signalsActionCollectionEnabled,
+        activeGoalCount = uiState.activeGoalCount,
+        onOpenGoals = if (dependencies.goalRepository != null) onOpenGoals else null,
         onOpenSignals = onOpenSignals,
         onOpenMealNotifications = onOpenMealNotifications,
         onOpenAiSettings = onOpenAiSettings,

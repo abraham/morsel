@@ -13,6 +13,7 @@ import fyi.morsel.data.ai.GemmaModelDownloader
 import fyi.morsel.data.ai.ModelDownloadState
 import fyi.morsel.data.ai.NpuCapability
 import fyi.morsel.data.ai.NpuCapabilityDetector
+import fyi.morsel.data.goals.GoalRepository
 import fyi.morsel.data.notifications.MealReminderStore
 import fyi.morsel.data.signals.InMemorySignalsPreferencesStore
 import fyi.morsel.data.signals.SignalsPreferencesStore
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -27,7 +29,8 @@ data class SettingsUiState(
     val enabledReminderCount: Int = 0,
     val notificationsBlocked: Boolean = false,
     val aiStatus: SettingsAiStatus = SettingsAiStatus.Checking,
-    val signalsActionCollectionEnabled: Boolean = true
+    val signalsActionCollectionEnabled: Boolean = true,
+    val activeGoalCount: Int = 0
 )
 
 class SettingsViewModel(
@@ -37,6 +40,7 @@ class SettingsViewModel(
     private val downloader: GemmaModelDownloader?,
     initialNotificationsAllowed: Boolean,
     private val signalsPreferencesStore: SignalsPreferencesStore = InMemorySignalsPreferencesStore(),
+    private val goalRepository: GoalRepository? = null,
     private val artifactResolver: (NpuCapability.Supported) -> GemmaModelArtifact? = AiModelCatalog::findForCapability
 ) : ViewModel() {
     private val notificationsAllowed = MutableStateFlow(initialNotificationsAllowed)
@@ -51,8 +55,9 @@ class SettingsViewModel(
         ) { schedule, allowed, aiPrefs -> Triple(schedule, allowed, aiPrefs) },
         downloader?.state ?: fallbackDownloadState,
         npuCapability,
-        signalsPreferencesStore.preferences
-    ) { (schedule, allowed, aiPrefs), downloadState, capability, signalsPrefs ->
+        signalsPreferencesStore.preferences,
+        goalRepository?.observeActiveGoalCount() ?: flowOf(0)
+    ) { (schedule, allowed, aiPrefs), downloadState, capability, signalsPrefs, activeGoalCount ->
         SettingsUiState(
             enabledReminderCount = schedule.enabledCount,
             notificationsBlocked = !allowed,
@@ -61,7 +66,8 @@ class SettingsViewModel(
                 downloadState = downloadState,
                 aiPreferences = aiPrefs
             ),
-            signalsActionCollectionEnabled = signalsPrefs.actionCollectionEnabled
+            signalsActionCollectionEnabled = signalsPrefs.actionCollectionEnabled,
+            activeGoalCount = activeGoalCount
         )
     }.stateIn(
         scope = viewModelScope,
@@ -131,7 +137,8 @@ class SettingsViewModel(
             npuCapabilityDetector: NpuCapabilityDetector,
             downloader: GemmaModelDownloader?,
             initialNotificationsAllowed: Boolean,
-            signalsPreferencesStore: SignalsPreferencesStore = InMemorySignalsPreferencesStore()
+            signalsPreferencesStore: SignalsPreferencesStore = InMemorySignalsPreferencesStore(),
+            goalRepository: GoalRepository? = null
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 SettingsViewModel(
@@ -140,7 +147,8 @@ class SettingsViewModel(
                     npuCapabilityDetector = npuCapabilityDetector,
                     downloader = downloader,
                     initialNotificationsAllowed = initialNotificationsAllowed,
-                    signalsPreferencesStore = signalsPreferencesStore
+                    signalsPreferencesStore = signalsPreferencesStore,
+                    goalRepository = goalRepository
                 )
             }
         }
