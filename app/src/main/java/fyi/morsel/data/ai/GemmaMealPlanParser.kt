@@ -5,7 +5,8 @@ import java.time.LocalDateTime
 /**
  * On-device natural-language meal-plan parser backed by a shared [GemmaEngineSession].
  */
-class GemmaMealPlanParser(private val session: GemmaEngineSession) : MealPlanAiParser {
+class GemmaMealPlanParser(private val session: GemmaEngineSession, private val promptStore: AiPromptStore) :
+    MealPlanAiParser {
     override suspend fun isAvailable(): Boolean = session.isAvailable()
 
     override suspend fun parse(input: String, now: LocalDateTime): MealPlanAiParseResult {
@@ -14,8 +15,8 @@ class GemmaMealPlanParser(private val session: GemmaEngineSession) : MealPlanAiP
 
         val rawOutput = session.generate(
             ready = ready,
-            systemInstruction = MealPlanAiPrompt.systemInstruction(now),
-            userPrompt = MealPlanAiPrompt.userPrompt(input),
+            systemInstruction = MealPlanAiPrompt.systemInstruction(promptStore, now),
+            userPrompt = MealPlanAiPrompt.userPrompt(promptStore, input),
             imageJpegs = emptyList(),
             maxOutputTokens = MealPlanAiPrompt.MAX_OUTPUT_TOKENS,
             temperature = MealPlanAiPrompt.TEMPERATURE,

@@ -29,14 +29,14 @@ class ShoppingListAiOrganizerTest {
     private val baseInstant = Instant.parse("2026-11-22T08:00:00Z")
 
     @Test
-    fun userPrompt_compactsRepeatedMultiDayMealsIntoCountedLines() {
+    fun userPrompt_compactsRepeatedMultiDayMealsIntoCountedLines() = runTest {
         val plans = listOf(
             plannedEntry(1L, today, EntrySlot.BREAKFAST, "Granola and yogurt", "Black coffee"),
             plannedEntry(2L, today.plusDays(1), EntrySlot.BREAKFAST, "Granola and yogurt", "Black coffee"),
             plannedEntry(3L, today, EntrySlot.DINNER, "Chicken Caesar salad")
         )
 
-        val prompt = ShoppingListAiPrompt.userPrompt(plans)
+        val prompt = ShoppingListAiPrompt.userPrompt(TestAiPromptStore.bundled(), plans)
         assertTrue(prompt.contains("2x BREAKFAST: Granola and yogurt; Black coffee"))
         assertTrue(prompt.contains("1x DINNER: Chicken Caesar salad"))
     }
@@ -156,7 +156,7 @@ class ShoppingListAiOrganizerTest {
             engineDispatcher = dispatcher,
             logWarning = { _, _ -> }
         )
-        val organizer = GemmaShoppingListOrganizer(session)
+        val organizer = GemmaShoppingListOrganizer(session, TestAiPromptStore.bundled(dispatcher))
         val plans = listOf(plannedEntry(1L, today, EntrySlot.DINNER, "Chicken Caesar salad"))
 
         // Before model file exists on disk -> unavailable.

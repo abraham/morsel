@@ -437,7 +437,7 @@ class MealLoggingUiTest {
         composeRule.onNodeWithContentDescription("Calendar view: Day. Change view").assertIsDisplayed()
         composeRule.onNodeWithText("Avocado toast").assertIsDisplayed()
 
-        // A long continuous pinch steps cleanly across both thresholds (Day -> Week -> Month).
+        // A long continuous pinch still moves only one zoom level (Day -> Week), never skipping to Month.
         composeRule.onNodeWithTag(CALENDAR_VIEWPORT_TEST_TAG).performTouchInput {
             val centerY = center.y
             pinch(
@@ -448,7 +448,32 @@ class MealLoggingUiTest {
             )
         }
         composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Calendar view: Week. Change view").assertIsDisplayed()
+
+        // A second pinch moves from Week -> Month, and a long continuous spread moves only one level (Month -> Week).
+        composeRule.onNodeWithTag(CALENDAR_VIEWPORT_TEST_TAG).performTouchInput {
+            val centerY = center.y
+            pinch(
+                start0 = Offset(center.x - 100f, centerY),
+                end0 = Offset(center.x - 70f, centerY),
+                start1 = Offset(center.x + 100f, centerY),
+                end1 = Offset(center.x + 70f, centerY)
+            )
+        }
+        composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("Calendar view: Month. Change view").assertIsDisplayed()
+
+        composeRule.onNodeWithTag(CALENDAR_VIEWPORT_TEST_TAG).performTouchInput {
+            val centerY = center.y
+            pinch(
+                start0 = Offset(center.x - 40f, centerY),
+                end0 = Offset(center.x - 180f, centerY),
+                start1 = Offset(center.x + 40f, centerY),
+                end1 = Offset(center.x + 180f, centerY)
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Calendar view: Week. Change view").assertIsDisplayed()
     }
 
     @Test

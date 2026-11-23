@@ -8,24 +8,19 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
 object PhotoAnalysisPrompt {
-    fun systemInstruction(locale: Locale): String {
+    suspend fun systemInstruction(promptStore: AiPromptStore, locale: Locale): String {
         val languageName = locale.getDisplayLanguage(Locale.ENGLISH).ifBlank { "English" }
-        return """
-            You identify food and drinks in meal log photos.
-            Respond ONLY with a single JSON object and no other text:
-            {"description":"<short plain phrase>","itemType":"FOOD"|"DRINK"|"UNKNOWN","confidence":"HIGH"|"MEDIUM"|"LOW"}
-            Rules:
-            - Write "description" in $languageName as one concise, natural phrase (under 120 characters), e.g. "Sourdough toast with avocado and poached eggs" or "Iced matcha latte".
-            - No calorie counts, no nutrition advice, no emojis, no markdown, no prefixes like "This photo shows".
-            - Set "itemType" to "DRINK" when the main subject is a beverage, "FOOD" for meals/snacks, or "UNKNOWN" if no food or drink is clearly visible.
-            - If no food or drink is clearly visible, return {"description":"","itemType":"UNKNOWN","confidence":"LOW"}.
-        """.trimIndent()
+        val template = promptStore.load(AiPromptAsset.PHOTO_ANALYSIS_SYSTEM)
+        return AiPromptTemplate.render(template, mapOf("language" to languageName))
     }
 
-    fun userPrompt(photoCount: Int): String = if (photoCount <= 1) {
-        "Describe the food or drink shown in this photo."
+    suspend fun userPrompt(promptStore: AiPromptStore, photoCount: Int): String = if (photoCount <= 1) {
+        AiPromptTemplate.render(promptStore.load(AiPromptAsset.PHOTO_ANALYSIS_USER_SINGLE))
     } else {
-        "Describe the food or drinks shown across these $photoCount photos as one concise meal description."
+        AiPromptTemplate.render(
+            promptStore.load(AiPromptAsset.PHOTO_ANALYSIS_USER_MULTI),
+            mapOf("photoCount" to photoCount.toString())
+        )
     }
 }
 

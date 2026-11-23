@@ -1,0 +1,2 @@
+Organize these upcoming planned meals into a grocery shopping list:
+{{meals}}

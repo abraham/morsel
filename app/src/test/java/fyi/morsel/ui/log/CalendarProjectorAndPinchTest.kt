@@ -244,6 +244,43 @@ class CalendarProjectorAndPinchTest {
         assertEquals(0.96f, monthZoomOut.visualScale, 0.001f)
     }
 
+    @Test
+    fun pinchStateMachine_limitsZoomToOneLevelPerPinchGesture() {
+        val afterOutStep = CalendarPinchStateMachine.evaluateStep(
+            currentLevel = CalendarZoomLevel.WEEK,
+            cumulativeScale = 0.4f,
+            alreadyCommittedInGesture = true
+        )
+        assertNull(afterOutStep.committedLevel)
+        assertNull(afterOutStep.previewTarget)
+        assertEquals(0f, afterOutStep.previewProgress, 0.001f)
+        assertEquals(1f, afterOutStep.visualScale, 0.001f)
+
+        val afterInStep = CalendarPinchStateMachine.evaluateStep(
+            currentLevel = CalendarZoomLevel.WEEK,
+            cumulativeScale = 2.0f,
+            alreadyCommittedInGesture = true
+        )
+        assertNull(afterInStep.committedLevel)
+        assertNull(afterInStep.previewTarget)
+        assertEquals(1f, afterInStep.visualScale, 0.001f)
+
+        assertNull(
+            CalendarPinchStateMachine.evaluateRelease(
+                currentLevel = CalendarZoomLevel.WEEK,
+                cumulativeScale = 0.5f,
+                alreadyCommittedInGesture = true
+            )
+        )
+        assertNull(
+            CalendarPinchStateMachine.evaluateRelease(
+                currentLevel = CalendarZoomLevel.WEEK,
+                cumulativeScale = 1.8f,
+                alreadyCommittedInGesture = true
+            )
+        )
+    }
+
     private fun entry(id: Long, type: ItemType, description: String, consumedAt: Instant) = LogEntry(
         id = id,
         uuid = "00000000-0000-4000-8000-%012d".format(id),

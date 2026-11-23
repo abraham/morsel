@@ -13,9 +13,11 @@ import fyi.morsel.data.RoomTransactionRunner
 import fyi.morsel.data.SavedPlaceRepository
 import fyi.morsel.data.StorageStatus
 import fyi.morsel.data.ai.AiPreferencesStore
+import fyi.morsel.data.ai.AiPromptStore
 import fyi.morsel.data.ai.AndroidDeviceHardwareInfoProvider
 import fyi.morsel.data.ai.AndroidDownloadManagerClient
 import fyi.morsel.data.ai.AndroidPhotoImagePreparer
+import fyi.morsel.data.ai.AssetAiPromptStore
 import fyi.morsel.data.ai.DefaultNpuCapabilityDetector
 import fyi.morsel.data.ai.GemmaEngineSession
 import fyi.morsel.data.ai.GemmaGoalParser
@@ -350,23 +352,28 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
         )
     }
 
+    val aiPromptStore: AiPromptStore by lazy {
+        AssetAiPromptStore(appContext)
+    }
+
     val photoAnalyzer: PhotoAnalyzer by lazy {
         GemmaPhotoAnalyzer(
             session = gemmaEngineSession,
-            imagePreparer = AndroidPhotoImagePreparer(photoStore)
+            imagePreparer = AndroidPhotoImagePreparer(photoStore),
+            promptStore = aiPromptStore
         )
     }
 
     val mealPlanAiParser: MealPlanAiParser by lazy {
-        GemmaMealPlanParser(session = gemmaEngineSession)
+        GemmaMealPlanParser(session = gemmaEngineSession, promptStore = aiPromptStore)
     }
 
     val shoppingListAiOrganizer: ShoppingListAiOrganizer by lazy {
-        GemmaShoppingListOrganizer(session = gemmaEngineSession)
+        GemmaShoppingListOrganizer(session = gemmaEngineSession, promptStore = aiPromptStore)
     }
 
     val goalAiParser: GoalAiParser by lazy {
-        GemmaGoalParser(session = gemmaEngineSession)
+        GemmaGoalParser(session = gemmaEngineSession, promptStore = aiPromptStore)
     }
 
     val storage = EncryptedStorage(

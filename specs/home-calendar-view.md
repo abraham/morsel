@@ -232,7 +232,7 @@ The calendar viewport wraps the `LazyColumn` with a dedicated multi-touch `point
      - Commits zoom-out (`DAY -> WEEK` or `WEEK -> MONTH`) when `cumulativeScale <= 0.78f` (or on pointer release when `cumulativeScale <= 0.86f`).
      - Commits zoom-in (`MONTH -> WEEK` or `WEEK -> DAY`) when `cumulativeScale >= 1.28f` (or on pointer release when `cumulativeScale >= 1.16f`).
      - Triggers subtle haptic feedback (`HapticFeedbackType.TextHandleMove` or `SegmentTick`) upon crossing a commit boundary.
-     - After committing a step, resets `cumulativeScale = 1.0f` so a long continuous pinch MAY step across two levels (`DAY -> WEEK -> MONTH`) cleanly if the user keeps pinching, or settle smoothly on release.
+     - Each pinch gesture commits at most one zoom level step (`DAY -> WEEK`, `WEEK -> MONTH`, `MONTH -> WEEK`, or `WEEK -> DAY`). After committing a step, further pinch movement within the same gesture is ignored (while continuing to consume pointer events until all fingers lift) so a long continuous pinch never skips across two levels; moving another level requires lifting and starting a new pinch.
    - On pointer release below the commit threshold, animates `cumulativeScale` smoothly back to `1.0f` with a spring curve (`Spring.DampingRatioNoBouncy`, `Spring.StiffnessMediumLow`).
 
 ### Focal-Date Scroll Anchoring

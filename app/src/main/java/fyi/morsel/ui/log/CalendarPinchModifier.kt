@@ -106,6 +106,7 @@ fun Modifier.calendarPinchToZoom(
             awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             var pinchEngaged = false
             var releaseEvaluated = false
+            var committedThisPinch = false
             var activeLevel = currentLevelState
             var cumulativeScale = 1f
             var focalAnchor: PinchFocalAnchor? = null
@@ -118,6 +119,7 @@ fun Modifier.calendarPinchToZoom(
                     if (!pinchEngaged) {
                         pinchEngaged = true
                         releaseEvaluated = false
+                        committedThisPinch = false
                         activeLevel = currentLevelState
                         cumulativeScale = 1f
                         pinchState.isPinching = true
@@ -125,26 +127,33 @@ fun Modifier.calendarPinchToZoom(
                         focalAnchor = resolveAnchorState(centroid.y)
                     }
 
-                    val zoom = event.calculateZoom()
-                    if (zoom.isFinite() && zoom > 0f && zoom != 1f) {
-                        cumulativeScale *= zoom
-                        val step = CalendarPinchStateMachine.evaluateStep(activeLevel, cumulativeScale)
-                        val committed = step.committedLevel
-                        if (committed != null) {
-                            activeLevel = committed
-                            cumulativeScale = step.nextCumulativeScale
-                            pinchState.previewTarget = null
-                            pinchState.previewProgress = 0f
-                            pinchState.snapVisualScale(1f)
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            val anchor = focalAnchor ?: resolveAnchorState(event.calculateCentroid(true).y)
-                            commitZoomState(committed, anchor)
-                        } else {
-                            cumulativeScale = step.nextCumulativeScale
-                            pinchState.previewTarget = step.previewTarget
-                            pinchState.previewProgress = step.previewProgress
-                            if (!context.isReducedMotionEnabled()) {
-                                pinchState.snapVisualScale(step.visualScale)
+                    if (!releaseEvaluated && !committedThisPinch) {
+                        val zoom = event.calculateZoom()
+                        if (zoom.isFinite() && zoom > 0f && zoom != 1f) {
+                            cumulativeScale *= zoom
+                            val step = CalendarPinchStateMachine.evaluateStep(
+                                currentLevel = activeLevel,
+                                cumulativeScale = cumulativeScale,
+                                alreadyCommittedInGesture = false
+                            )
+                            val committed = step.committedLevel
+                            if (committed != null) {
+                                committedThisPinch = true
+                                activeLevel = committed
+                                cumulativeScale = step.nextCumulativeScale
+                                pinchState.previewTarget = null
+                                pinchState.previewProgress = 0f
+                                pinchState.snapVisualScale(1f)
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                val anchor = focalAnchor ?: resolveAnchorState(event.calculateCentroid(true).y)
+                                commitZoomState(committed, anchor)
+                            } else {
+                                cumulativeScale = step.nextCumulativeScale
+                                pinchState.previewTarget = step.previewTarget
+                                pinchState.previewProgress = step.previewProgress
+                                if (!context.isReducedMotionEnabled()) {
+                                    pinchState.snapVisualScale(step.visualScale)
+                                }
                             }
                         }
                     }
@@ -156,9 +165,13 @@ fun Modifier.calendarPinchToZoom(
                 } else if (pinchEngaged) {
                     if (!releaseEvaluated) {
                         releaseEvaluated = true
-                        val committedOnRelease =
-                            CalendarPinchStateMachine.evaluateRelease(activeLevel, cumulativeScale)
+                        val committedOnRelease = CalendarPinchStateMachine.evaluateRelease(
+                            currentLevel = activeLevel,
+                            cumulativeScale = cumulativeScale,
+                            alreadyCommittedInGesture = committedThisPinch
+                        )
                         if (committedOnRelease != null) {
+                            committedThisPinch = true
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             val anchor = focalAnchor ?: resolveAnchorState(0f)
                             commitZoomState(committedOnRelease, anchor)

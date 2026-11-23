@@ -38,17 +38,15 @@ object GoalAiPrompt {
     const val MAX_OUTPUT_TOKENS = 160
     const val TEMPERATURE = 0.1
 
-    fun systemInstruction(today: LocalDate): String = """
-        You parse a user's habit goal phrase into structured SMART goal JSON.
-        Current local date: $today.
-        Respond ONLY with a single JSON object and no other text:
-        {"title":"<short title>","category":"ORIGIN"|"MEAL_SLOT_CONSISTENCY"|"EATING_WINDOW"|"KEYWORD_FREQUENCY"|"LOGGING_HABIT"|"PLAN_ADHERENCE","operator":"AT_MOST"|"AT_LEAST","targetCount":<1..99>,"targetUnit":"ENTRIES"|"ITEMS"|"DAYS","period":"DAILY"|"WEEKLY","origins":["HOMEMADE"|"PRE_MADE"|"TAKEOUT"|"DINING_OUT"]|null,"slot":"BREAKFAST"|"MORNING_SNACK"|"LUNCH"|"AFTERNOON_SNACK"|"DINNER"|null,"cutoffMinute":<0..1679>|null,"maxWindowMinutes":<60..1440>|null,"keyword":"<2..40 chars>"|null,"itemTypeFilter":"FOOD"|"DRINK"|null,"requireFlag":false,"endDate":"YYYY-MM-DD"|null}
-        Rules:
-        - Behavioral eating/drinking/logging goals only (never calories or weight).
-        - Use null for unused fields; no markdown, no explanations, no emojis.
-    """.trimIndent()
+    suspend fun systemInstruction(promptStore: AiPromptStore, today: LocalDate): String = AiPromptTemplate.render(
+        promptStore.load(AiPromptAsset.GOAL_SYSTEM),
+        mapOf("today" to today.toString())
+    )
 
-    fun userPrompt(input: String): String = "Parse this SMART goal request: ${input.trim()}"
+    suspend fun userPrompt(promptStore: AiPromptStore, input: String): String = AiPromptTemplate.render(
+        promptStore.load(AiPromptAsset.GOAL_USER),
+        mapOf("input" to input.trim())
+    )
 }
 
 object GoalAiResponseParser {

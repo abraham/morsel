@@ -41,24 +41,22 @@ object MealPlanAiPrompt {
      * System prompt for Tier 2 on-device meal plan parsing. Passes ONLY the current civil date,
      * weekday, and local wall-clock time — never past meals or user history.
      */
-    fun systemInstruction(now: LocalDateTime): String {
-        val dateIso = now.toLocalDate().toString()
-        val weekday = now.dayOfWeek.name
-        val timeIso = now.toLocalTime().truncatedTo(ChronoUnit.MINUTES).toString()
-        return """
-            You parse a user's short meal planning phrase into structured JSON.
-            Current local context: date=$dateIso, weekday=$weekday, time=$timeIso.
-            Respond ONLY with a single JSON object and no other text:
-            {"description":"<meal text or empty>","slot":"BREAKFAST"|"MORNING_SNACK"|"LUNCH"|"AFTERNOON_SNACK"|"DINNER"|null,"time":"HH:mm"|null,"mode":"SPAN"|"WEEKDAYS"|"SINGLE_DAY"|null,"startDate":"YYYY-MM-DD"|null,"dayCount":<1..30 or null>,"weekdays":["MONDAY",...]|null,"weekCount":<1..4 or null>}
-            Rules:
-            - Keep "description" concise and natural with no dates, times, or slot names.
-            - Use null for any field not specified or implied by the phrase.
-            - Cap dayCount at 30 and weekCount at 4.
-            - No markdown, no explanations, no emojis.
-        """.trimIndent()
+    suspend fun systemInstruction(promptStore: AiPromptStore, now: LocalDateTime): String {
+        val template = promptStore.load(AiPromptAsset.MEAL_PLAN_SYSTEM)
+        return AiPromptTemplate.render(
+            template,
+            mapOf(
+                "date" to now.toLocalDate().toString(),
+                "weekday" to now.dayOfWeek.name,
+                "time" to now.toLocalTime().truncatedTo(ChronoUnit.MINUTES).toString()
+            )
+        )
     }
 
-    fun userPrompt(input: String): String = "Parse this meal plan request: ${input.trim()}"
+    suspend fun userPrompt(promptStore: AiPromptStore, input: String): String = AiPromptTemplate.render(
+        promptStore.load(AiPromptAsset.MEAL_PLAN_USER),
+        mapOf("input" to input.trim())
+    )
 }
 
 object MealPlanAiResponseParser {

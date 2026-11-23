@@ -1,0 +1,1 @@
+Name only the food or drinks across these {{photoCount}} photos as one concise meal log entry.

@@ -2,6 +2,7 @@ package fyi.morsel.data.ai
 
 import fyi.morsel.data.ItemType
 import java.util.Locale
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -63,10 +64,15 @@ class PhotoAnalysisParserTest {
     }
 
     @Test
-    fun prompt_includesDeviceLanguageAndPhotoCount() {
-        val jaInstruction = PhotoAnalysisPrompt.systemInstruction(Locale.JAPANESE)
+    fun prompt_includesDeviceLanguageFoodOnlyFocusAndPhotoCount() = runTest {
+        val promptStore = TestAiPromptStore.bundled()
+        val jaInstruction = PhotoAnalysisPrompt.systemInstruction(promptStore, Locale.JAPANESE)
         assertTrue(jaInstruction.contains("Japanese"))
-        assertTrue(PhotoAnalysisPrompt.userPrompt(1).contains("this photo"))
-        assertTrue(PhotoAnalysisPrompt.userPrompt(3).contains("3 photos"))
+        assertTrue(jaInstruction.contains("Name ONLY the food or drink itself"))
+        assertTrue(jaInstruction.contains("hands"))
+        assertTrue(
+            PhotoAnalysisPrompt.userPrompt(promptStore, 1).contains("Name only the food or drink in this photo")
+        )
+        assertTrue(PhotoAnalysisPrompt.userPrompt(promptStore, 3).contains("3 photos"))
     }
 }
