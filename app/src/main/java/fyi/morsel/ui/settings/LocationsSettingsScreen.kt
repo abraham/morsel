@@ -577,7 +577,8 @@ private fun SavedPlaceEditorSheet(
     callbacks: LocationsSettingsCallbacks
 ) {
     val sheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden
+        SheetValue.Hidden,
+        setOf(SheetValue.Hidden, SheetValue.Expanded)
     )
     val context = LocalContext.current
     val activity = LocalActivity.current
@@ -605,7 +606,8 @@ private fun SavedPlaceEditorSheet(
 
     ModalBottomSheet(
         onDismissRequest = callbacks.onDismissEditor,
-        sheetState = sheetState
+        sheetState = sheetState,
+        dragHandle = null
     ) {
         ExcludeModalWindowFromAutofill()
         Column(
@@ -614,7 +616,7 @@ private fun SavedPlaceEditorSheet(
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .imePadding()
-                .padding(horizontal = 20.dp, vertical = 8.dp),
+                .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(

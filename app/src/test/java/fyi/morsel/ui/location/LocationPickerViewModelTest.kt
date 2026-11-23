@@ -11,6 +11,7 @@ import fyi.morsel.data.OsmElementType
 import fyi.morsel.data.RecordingTransactionRunner
 import fyi.morsel.data.SavedPlaceRepository
 import fyi.morsel.data.location.DeviceLocationResult
+import fyi.morsel.data.location.InMemoryLocationPreferencesStore
 import fyi.morsel.data.osm.LocationPrecision
 import fyi.morsel.data.osm.OsmCoordinate
 import fyi.morsel.data.osm.OsmGeocodingClient
@@ -18,6 +19,7 @@ import fyi.morsel.data.osm.OsmGeocodingResult
 import fyi.morsel.data.osm.OsmPlace
 import fyi.morsel.data.osm.OsmReverseRequest
 import fyi.morsel.data.osm.OsmSearchRequest
+import fyi.morsel.data.osm.OsmSettings
 import fyi.morsel.data.toEntryLocation
 import fyi.morsel.ui.MainDispatcherRule
 import java.time.Duration
@@ -206,7 +208,53 @@ class LocationPickerViewModelTest {
         assertTrue("No fix, so nothing to look up", geocoder.reverses.isEmpty())
     }
 
-    private fun viewModel() = LocationPickerViewModel(savedPlaceRepository, geocoder) { nextFix }
+    @Test
+    fun savedPlaceCustomLabel_overridesMatchedOsmLookupAndOfflineOnlyDisablesOnlineSearch() = runTest {
+        val prefs = InMemoryLocationPreferencesStore()
+        savedPlaceRepository.savePlace(
+            label = "Work",
+            address = "Valencia Street, San Francisco",
+            latitude = cafe.coordinate.latitude,
+            longitude = cafe.coordinate.longitude,
+            osmType = cafe.osmType,
+            osmId = cafe.osmId
+        )
+        val viewModel = LocationPickerViewModel(
+            savedPlaceRepository = savedPlaceRepository,
+            geocodingClient = geocoder,
+            deviceLocationProvider = { nextFix },
+            locationPreferencesStore = prefs
+        )
+        collect(viewModel)
+
+        assertTrue(viewModel.uiState.value.canSearch)
+        val resolvedSearch = viewModel.uiState.value.resolveDisplayLocation(cafe.toEntryLocation())
+        assertEquals("Work", resolvedSearch.label)
+        assertEquals(LocationSource.OSM_SEARCH, resolvedSearch.source)
+
+        val resolvedCurrent = viewModel.uiState.value.resolveDisplayLocation(
+            cafe.toEntryLocation(LocationSource.CURRENT_LOCATION)
+        )
+        assertEquals("Work", resolvedCurrent.label)
+        assertEquals(LocationSource.CURRENT_LOCATION, resolvedCurrent.source)
+
+        // Enabling offline-only mode hides search and skips reverse geocoding on current location.
+        prefs.setOfflineOnly(true)
+        assertFalse(viewModel.uiState.value.canSearch)
+
+        nextFix = DeviceLocationResult.Found(cafe.coordinate, LocationPrecision.FINE)
+        viewModel.useCurrentLocation()
+        assertTrue("Offline-only mode must not call reverse geocode", geocoder.reverses.isEmpty())
+        val found = viewModel.uiState.value.currentLocation as CurrentLocationState.Found
+        assertFalse(found.isLookingUp)
+        assertEquals(OsmSettings(offlineOnly = true), prefs.getSettings())
+    }
+
+    private fun viewModel() = LocationPickerViewModel(
+        savedPlaceRepository = savedPlaceRepository,
+        geocodingClient = geocoder,
+        deviceLocationProvider = { nextFix }
+    )
 
     private fun TestScope.collect(viewModel: LocationPickerViewModel) {
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }

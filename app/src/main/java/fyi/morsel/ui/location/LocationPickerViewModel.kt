@@ -12,6 +12,8 @@ import fyi.morsel.data.SavedPlace
 import fyi.morsel.data.SavedPlaceRepository
 import fyi.morsel.data.location.DeviceLocationProvider
 import fyi.morsel.data.location.DeviceLocationResult
+import fyi.morsel.data.location.InMemoryLocationPreferencesStore
+import fyi.morsel.data.location.LocationPreferencesStore
 import fyi.morsel.data.osm.LocationPrecision
 import fyi.morsel.data.osm.OsmBoundingBox
 import fyi.morsel.data.osm.OsmCoordinate
@@ -87,9 +89,22 @@ data class LocationPickerUiState(
     val savedPlaces: List<SavedPlace> = emptyList(),
     /** Recently used locations that aren't already saved places. */
     val recentLocations: List<EntryLocation> = emptyList(),
-    val savedKeys: Set<PlaceKey> = emptySet()
+    val savedKeys: Set<PlaceKey> = emptySet(),
+    val savedByKey: Map<PlaceKey, SavedPlace> = emptyMap()
 ) {
     fun isSaved(location: EntryLocation): Boolean = location.placeKey() in savedKeys
+
+    /**
+     * When [location] matches an existing [SavedPlace] by [PlaceKey], surfaces the user's custom
+     * label and saved address while keeping [location]'s source (e.g. `CURRENT_LOCATION`).
+     */
+    fun resolveDisplayLocation(location: EntryLocation): EntryLocation {
+        val matched = savedByKey[location.placeKey()] ?: return location
+        return location.copy(
+            label = matched.label,
+            address = matched.address ?: location.address
+        )
+    }
 }
 
 /**
@@ -99,7 +114,8 @@ data class LocationPickerUiState(
 class LocationPickerViewModel(
     private val savedPlaceRepository: SavedPlaceRepository?,
     private val geocodingClient: OsmGeocodingClient?,
-    private val deviceLocationProvider: DeviceLocationProvider?
+    private val deviceLocationProvider: DeviceLocationProvider?,
+    private val locationPreferencesStore: LocationPreferencesStore = InMemoryLocationPreferencesStore()
 ) : ViewModel() {
     private val query = MutableStateFlow("")
     private val recentLocations = MutableStateFlow<List<EntryLocation>>(emptyList())
@@ -109,7 +125,7 @@ class LocationPickerViewModel(
     private var locationJob: Job? = null
 
     private val initialState = LocationPickerUiState(
-        canSearch = geocodingClient != null,
+        canSearch = geocodingClient != null && !locationPreferencesStore.settings.value.offlineOnly,
         canUseCurrentLocation = deviceLocationProvider != null
     )
 
@@ -117,22 +133,29 @@ class LocationPickerViewModel(
         query,
         search,
         currentLocation,
-        savedPlaceRepository?.observeSavedPlaces() ?: flowOf(emptyList()),
-        recentLocations
-    ) { query, search, current, saved, recent ->
-        val savedKeys = saved.mapTo(HashSet()) { it.placeKey() }
+        combine(
+            savedPlaceRepository?.observeSavedPlaces() ?: flowOf(emptyList()),
+            recentLocations
+        ) { saved, recent -> saved to recent },
+        locationPreferencesStore.settings
+    ) { query, search, current, (saved, recent), osmSettings ->
+        val savedByKey = saved.associateBy { it.placeKey() }
+        val savedKeys = savedByKey.keys
         initialState.copy(
             query = query,
+            canSearch = geocodingClient != null && !osmSettings.offlineOnly,
             search = search,
             currentLocation = current,
             savedPlaces = saved,
             recentLocations = recent.filterNot { it.placeKey() in savedKeys },
-            savedKeys = savedKeys
+            savedKeys = savedKeys,
+            savedByKey = savedByKey
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), initialState)
 
     init {
         viewModelScope.launch {
+            locationPreferencesStore.getSettings()
             recentLocations.value = try {
                 savedPlaceRepository?.getRecentLocations().orEmpty()
             } catch (e: CancellationException) {
@@ -177,7 +200,7 @@ class LocationPickerViewModel(
                 is DeviceLocationResult.Found -> {
                     // Never keep more precision than the fix (or the permission) supports.
                     val coordinate = fix.coordinate.rounded(fix.precision)
-                    val client = geocodingClient
+                    val client = geocodingClient?.takeUnless { locationPreferencesStore.getSettings().offlineOnly }
                     currentLocation.value = CurrentLocationState.Found(
                         coordinate = coordinate,
                         precision = fix.precision,
@@ -252,9 +275,17 @@ class LocationPickerViewModel(
         fun factory(
             savedPlaceRepository: SavedPlaceRepository?,
             geocodingClient: OsmGeocodingClient?,
-            deviceLocationProvider: DeviceLocationProvider?
+            deviceLocationProvider: DeviceLocationProvider?,
+            locationPreferencesStore: LocationPreferencesStore = InMemoryLocationPreferencesStore()
         ): ViewModelProvider.Factory = viewModelFactory {
-            initializer { LocationPickerViewModel(savedPlaceRepository, geocodingClient, deviceLocationProvider) }
+            initializer {
+                LocationPickerViewModel(
+                    savedPlaceRepository = savedPlaceRepository,
+                    geocodingClient = geocodingClient,
+                    deviceLocationProvider = deviceLocationProvider,
+                    locationPreferencesStore = locationPreferencesStore
+                )
+            }
         }
     }
 }
