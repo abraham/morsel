@@ -92,4 +92,43 @@ class SavedPlaceRepositoryTest {
         assertNull(savedPlaceRepository.getSavedPlace(placeId))
         assertEquals("Home", entryRepository.getEntry(entryId)!!.location!!.label)
     }
+
+    @Test
+    fun deleteReturningRestoreAndFindDuplicate_preserveAllFieldsAndRespectExclusions() = runTest {
+        val cafeId = savedPlaceRepository.savePlace(
+            label = "Ritual Coffee",
+            address = "Valencia Street, San Francisco",
+            latitude = 37.75645,
+            longitude = -122.42142,
+            osmType = OsmElementType.NODE,
+            osmId = 4242L
+        )
+        val homeId = savedPlaceRepository.savePlace(label = "Home")
+
+        // Duplicate detection matches OSM identity even under a different label, and matches label-only places case-insensitively.
+        val osmKey = PlaceKey.Osm(OsmElementType.NODE, 4242L)
+        assertEquals(cafeId, savedPlaceRepository.findDuplicate(osmKey)?.id)
+        assertNull(savedPlaceRepository.findDuplicate(osmKey, excludePlaceId = cafeId))
+
+        val homeKey = PlaceKey.of("  HOME ", null, null, null, null)
+        assertEquals(homeId, savedPlaceRepository.findDuplicate(homeKey)?.id)
+        assertNull(savedPlaceRepository.findDuplicate(homeKey, excludePlaceId = homeId))
+
+        // Delete returning snapshot + restore preserves label, address, coordinates, OSM identity, and timestamps.
+        val deleted = savedPlaceRepository.deleteSavedPlaceReturning(cafeId)!!
+        assertEquals("Ritual Coffee", deleted.label)
+        assertNull(savedPlaceRepository.getSavedPlace(cafeId))
+        assertNull(savedPlaceRepository.deleteSavedPlaceReturning(cafeId))
+
+        val restoredId = savedPlaceRepository.restoreSavedPlace(deleted)
+        val restored = savedPlaceRepository.getSavedPlace(restoredId)!!
+        assertEquals(deleted.label, restored.label)
+        assertEquals(deleted.address, restored.address)
+        assertEquals(deleted.latitude, restored.latitude)
+        assertEquals(deleted.longitude, restored.longitude)
+        assertEquals(deleted.osmType, restored.osmType)
+        assertEquals(deleted.osmId, restored.osmId)
+        assertEquals(deleted.createdAt, restored.createdAt)
+        assertEquals(deleted.updatedAt, restored.updatedAt)
+    }
 }

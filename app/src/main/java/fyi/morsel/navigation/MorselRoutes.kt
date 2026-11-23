@@ -61,6 +61,9 @@ data object MealNotificationsRoute
 @Serializable
 data object AiSettingsRoute
 
+@Serializable
+data object LocationsSettingsRoute
+
 /**
  * Typed wrapper around the [SavedStateHandle] keys used to pass opaque captured photo file names
  * from [CaptureRoute] back to an existing [EditorRoute].

@@ -20,7 +20,7 @@ The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHOULD**, **SHO
 
 ## 2. Complete Route & Screen Map
 
-The diagram below captures every entry point, the pre-navigation encrypted storage gate, all 11 `NavHost` routes, back-stack policies, cross-screen handoffs, in-screen modal overlays, and external system exits.
+The diagram below captures every entry point, the pre-navigation encrypted storage gate, all 12 `NavHost` routes, back-stack policies, cross-screen handoffs, in-screen modal overlays, and external system exits.
 
 ```mermaid
 flowchart TD
@@ -65,6 +65,7 @@ flowchart TD
             GoalEditor["GoalEditorRoute<br/>GoalEditorScreen<br/>Dialogs: Discard, End Date Picker"]
             MealNotifs["MealNotificationsRoute<br/>MealNotificationsScreen<br/>Dialog: Time Picker<br/>System: POST_NOTIFICATIONS, OS Settings"]
             AiSettings["AiSettingsRoute<br/>AiSettingsScreen<br/>Dialogs: Metered Network, Delete Model"]
+            LocationsSettings["LocationsSettingsRoute<br/>LocationsSettingsScreen<br/>Sheet: SavedPlaceEditorSheet<br/>Dialog: Geocoding Server<br/>System: Location Perm, App Settings"]
         end
 
         %% Reminder Resolver (inside MorselApp)
@@ -101,6 +102,7 @@ flowchart TD
     %% Settings & Insights Tree
     Settings -- "Goals<br/>(launchSingleTop)" --> Goals
     Settings -- "Signals<br/>(launchSingleTop)" --> Signals
+    Settings -- "Locations<br/>(launchSingleTop)" --> LocationsSettings
     Settings -- "Meal reminders<br/>(launchSingleTop)" --> MealNotifs
     Settings -- "On-device AI<br/>(launchSingleTop)" --> AiSettings
     Signals -- "Goals summary card<br/>(launchSingleTop)" --> Goals
@@ -152,6 +154,7 @@ All routes are defined in [`MorselRoutes.kt`](../app/src/main/java/fyi/morsel/na
 | `GoalEditorRoute`        | [`GoalEditorDestination`](../app/src/main/java/fyi/morsel/ui/goals/GoalEditorDestination.kt) / [`GoalEditorScreen`](../app/src/main/java/fyi/morsel/ui/goals/GoalEditorScreen.kt)                                   | `goalId: Long? = null`                                                                                                                                                                                                                                                                   | If `goalRepository == null`, immediately pops back. Emits `NotFound` if `goalId` is missing.                 |
 | `MealNotificationsRoute` | [`MealNotificationsDestination`](../app/src/main/java/fyi/morsel/ui/settings/MealNotificationsDestination.kt) / [`MealNotificationsScreen`](../app/src/main/java/fyi/morsel/ui/settings/MealNotificationsScreen.kt) | None (`data object`).                                                                                                                                                                                                                                                                    | Always available.                                                                                            |
 | `AiSettingsRoute`        | [`AiSettingsDestination`](../app/src/main/java/fyi/morsel/ui/settings/AiSettingsDestination.kt) / [`AiSettingsScreen`](../app/src/main/java/fyi/morsel/ui/settings/AiSettingsScreen.kt)                             | None (`data object`).                                                                                                                                                                                                                                                                    | Always available; shows device NPU capability status natively.                                               |
+| `LocationsSettingsRoute` | [`LocationsSettingsDestination`](../app/src/main/java/fyi/morsel/ui/settings/LocationsSettingsDestination.kt) / [`LocationsSettingsScreen`](../app/src/main/java/fyi/morsel/ui/settings/LocationsSettingsScreen.kt) | None (`data object`).                                                                                                                                                                                                                                                                    | If `savedPlaceRepository == null`, immediately pops back.                                                    |
 
 ### 4.2 Parameter Safety Rules
 
@@ -218,7 +221,7 @@ sequenceDiagram
 
 ### 5.3 Settings, Signals & Goals Hierarchy
 
-- All hub-to-subpage transitions under Settings (`SettingsRoute`, `SignalsRoute`, `GoalsRoute`, `MealNotificationsRoute`, `AiSettingsRoute`) MUST use `launchSingleTop = true`.
+- All hub-to-subpage transitions under Settings (`SettingsRoute`, `SignalsRoute`, `GoalsRoute`, `LocationsSettingsRoute`, `MealNotificationsRoute`, `AiSettingsRoute`) MUST use `launchSingleTop = true`.
 - `GoalsRoute` is reachable from two parents:
   - `SettingsRoute -> GoalsRoute`
   - `SettingsRoute -> SignalsRoute -> GoalsRoute` (via the Signals Goals summary card)
@@ -254,7 +257,7 @@ When `logFoodTrigger > 0` inside [`MorselApp`](../app/src/main/java/fyi/morsel/M
 
 1. **Signal recording:** If `logFoodSlot != null`, records `SignalEventDraft.reminderTapped(...)` (respecting the user's Signals toggle).
 2. **Non-interruption guard (`canOpenFrom`):** [`ReminderDestinationResolver.canOpenFrom`](../app/src/main/java/fyi/morsel/navigation/ReminderDestinationResolver.kt) is checked both _before_ and _after_ the suspending database lookup.
-   - **Allowed current destinations:** `null`, `LogRoute`, `SettingsRoute`, `SignalsRoute`, `GoalsRoute`, `ShoppingListRoute`, `MealNotificationsRoute`, `AiSettingsRoute`.
+   - **Allowed current destinations:** `null`, `LogRoute`, `SettingsRoute`, `SignalsRoute`, `GoalsRoute`, `ShoppingListRoute`, `LocationsSettingsRoute`, `MealNotificationsRoute`, `AiSettingsRoute`.
    - **Blocked current destinations:** `CaptureRoute`, `EditorRoute`, `PlanMealRoute`, `GoalEditorRoute`. If the user is actively capturing photos, editing an entry, planning a meal, or editing a goal, the reminder trigger is consumed as a no-op so unsaved work is never disrupted.
 3. **Planned meal matching:** Queries `plannedEntryRepository.getNextPlannedForDateAndSlot(today, slot)` in the device's current `ZoneId` (ignoring non-cancellation exceptions gracefully).
 4. **Target resolution & stack normalization:**
@@ -293,6 +296,7 @@ Modal bottom sheets, dialogs, lightboxes, and Android system activities are **no
 | `GoalEditorScreen`        | Discard changes `AlertDialog`, Custom end-date `DatePickerDialog`.                                                                                                                                                                                                                   | None.                                                                                                 |
 | `MealNotificationsScreen` | Slot time picker `AlertDialog`.                                                                                                                                                                                                                                                      | `RequestPermission(POST_NOTIFICATIONS)`, `openAppNotificationSettings()`, `openExactAlarmSettings()`. |
 | `AiSettingsScreen`        | Metered-network download warning `AlertDialog`, Delete-model confirmation `AlertDialog`.                                                                                                                                                                                             | None (model download runs via system `DownloadManager` in background).                                |
+| `LocationsSettingsScreen` | `SavedPlaceEditorSheet` (`ModalBottomSheet`), `GeocodingServerDialog` (`AlertDialog`).                                                                                                                                                                                               | `RequestMultiplePermissions(COARSE/FINE_LOCATION)`, `openAppSettings()`.                              |
 
 ---
 

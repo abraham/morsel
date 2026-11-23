@@ -24,6 +24,8 @@ import fyi.morsel.data.db.PlannedEntryItemEntity
 import fyi.morsel.data.db.ShoppingListItemEntity
 import fyi.morsel.data.db.ShoppingListStateEntity
 import fyi.morsel.data.db.SignalEventEntity
+import fyi.morsel.data.location.SharedPreferencesLocationPreferencesStore
+import fyi.morsel.data.osm.OsmSettings
 import fyi.morsel.data.photo.TinkStreamingPhotoCipher
 import fyi.morsel.data.signals.SharedPreferencesSignalsPreferencesStore
 import fyi.morsel.data.signals.SignalEventType
@@ -409,6 +411,63 @@ class EncryptedStorageAndroidTest {
             val freshHistory = RoomPersonalFoodHistorySource(database().foodHistoryDao())
             assertTrue(freshHistory.observePersonalHistory().first().isEmpty())
             assertEquals(AutocompletePreferences(bundledCatalogEnabled = true), prefsStore.getPreferences())
+            assertTrue(rawPrefs.all.isEmpty())
+        } finally {
+            context.deleteSharedPreferences(prefsName)
+        }
+    }
+
+    @Test
+    fun locations_resetClearsPrefsAndSavedPlacesWithZeroPlaintextLeak() = runTest {
+        val prefsName = "location_reset_prefs_${UUID.randomUUID()}"
+        try {
+            val prefsStore = SharedPreferencesLocationPreferencesStore(context, prefsName = prefsName)
+            prefsStore.setOfflineOnly(true)
+            prefsStore.setGeocodingBaseUrl("https://osm.example.org/nominatim")
+
+            val rawPrefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+            assertEquals(setOf("offline_only", "geocoding_base_url"), rawPrefs.all.keys)
+
+            storage.check()
+            assertEquals(StorageStatus.Ready, storage.status.value)
+
+            val secretLabel = "SecretHideoutBistro99"
+            val secretAddress = "742 Evergreen Terrace"
+            val placeRepo = SavedPlaceRepository(database().savedPlaceDao(), RoomTransactionRunner(database()))
+            placeRepo.savePlace(label = secretLabel, address = secretAddress)
+            assertEquals(listOf(secretLabel), placeRepo.observeSavedPlaces().first().map { it.label })
+
+            // Verify zero plaintext saved place labels or addresses leak into morsel.db, shared_prefs, or filesDir.
+            val dbBytes = fixture.databaseFile.readBytes().toString(Charsets.ISO_8859_1)
+            assertFalse("Plaintext '$secretLabel' leaked into morsel.db", dbBytes.contains(secretLabel))
+            assertFalse("Plaintext '$secretAddress' leaked into morsel.db", dbBytes.contains(secretAddress))
+
+            val sharedPrefsDir = File(context.applicationInfo.dataDir, "shared_prefs")
+            val filesToScan = sharedPrefsDir.listFiles().orEmpty().toList() +
+                context.filesDir.walkTopDown().filter { it.isFile }.toList()
+            filesToScan.forEach { file ->
+                val content = file.readBytes().toString(Charsets.ISO_8859_1)
+                assertFalse("Plaintext '$secretLabel' leaked into ${file.name}", content.contains(secretLabel))
+                assertFalse("Plaintext '$secretAddress' leaked into ${file.name}", content.contains(secretAddress))
+            }
+
+            val keyProvider = fixture.databaseKeyProvider()
+            val resetStorage = EncryptedStorage(
+                openDatabase = { database(keyProvider).openHelper.writableDatabase },
+                loadPhotoKeys = {},
+                wipe = {
+                    closeDatabase()
+                    context.deleteDatabase(fixture.databaseName)
+                    keyProvider.destroy()
+                    prefsStore.clear()
+                }
+            )
+            resetStorage.reset()
+
+            assertEquals(StorageStatus.Ready, resetStorage.status.value)
+            val freshPlaceRepo = SavedPlaceRepository(database().savedPlaceDao(), RoomTransactionRunner(database()))
+            assertTrue(freshPlaceRepo.observeSavedPlaces().first().isEmpty())
+            assertEquals(OsmSettings(), prefsStore.getSettings())
             assertTrue(rawPrefs.all.isEmpty())
         } finally {
             context.deleteSharedPreferences(prefsName)

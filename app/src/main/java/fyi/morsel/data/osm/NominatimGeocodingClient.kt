@@ -30,7 +30,7 @@ import kotlinx.coroutines.withContext
  */
 class NominatimGeocodingClient(
     private val transport: OsmHttpTransport,
-    private val settings: () -> OsmSettings,
+    private val settings: suspend () -> OsmSettings,
     private val userAgent: String,
     private val locale: () -> Locale = { Locale.getDefault() },
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,

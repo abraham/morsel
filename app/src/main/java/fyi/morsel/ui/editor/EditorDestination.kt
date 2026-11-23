@@ -144,7 +144,8 @@ internal fun EditorDestination(
             factory = LocationPickerViewModel.factory(
                 savedPlaceRepository = dependencies.savedPlaceRepository,
                 geocodingClient = dependencies.geocodingClient,
-                deviceLocationProvider = dependencies.deviceLocationProvider
+                deviceLocationProvider = dependencies.deviceLocationProvider,
+                locationPreferencesStore = dependencies.locationPreferencesStore
             )
         )
         val pickerState by pickerViewModel.uiState.collectAsStateWithLifecycle()

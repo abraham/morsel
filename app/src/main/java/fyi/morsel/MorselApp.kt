@@ -22,6 +22,7 @@ import fyi.morsel.navigation.CapturedPhotosNavResult
 import fyi.morsel.navigation.EditorRoute
 import fyi.morsel.navigation.GoalEditorRoute
 import fyi.morsel.navigation.GoalsRoute
+import fyi.morsel.navigation.LocationsSettingsRoute
 import fyi.morsel.navigation.LogHandoffViewModel
 import fyi.morsel.navigation.LogRoute
 import fyi.morsel.navigation.MealNotificationsRoute
@@ -39,6 +40,7 @@ import fyi.morsel.ui.goals.GoalsDestination
 import fyi.morsel.ui.log.LogDestination
 import fyi.morsel.ui.plan.PlanMealDestination
 import fyi.morsel.ui.settings.AiSettingsDestination
+import fyi.morsel.ui.settings.LocationsSettingsDestination
 import fyi.morsel.ui.settings.MealNotificationsDestination
 import fyi.morsel.ui.settings.SettingsDestination
 import fyi.morsel.ui.shopping.ShoppingListDestination
@@ -167,6 +169,11 @@ fun MorselApp(
                         launchSingleTop = true
                     }
                 },
+                onOpenLocations = {
+                    navController.navigate(LocationsSettingsRoute) {
+                        launchSingleTop = true
+                    }
+                },
                 onOpenMealNotifications = {
                     navController.navigate(MealNotificationsRoute) {
                         launchSingleTop = true
@@ -240,6 +247,13 @@ fun MorselApp(
 
         composable<AiSettingsRoute> {
             AiSettingsDestination(
+                dependencies = dependencies,
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable<LocationsSettingsRoute> {
+            LocationsSettingsDestination(
                 dependencies = dependencies,
                 onNavigateBack = { navController.popBackStack() }
             )

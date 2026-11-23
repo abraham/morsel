@@ -204,6 +204,7 @@ private fun LocationPickerContent(
                 item(key = "current") {
                     CurrentLocationRow(
                         state = uiState.currentLocation,
+                        resolveDisplayLocation = uiState::resolveDisplayLocation,
                         onUseCurrentLocation = onUseCurrentLocation,
                         onLocationPermissionDenied = onLocationPermissionDenied,
                         onSelect = onSelect
@@ -234,10 +235,10 @@ private fun LocationPickerContent(
                         }
                     }
                     items(search.places, key = { "result_${it.osmType}_${it.osmId}" }) { place ->
-                        val location = place.toEntryLocation()
+                        val location = uiState.resolveDisplayLocation(place.toEntryLocation())
                         PlaceRow(
-                            title = place.label,
-                            subtitle = place.address,
+                            title = location.label,
+                            subtitle = location.address,
                             leading = { Icon(imageVector = Icons.Filled.Place, contentDescription = null) },
                             onClick = { onSelect(location) },
                             saved = uiState.isSaved(location),
@@ -291,6 +292,7 @@ private fun LocationPickerContent(
 @Composable
 private fun CurrentLocationRow(
     state: CurrentLocationState,
+    resolveDisplayLocation: (EntryLocation) -> EntryLocation,
     onUseCurrentLocation: () -> Unit,
     onLocationPermissionDenied: (Boolean) -> Unit,
     onSelect: (EntryLocation) -> Unit
@@ -326,15 +328,16 @@ private fun CurrentLocationRow(
     }
 
     if (state is CurrentLocationState.Found) {
+        val resolved = resolveDisplayLocation(state.toEntryLocation())
         PlaceRow(
-            title = state.nearbyPlace?.label ?: state.coordinate.displayLabel(),
+            title = resolved.label,
             subtitle = when {
                 state.isLookingUp -> stringResource(R.string.location_picker_current_location_looking_up)
-                state.nearbyPlace?.address != null -> state.nearbyPlace.address
+                resolved.address != null -> resolved.address
                 else -> stringResource(R.string.location_picker_current_location_found)
             },
             leading = locationIcon,
-            onClick = { onSelect(state.toEntryLocation()) }
+            onClick = { onSelect(resolved) }
         )
         return
     }

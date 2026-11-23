@@ -20,6 +20,8 @@ import fyi.morsel.data.autocomplete.FoodAutocompleteRepository
 import fyi.morsel.data.autocomplete.InMemoryAutocompletePreferencesStore
 import fyi.morsel.data.goals.GoalRepository
 import fyi.morsel.data.location.DeviceLocationProvider
+import fyi.morsel.data.location.InMemoryLocationPreferencesStore
+import fyi.morsel.data.location.LocationPreferencesStore
 import fyi.morsel.data.notifications.InMemoryMealReminderStore
 import fyi.morsel.data.notifications.MealReminderScheduler
 import fyi.morsel.data.notifications.MealReminderStore
@@ -61,6 +63,7 @@ data class AppDependencies(
     // Null hides place search (e.g. in tests); offline-only mode is enforced by the client itself.
     val geocodingClient: OsmGeocodingClient? = null,
     val deviceLocationProvider: DeviceLocationProvider? = null,
+    val locationPreferencesStore: LocationPreferencesStore = InMemoryLocationPreferencesStore(),
     val mealReminderStore: MealReminderStore = InMemoryMealReminderStore(),
     val mealReminderScheduler: MealReminderScheduler? = null,
     val npuCapabilityDetector: NpuCapabilityDetector = UnsupportedNpuCapabilityDetector,
