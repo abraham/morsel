@@ -41,6 +41,8 @@ abstract class MorselDatabase : RoomDatabase() {
 
     abstract fun goalDao(): GoalDao
 
+    abstract fun foodHistoryDao(): FoodHistoryDao
+
     private var keying: SqlCipherKeying? = null
 
     /**
