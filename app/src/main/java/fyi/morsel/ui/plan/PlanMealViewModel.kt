@@ -21,6 +21,7 @@ import fyi.morsel.data.ai.MealPlanAiParser
 import fyi.morsel.data.autocomplete.ActiveClauseParser
 import fyi.morsel.data.autocomplete.FoodAutocompleteQueryContext
 import fyi.morsel.data.autocomplete.FoodAutocompleteRepository
+import fyi.morsel.data.autocomplete.FoodAutocompleteRequest
 import fyi.morsel.data.autocomplete.FoodAutocompleteSuggestion
 import fyi.morsel.data.autocomplete.FoodAutocompleteSurface
 import fyi.morsel.data.notifications.InMemoryMealReminderStore
@@ -195,11 +196,10 @@ class PlanMealViewModel(
         observeAutocomplete()
     }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     private fun observeAutocomplete() {
         val repo = foodAutocompleteRepository ?: return
         viewModelScope.launch {
-            combine(
+            val requestFlow = combine(
                 _uiState.map { state -> Triple(state.items, state.slot, state.isSaving || state.isLoading) }
                     .distinctUntilChanged(),
                 focusedItemIndex,
@@ -212,10 +212,9 @@ class PlanMealViewModel(
                 ) {
                     null
                 } else {
-                    Triple(
-                        focusedIndex,
-                        item.description,
-                        FoodAutocompleteQueryContext(
+                    FoodAutocompleteRequest(
+                        query = item.description,
+                        context = FoodAutocompleteQueryContext(
                             itemType = item.itemType,
                             slot = slot,
                             surface = FoodAutocompleteSurface.MEAL_PLAN,
@@ -223,21 +222,16 @@ class PlanMealViewModel(
                         )
                     )
                 }
-            }.distinctUntilChanged().flatMapLatest { request ->
-                if (request == null) {
-                    flowOf<Pair<Int?, List<FoodAutocompleteSuggestion>>>(null to emptyList())
-                } else {
-                    val (index, query, context) = request
-                    repo.observeSuggestions(flowOf(query), flowOf(context))
-                        .map { suggestions -> index to suggestions }
-                }
-            }.collect { (index, suggestions) ->
+            }
+
+            repo.observeSuggestionsFor(requestFlow).collect { suggestions ->
+                val activeIndex = if (suggestions.isEmpty()) null else focusedItemIndex.value
                 _uiState.update { state ->
-                    if (state.autocompleteItemIndex == index && state.autocompleteSuggestions == suggestions) {
+                    if (state.autocompleteItemIndex == activeIndex && state.autocompleteSuggestions == suggestions) {
                         state
                     } else {
                         state.copy(
-                            autocompleteItemIndex = index,
+                            autocompleteItemIndex = activeIndex,
                             autocompleteSuggestions = suggestions
                         )
                     }

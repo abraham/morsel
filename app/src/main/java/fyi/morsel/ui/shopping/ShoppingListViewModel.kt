@@ -11,6 +11,7 @@ import fyi.morsel.data.ai.ShoppingListAiOrganizer
 import fyi.morsel.data.ai.ShoppingListAiResult
 import fyi.morsel.data.autocomplete.FoodAutocompleteQueryContext
 import fyi.morsel.data.autocomplete.FoodAutocompleteRepository
+import fyi.morsel.data.autocomplete.FoodAutocompleteRequest
 import fyi.morsel.data.autocomplete.FoodAutocompleteSuggestion
 import fyi.morsel.data.autocomplete.FoodAutocompleteSurface
 import fyi.morsel.data.shopping.OrganizedShoppingList
@@ -108,6 +109,7 @@ class ShoppingListViewModel(
     private val timeContext = MutableStateFlow(ShoppingTimeContext(zoneId = initialZoneId, revision = 0L))
     private val transientState = MutableStateFlow(ShoppingTransientState())
     private val manualQueryFlow = MutableStateFlow("")
+    private val manualInputFocused = MutableStateFlow(false)
     private val suppressedManualQuery = MutableStateFlow<String?>(null)
 
     private var latestUpcomingPlans: List<PlannedEntry> = emptyList()
@@ -199,39 +201,44 @@ class ShoppingListViewModel(
         observeManualAutocomplete()
     }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     private fun observeManualAutocomplete() {
         val repo = foodAutocompleteRepository ?: return
         viewModelScope.launch {
-            combine(manualQueryFlow, suppressedManualQuery) { query, suppressed ->
+            val requestFlow = combine(
+                manualQueryFlow,
+                manualInputFocused,
+                suppressedManualQuery
+            ) { query, focused, suppressed ->
                 val trimmed = query.trim()
-                if (trimmed.length < 2 || (suppressed != null && suppressed == query)) null else query
-            }.distinctUntilChanged().flatMapLatest { activeQuery ->
-                if (activeQuery == null) {
-                    flowOf(emptyList())
+                if (!focused || trimmed.length < 2 || (suppressed != null && suppressed == query)) {
+                    null
                 } else {
-                    repo.observeSuggestions(
-                        queryFlow = flowOf(activeQuery),
-                        contextFlow = flowOf(
-                            FoodAutocompleteQueryContext(
-                                itemType = null,
-                                slot = null,
-                                surface = FoodAutocompleteSurface.SHOPPING_LIST,
-                                limit = FoodAutocompleteQueryContext.DEFAULT_LIMIT
-                            )
+                    FoodAutocompleteRequest(
+                        query = query,
+                        context = FoodAutocompleteQueryContext(
+                            itemType = null,
+                            slot = null,
+                            surface = FoodAutocompleteSurface.SHOPPING_LIST,
+                            limit = FoodAutocompleteQueryContext.DEFAULT_LIMIT
                         )
                     )
                 }
-            }.collect { suggestions ->
+            }
+            repo.observeSuggestionsFor(requestFlow).collect { suggestions ->
                 transientState.update { it.copy(autocompleteSuggestions = suggestions) }
             }
         }
+    }
+
+    fun onManualInputFocusChanged(focused: Boolean) {
+        manualInputFocused.value = focused
     }
 
     fun onManualInputQueryChange(query: String) {
         if (suppressedManualQuery.value != query) {
             suppressedManualQuery.value = null
         }
+        manualInputFocused.value = true
         manualQueryFlow.value = query
     }
 

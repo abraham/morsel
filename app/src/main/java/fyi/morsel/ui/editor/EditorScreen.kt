@@ -121,6 +121,7 @@ import fyi.morsel.ui.common.FoodAutocompletePanel
 import fyi.morsel.ui.common.IncognitoTextInput
 import fyi.morsel.ui.common.MaxContentWidth
 import fyi.morsel.ui.common.labelRes
+import fyi.morsel.ui.common.rememberSyncedTextFieldValue
 import fyi.morsel.ui.theme.MorselTheme
 import java.time.Clock
 import java.time.Instant
@@ -701,10 +702,14 @@ private fun EditorItemFields(
         )
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val (descriptionValue, onDescriptionValueChange) = rememberSyncedTextFieldValue(
+                text = item.description,
+                onTextChange = onDescriptionChange
+            )
             IncognitoTextInput {
                 OutlinedTextField(
-                    value = item.description,
-                    onValueChange = onDescriptionChange,
+                    value = descriptionValue,
+                    onValueChange = onDescriptionValueChange,
                     label = {
                         Text(
                             text = stringResource(

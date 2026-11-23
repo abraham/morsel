@@ -19,18 +19,51 @@ import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fyi.morsel.R
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.autocomplete.FoodAutocompleteSource
 import fyi.morsel.data.autocomplete.FoodAutocompleteSuggestion
+
+/**
+ * Keeps an in-memory [TextFieldValue] synchronized with an external [text] state while preserving
+ * the user's cursor during manual typing and moving the cursor to the end whenever [text] is
+ * replaced externally (such as selecting an autocomplete suggestion or applying AI prefill).
+ */
+@Composable
+fun rememberSyncedTextFieldValue(
+    text: String,
+    onTextChange: (String) -> Unit
+): Pair<TextFieldValue, (TextFieldValue) -> Unit> {
+    var fieldValue by remember { mutableStateOf(TextFieldValue(text = text, selection = TextRange(text.length))) }
+    if (fieldValue.text != text) {
+        fieldValue = TextFieldValue(text = text, selection = TextRange(text.length))
+    }
+    val onValueChange: (TextFieldValue) -> Unit = { updated ->
+        fieldValue = updated
+        if (updated.text != text) {
+            onTextChange(updated.text)
+        }
+    }
+    return fieldValue to onValueChange
+}
 
 /**
  * Inline, non-focus-stealing Material 3 suggestion panel rendered directly below an active food
@@ -44,8 +77,18 @@ fun FoodAutocompletePanel(
     contextItemType: ItemType? = null
 ) {
     if (suggestions.isEmpty()) return
+    val availableState = pluralStringResource(
+        R.plurals.autocomplete_suggestions_available_cd,
+        suggestions.size,
+        suggestions.size
+    )
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics {
+                liveRegion = LiveRegionMode.Polite
+                stateDescription = availableState
+            },
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         tonalElevation = 2.dp
@@ -147,8 +190,18 @@ fun FoodAutocompleteChipStrip(
     contentPadding: PaddingValues = PaddingValues(0.dp)
 ) {
     if (suggestions.isEmpty()) return
+    val availableState = pluralStringResource(
+        R.plurals.autocomplete_suggestions_available_cd,
+        suggestions.size,
+        suggestions.size
+    )
     Column(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics {
+                liveRegion = LiveRegionMode.Polite
+                stateDescription = availableState
+            },
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         if (heading != null) {

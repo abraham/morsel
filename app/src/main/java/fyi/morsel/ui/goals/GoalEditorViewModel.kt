@@ -15,6 +15,7 @@ import fyi.morsel.data.ai.GoalAiParseResult
 import fyi.morsel.data.ai.GoalAiParser
 import fyi.morsel.data.autocomplete.FoodAutocompleteQueryContext
 import fyi.morsel.data.autocomplete.FoodAutocompleteRepository
+import fyi.morsel.data.autocomplete.FoodAutocompleteRequest
 import fyi.morsel.data.autocomplete.FoodAutocompleteSuggestion
 import fyi.morsel.data.autocomplete.FoodAutocompleteSurface
 import fyi.morsel.data.goals.Goal
@@ -391,11 +392,10 @@ class GoalEditorViewModel(
         it.copy(maxWindowMinutes = clamped * 60)
     }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     private fun observeKeywordAutocomplete() {
         val repo = foodAutocompleteRepository ?: return
         viewModelScope.launch {
-            combine(
+            val requestFlow = combine(
                 _uiState.map { Triple(it.category, it.keyword, it.itemTypeFilter) }.distinctUntilChanged(),
                 keywordFocused,
                 suppressedKeyword
@@ -407,20 +407,18 @@ class GoalEditorViewModel(
                 ) {
                     null
                 } else {
-                    keyword to FoodAutocompleteQueryContext(
-                        itemType = typeFilter,
-                        slot = null,
-                        surface = FoodAutocompleteSurface.GOAL_KEYWORD,
-                        limit = FoodAutocompleteQueryContext.DEFAULT_LIMIT
+                    FoodAutocompleteRequest(
+                        query = keyword,
+                        context = FoodAutocompleteQueryContext(
+                            itemType = typeFilter,
+                            slot = null,
+                            surface = FoodAutocompleteSurface.GOAL_KEYWORD,
+                            limit = FoodAutocompleteQueryContext.DEFAULT_LIMIT
+                        )
                     )
                 }
-            }.distinctUntilChanged().flatMapLatest { request ->
-                if (request == null) {
-                    flowOf(emptyList())
-                } else {
-                    repo.observeSuggestions(flowOf(request.first), flowOf(request.second))
-                }
-            }.collect { suggestions ->
+            }
+            repo.observeSuggestionsFor(requestFlow).collect { suggestions ->
                 _uiState.update { state ->
                     if (state.keywordSuggestions == suggestions) state else state.copy(keywordSuggestions = suggestions)
                 }

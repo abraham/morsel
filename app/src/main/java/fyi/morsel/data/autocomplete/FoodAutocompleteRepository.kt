@@ -21,6 +21,11 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
+ * Active autocomplete request combining a raw text input with its surface context.
+ */
+data class FoodAutocompleteRequest(val query: String, val context: FoodAutocompleteQueryContext)
+
+/**
  * Coordinates encrypted personal food history, Morsel's lazy bundled offline catalog index, and
  * autocomplete display preferences. All ranking runs off the main thread on [computationDispatcher].
  */
@@ -136,6 +141,61 @@ class FoodAutocompleteRepository(
         }.flowOn(computationDispatcher)
     }
 
+    /**
+     * Observes live autocomplete suggestions for a continuous [requestFlow] where `null` means
+     * autocomplete is inactive (unfocused/suppressed). Emits empty immediately on `null` or blank
+     * query, and debounces non-empty typing by [debounceMillis] so rapid keystrokes skip stale work.
+     */
+    @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
+    fun observeSuggestionsFor(requestFlow: Flow<FoodAutocompleteRequest?>): Flow<List<FoodAutocompleteSuggestion>> {
+        val debouncedRequests = requestFlow
+            .distinctUntilChanged()
+            .debounce { request ->
+                if (request == null || request.query.isBlank()) 0L else debounceMillis
+            }
+
+        val safeHistory = personalHistorySource
+            .observePersonalHistory()
+            .catch { e ->
+                if (e is CancellationException) throw e
+                emit(emptyList())
+            }
+
+        val catalogIndexFlow = flow {
+            preferencesStore.getPreferences()
+            emit(getOrLoadCatalogIndex())
+        }
+
+        return combine(
+            debouncedRequests,
+            safeHistory,
+            preferencesStore.preferences,
+            catalogIndexFlow
+        ) { request, personal, prefs, index ->
+            OptionalRankingInput(request, personal, prefs, index)
+        }.flatMapLatest { input ->
+            flow {
+                val request = input.request
+                if (request == null) {
+                    emit(emptyList())
+                    return@flow
+                }
+                val effectiveContext = request.context.copy(
+                    includeCatalog = request.context.includeCatalog && input.prefs.bundledCatalogEnabled
+                )
+                emit(
+                    FoodAutocompleteEngine.suggest(
+                        rawInput = request.query,
+                        personalHistory = input.personal,
+                        catalogIndex = input.index,
+                        context = effectiveContext,
+                        now = clock.instant()
+                    )
+                )
+            }
+        }.flowOn(computationDispatcher)
+    }
+
     private suspend fun getOrLoadCatalogIndex(): FoodCatalogIndex {
         cachedIndex?.let { return it }
         return indexMutex.withLock {
@@ -150,6 +210,13 @@ class FoodAutocompleteRepository(
     private data class RankingInput(
         val query: String,
         val context: FoodAutocompleteQueryContext,
+        val personal: List<PersonalFoodItem>,
+        val prefs: AutocompletePreferences,
+        val index: FoodCatalogIndex
+    )
+
+    private data class OptionalRankingInput(
+        val request: FoodAutocompleteRequest?,
         val personal: List<PersonalFoodItem>,
         val prefs: AutocompletePreferences,
         val index: FoodCatalogIndex

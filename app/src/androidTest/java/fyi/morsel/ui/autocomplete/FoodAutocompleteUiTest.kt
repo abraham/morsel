@@ -246,5 +246,19 @@ class FoodAutocompleteUiTest {
             composeRule.onAllNodesWithText("Only suggest items from your own log history")
                 .fetchSemanticsNodes().isNotEmpty()
         }
+
+        // Return to EditorScreen and confirm built-in catalog suggestions are now suppressed.
+        composeRule.onNodeWithContentDescription("Back").performClick()
+        composeRule.onNodeWithContentDescription("Log food or drink").performClick()
+        composeRule.onNodeWithText("Log food").performClick()
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodesWithText("What did you eat?").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("What did you eat?").performTextInput("avoc")
+        composeRule.waitForIdle()
+        assert(
+            composeRule.onAllNodesWithContentDescription("Avocado toast, built-in suggestion")
+                .fetchSemanticsNodes().isEmpty()
+        )
     }
 }

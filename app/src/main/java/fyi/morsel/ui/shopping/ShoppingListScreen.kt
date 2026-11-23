@@ -73,6 +73,7 @@ import java.util.Locale
 data class ShoppingListCallbacks(
     val onToggleItemChecked: (itemId: Long, checked: Boolean) -> Unit = { _, _ -> },
     val onManualInputChange: (String) -> Unit = {},
+    val onManualInputFocusChanged: (Boolean) -> Unit = {},
     val onSelectManualSuggestion: (String) -> Unit = {},
     val onAddManualItem: (String) -> Boolean = { false },
     val onDeleteItem: (Long) -> Unit = {},
@@ -251,6 +252,7 @@ fun ShoppingListScreen(uiState: ShoppingListUiState, callbacks: ShoppingListCall
                                 manualInput = updated
                                 callbacks.onManualInputChange(updated)
                             },
+                            onFocusChanged = callbacks.onManualInputFocusChanged,
                             onSubmit = {
                                 if (callbacks.onAddManualItem(manualInput)) {
                                     manualInput = ""
@@ -294,6 +296,7 @@ fun ShoppingListScreen(uiState: ShoppingListUiState, callbacks: ShoppingListCall
                                 manualInput = updated
                                 callbacks.onManualInputChange(updated)
                             },
+                            onFocusChanged = callbacks.onManualInputFocusChanged,
                             onSubmit = {
                                 if (callbacks.onAddManualItem(manualInput)) {
                                     manualInput = ""

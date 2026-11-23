@@ -43,6 +43,7 @@ internal fun ShoppingListDestination(
         callbacks = ShoppingListCallbacks(
             onToggleItemChecked = viewModel::toggleItemChecked,
             onManualInputChange = viewModel::onManualInputQueryChange,
+            onManualInputFocusChanged = viewModel::onManualInputFocusChanged,
             onSelectManualSuggestion = viewModel::onManualAutocompleteSelected,
             onAddManualItem = viewModel::addManualItem,
             onDeleteItem = viewModel::deleteItem,

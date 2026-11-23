@@ -85,6 +85,7 @@ import fyi.morsel.ui.common.FoodAutocompletePanel
 import fyi.morsel.ui.common.IncognitoTextInput
 import fyi.morsel.ui.common.MaxContentWidth
 import fyi.morsel.ui.common.labelRes
+import fyi.morsel.ui.common.rememberSyncedTextFieldValue
 import java.time.LocalDate
 import java.time.LocalTime
 import java.util.Locale
@@ -462,10 +463,14 @@ private fun SpecificCategorySection(uiState: GoalEditorUiState, callbacks: GoalE
             }
 
             GoalCategory.KEYWORD_FREQUENCY -> {
+                val (keywordValue, onKeywordValueChange) = rememberSyncedTextFieldValue(
+                    text = uiState.keyword,
+                    onTextChange = callbacks.onKeywordChange
+                )
                 IncognitoTextInput {
                     OutlinedTextField(
-                        value = uiState.keyword,
-                        onValueChange = callbacks.onKeywordChange,
+                        value = keywordValue,
+                        onValueChange = onKeywordValueChange,
                         label = { Text(text = stringResource(R.string.goal_editor_keyword_label)) },
                         placeholder = { Text(text = stringResource(R.string.goal_editor_keyword_placeholder)) },
                         singleLine = true,
