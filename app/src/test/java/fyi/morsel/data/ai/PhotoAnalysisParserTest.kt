@@ -63,10 +63,12 @@ class PhotoAnalysisParserTest {
     }
 
     @Test
-    fun prompt_includesDeviceLanguageAndPhotoCount() {
+    fun prompt_includesDeviceLanguageFoodOnlyFocusAndPhotoCount() {
         val jaInstruction = PhotoAnalysisPrompt.systemInstruction(Locale.JAPANESE)
         assertTrue(jaInstruction.contains("Japanese"))
-        assertTrue(PhotoAnalysisPrompt.userPrompt(1).contains("this photo"))
+        assertTrue(jaInstruction.contains("Name ONLY the food or drink itself"))
+        assertTrue(jaInstruction.contains("hands"))
+        assertTrue(PhotoAnalysisPrompt.userPrompt(1).contains("Name only the food or drink in this photo"))
         assertTrue(PhotoAnalysisPrompt.userPrompt(3).contains("3 photos"))
     }
 }

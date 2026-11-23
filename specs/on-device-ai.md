@@ -290,7 +290,7 @@ Each analysis opens a fresh ephemeral `Conversation` configured with:
 - `samplerConfig = SamplerConfig(topK = 20, topP = 0.9, temperature = 0.2)` (low temperature for factual, concise descriptions).
 - **System instruction:**
   - Directs the model to inspect the attached meal/drink photo(s) and return a **single JSON object** (and nothing else) with:
-    - `description`: concise, natural-language summary of the visible food or drink (e.g., `"Sourdough toast with avocado and poached eggs"`, `"Iced matcha latte"`), `<= 120` characters, no calorie estimates, no nutritional advice, no markdown, no emojis, no conversational filler (`"This photo shows..."`).
+    - `description`: concise meal-log entry naming **only** the visible food or drink itself (e.g., `"Red apple"`, `"Sourdough toast with avocado and poached eggs"`, `"Iced matcha latte"`), `<= 120` characters — explicitly excluding hands, people, dishware, utensils, tables, packaging, and backgrounds, with no calorie estimates, no nutritional advice, no markdown, no emojis, and no conversational filler (`"This photo shows..."`).
     - `itemType`: `"FOOD"` or `"DRINK"`.
     - `confidence`: `"HIGH"`, `"MEDIUM"`, or `"LOW"` for the `itemType` classification.
   - Instructs the model to respond in the user's current device language (`locale.getDisplayLanguage(Locale.ENGLISH)`).
