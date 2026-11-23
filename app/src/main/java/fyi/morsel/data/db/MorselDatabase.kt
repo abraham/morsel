@@ -70,7 +70,8 @@ abstract class MorselDatabase : RoomDatabase() {
         fun create(
             context: Context,
             keyProvider: DatabaseKeyProvider,
-            databaseName: String = DATABASE_NAME
+            databaseName: String = DATABASE_NAME,
+            onMigrationStarted: () -> Unit = {}
         ): MorselDatabase {
             val appContext = context.applicationContext
             val keying = SqlCipherKeying(keyProvider)
@@ -84,7 +85,7 @@ abstract class MorselDatabase : RoomDatabase() {
 
             return Room.databaseBuilder(appContext, MorselDatabase::class.java, databaseName)
                 .openHelperFactory(factory)
-                .addMigrations(*MorselDatabaseMigrations.ALL)
+                .addMigrations(*MorselDatabaseMigrations.all(onMigrationStarted))
                 // No -wal/-shm sidecar files left lingering next to the database.
                 .setJournalMode(JournalMode.TRUNCATE)
                 .addCallback(TruncateJournalCallback)
