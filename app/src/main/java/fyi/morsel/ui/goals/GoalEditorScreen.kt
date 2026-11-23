@@ -56,6 +56,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.painterResource
@@ -72,6 +73,7 @@ import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.Origin
 import fyi.morsel.data.ParseConfidence
+import fyi.morsel.data.autocomplete.FoodAutocompleteSuggestion
 import fyi.morsel.data.goals.GoalCategory
 import fyi.morsel.data.goals.GoalOperator
 import fyi.morsel.data.goals.GoalPeriod
@@ -79,6 +81,7 @@ import fyi.morsel.data.goals.GoalRepository
 import fyi.morsel.data.goals.GoalStatus
 import fyi.morsel.data.goals.GoalTargetUnit
 import fyi.morsel.ui.common.DateTimeFormatting
+import fyi.morsel.ui.common.FoodAutocompletePanel
 import fyi.morsel.ui.common.IncognitoTextInput
 import fyi.morsel.ui.common.MaxContentWidth
 import fyi.morsel.ui.common.labelRes
@@ -103,6 +106,8 @@ data class GoalEditorCallbacks(
     val onCutoffHourChange: (Int) -> Unit = {},
     val onMaxWindowHoursChange: (Int) -> Unit = {},
     val onKeywordChange: (String) -> Unit = {},
+    val onKeywordFocusChanged: (Boolean) -> Unit = {},
+    val onSelectKeywordSuggestion: (FoodAutocompleteSuggestion) -> Unit = {},
     val onItemTypeFilterChange: (ItemType?) -> Unit = {},
     val onRequireFlagChange: (Boolean) -> Unit = {},
     val onDurationPresetChange: (GoalDurationPreset) -> Unit = {},
@@ -464,7 +469,16 @@ private fun SpecificCategorySection(uiState: GoalEditorUiState, callbacks: GoalE
                         label = { Text(text = stringResource(R.string.goal_editor_keyword_label)) },
                         placeholder = { Text(text = stringResource(R.string.goal_editor_keyword_placeholder)) },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { callbacks.onKeywordFocusChanged(it.isFocused) }
+                    )
+                }
+                if (uiState.keywordSuggestions.isNotEmpty() && !uiState.isSaving) {
+                    FoodAutocompletePanel(
+                        suggestions = uiState.keywordSuggestions,
+                        onSelect = callbacks.onSelectKeywordSuggestion,
+                        contextItemType = uiState.itemTypeFilter
                     )
                 }
                 ItemTypeFilterRow(

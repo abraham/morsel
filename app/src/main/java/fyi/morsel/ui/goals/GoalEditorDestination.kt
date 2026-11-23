@@ -31,6 +31,7 @@ internal fun GoalEditorDestination(
             plannedEntryRepository = dependencies.plannedEntryRepository,
             mealReminderStore = dependencies.mealReminderStore,
             goalAiParser = dependencies.goalAiParser,
+            foodAutocompleteRepository = dependencies.foodAutocompleteRepository,
             signalEventCollector = dependencies.signalEventCollector,
             clock = dependencies.clock,
             zoneId = zoneId
@@ -70,6 +71,8 @@ internal fun GoalEditorDestination(
             onCutoffHourChange = viewModel::onCutoffHourChange,
             onMaxWindowHoursChange = viewModel::onMaxWindowHoursChange,
             onKeywordChange = viewModel::onKeywordChange,
+            onKeywordFocusChanged = viewModel::onKeywordFocusChanged,
+            onSelectKeywordSuggestion = viewModel::onSelectKeywordSuggestion,
             onItemTypeFilterChange = viewModel::onItemTypeFilterChange,
             onRequireFlagChange = viewModel::onRequireFlagChange,
             onDurationPresetChange = viewModel::onDurationPresetChange,

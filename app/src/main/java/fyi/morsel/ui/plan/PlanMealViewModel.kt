@@ -18,6 +18,11 @@ import fyi.morsel.data.PlannedScheduleSpec
 import fyi.morsel.data.RecentMealSuggestion
 import fyi.morsel.data.ai.MealPlanAiParseResult
 import fyi.morsel.data.ai.MealPlanAiParser
+import fyi.morsel.data.autocomplete.ActiveClauseParser
+import fyi.morsel.data.autocomplete.FoodAutocompleteQueryContext
+import fyi.morsel.data.autocomplete.FoodAutocompleteRepository
+import fyi.morsel.data.autocomplete.FoodAutocompleteSuggestion
+import fyi.morsel.data.autocomplete.FoodAutocompleteSurface
 import fyi.morsel.data.notifications.InMemoryMealReminderStore
 import fyi.morsel.data.notifications.MealReminderStore
 import java.time.Clock
@@ -28,12 +33,18 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -71,6 +82,8 @@ data class PlanMealUiState(
     val gemmaParseError: Boolean = false,
     val items: List<PlanMealItemUiState> = listOf(PlanMealItemUiState(localId = 1L)),
     val activeItemIndex: Int = 0,
+    val autocompleteItemIndex: Int? = null,
+    val autocompleteSuggestions: List<FoodAutocompleteSuggestion> = emptyList(),
     val recentSuggestions: List<RecentMealSuggestion> = emptyList(),
     val slot: EntrySlot = EntrySlot.BREAKFAST,
     val defaultSlotTime: LocalTime = EntrySlot.BREAKFAST.defaultTime,
@@ -140,6 +153,7 @@ class PlanMealViewModel(
     private val plannedEntryRepository: PlannedEntryRepository,
     private val mealReminderStore: MealReminderStore = InMemoryMealReminderStore(),
     private val mealPlanAiParser: MealPlanAiParser? = null,
+    private val foodAutocompleteRepository: FoodAutocompleteRepository? = null,
     private val clock: Clock = Clock.systemUTC(),
     private val zoneId: ZoneId = ZoneId.systemDefault()
 ) : ViewModel() {
@@ -173,8 +187,63 @@ class PlanMealViewModel(
     private val _events = Channel<PlanMealEvent>(Channel.BUFFERED)
     val events: Flow<PlanMealEvent> = _events.receiveAsFlow()
 
+    private val focusedItemIndex = MutableStateFlow<Int?>(null)
+    private val suppressedAutocomplete = MutableStateFlow<Pair<Int, String>?>(null)
+
     init {
         loadInitialData()
+        observeAutocomplete()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun observeAutocomplete() {
+        val repo = foodAutocompleteRepository ?: return
+        viewModelScope.launch {
+            combine(
+                _uiState.map { state -> Triple(state.items, state.slot, state.isSaving || state.isLoading) }
+                    .distinctUntilChanged(),
+                focusedItemIndex,
+                suppressedAutocomplete
+            ) { (items, slot, disabled), focusedIndex, suppressed ->
+                val item = if (disabled || focusedIndex == null) null else items.getOrNull(focusedIndex)
+                if (item == null ||
+                    item.description.isBlank() ||
+                    (suppressed != null && suppressed == (focusedIndex to item.description))
+                ) {
+                    null
+                } else {
+                    Triple(
+                        focusedIndex,
+                        item.description,
+                        FoodAutocompleteQueryContext(
+                            itemType = item.itemType,
+                            slot = slot,
+                            surface = FoodAutocompleteSurface.MEAL_PLAN,
+                            limit = FoodAutocompleteQueryContext.DEFAULT_LIMIT
+                        )
+                    )
+                }
+            }.distinctUntilChanged().flatMapLatest { request ->
+                if (request == null) {
+                    flowOf<Pair<Int?, List<FoodAutocompleteSuggestion>>>(null to emptyList())
+                } else {
+                    val (index, query, context) = request
+                    repo.observeSuggestions(flowOf(query), flowOf(context))
+                        .map { suggestions -> index to suggestions }
+                }
+            }.collect { (index, suggestions) ->
+                _uiState.update { state ->
+                    if (state.autocompleteItemIndex == index && state.autocompleteSuggestions == suggestions) {
+                        state
+                    } else {
+                        state.copy(
+                            autocompleteItemIndex = index,
+                            autocompleteSuggestions = suggestions
+                        )
+                    }
+                }
+            }
+        }
     }
 
     private fun loadInitialData() {
@@ -398,12 +467,37 @@ class PlanMealViewModel(
     }
 
     fun onItemFocused(index: Int) {
+        if (focusedItemIndex.value != index) {
+            suppressedAutocomplete.value = null
+        }
+        focusedItemIndex.value = index
         _uiState.update { state ->
             if (index !in state.items.indices || state.activeItemIndex == index) {
                 state
             } else {
                 state.copy(activeItemIndex = index)
             }
+        }
+    }
+
+    fun onItemFocusLost(index: Int) {
+        if (focusedItemIndex.value == index) {
+            focusedItemIndex.value = null
+        }
+    }
+
+    fun onSelectAutocompleteSuggestion(index: Int, suggestion: FoodAutocompleteSuggestion) {
+        val currentItem = _uiState.value.items.getOrNull(index) ?: return
+        suppressedAutocomplete.value = index to suggestion.insertText
+        val isSingleClause = ActiveClauseParser.parse(currentItem.description).preservedPrefix.isEmpty()
+        val nextType = if (isSingleClause) suggestion.type else currentItem.itemType
+        _uiState.update { state ->
+            if (index !in state.items.indices) return@update state
+            val updated = state.items.mapIndexed { i, item ->
+                if (i == index) item.copy(itemType = nextType, description = suggestion.insertText) else item
+            }
+            state.withUpdatedFields(items = updated, activeItemIndex = index, actionError = null)
+                .copy(autocompleteSuggestions = emptyList())
         }
     }
 
@@ -418,6 +512,10 @@ class PlanMealViewModel(
     }
 
     fun onItemDescriptionChange(index: Int, description: String) {
+        if (suppressedAutocomplete.value != (index to description)) {
+            suppressedAutocomplete.value = null
+        }
+        focusedItemIndex.value = index
         _uiState.update { state ->
             if (index !in state.items.indices) return@update state
             val updated = state.items.mapIndexed { i, item ->
@@ -755,6 +853,7 @@ class PlanMealViewModel(
             plannedEntryRepository: PlannedEntryRepository,
             mealReminderStore: MealReminderStore,
             mealPlanAiParser: MealPlanAiParser? = null,
+            foodAutocompleteRepository: FoodAutocompleteRepository? = null,
             clock: Clock = Clock.systemUTC(),
             zoneId: ZoneId = ZoneId.systemDefault()
         ): ViewModelProvider.Factory = viewModelFactory {
@@ -766,6 +865,7 @@ class PlanMealViewModel(
                     plannedEntryRepository = plannedEntryRepository,
                     mealReminderStore = mealReminderStore,
                     mealPlanAiParser = mealPlanAiParser,
+                    foodAutocompleteRepository = foodAutocompleteRepository,
                     clock = clock,
                     zoneId = zoneId
                 )

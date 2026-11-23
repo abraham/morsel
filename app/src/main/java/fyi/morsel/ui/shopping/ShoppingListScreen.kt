@@ -60,6 +60,7 @@ import fyi.morsel.data.shopping.ShoppingListItem
 import fyi.morsel.data.shopping.ShoppingListMetadata
 import fyi.morsel.data.shopping.ShoppingListOrganizerMode
 import fyi.morsel.ui.common.DateTimeFormatting
+import fyi.morsel.ui.common.FoodAutocompleteChipStrip
 import fyi.morsel.ui.common.MaxContentWidth
 import fyi.morsel.ui.common.MorselFloatingTab
 import fyi.morsel.ui.common.MorselFloatingToolbar
@@ -71,6 +72,8 @@ import java.util.Locale
 @Immutable
 data class ShoppingListCallbacks(
     val onToggleItemChecked: (itemId: Long, checked: Boolean) -> Unit = { _, _ -> },
+    val onManualInputChange: (String) -> Unit = {},
+    val onSelectManualSuggestion: (String) -> Unit = {},
     val onAddManualItem: (String) -> Boolean = { false },
     val onDeleteItem: (Long) -> Unit = {},
     val onClearCheckedItems: () -> Unit = {},
@@ -244,13 +247,27 @@ fun ShoppingListScreen(uiState: ShoppingListUiState, callbacks: ShoppingListCall
                     ) {
                         ManualAddBar(
                             inputText = manualInput,
-                            onInputChange = { manualInput = it },
+                            onInputChange = { updated ->
+                                manualInput = updated
+                                callbacks.onManualInputChange(updated)
+                            },
                             onSubmit = {
                                 if (callbacks.onAddManualItem(manualInput)) {
                                     manualInput = ""
                                 }
                             }
                         )
+                        if (uiState.autocompleteSuggestions.isNotEmpty()) {
+                            FoodAutocompleteChipStrip(
+                                suggestions = uiState.autocompleteSuggestions,
+                                onSelect = { suggestion ->
+                                    manualInput = suggestion.insertText
+                                    callbacks.onSelectManualSuggestion(suggestion.insertText)
+                                },
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                modifier = Modifier.widthIn(max = MaxContentWidth)
+                            )
+                        }
                         EmptyShoppingListState(
                             hasUpcomingPlans = uiState.upcomingPlannedMealCount > 0,
                             onBuildFromPlans = callbacks.onRegenerateFromPlans,
@@ -273,13 +290,27 @@ fun ShoppingListScreen(uiState: ShoppingListUiState, callbacks: ShoppingListCall
                     ) {
                         ManualAddBar(
                             inputText = manualInput,
-                            onInputChange = { manualInput = it },
+                            onInputChange = { updated ->
+                                manualInput = updated
+                                callbacks.onManualInputChange(updated)
+                            },
                             onSubmit = {
                                 if (callbacks.onAddManualItem(manualInput)) {
                                     manualInput = ""
                                 }
                             }
                         )
+                        if (uiState.autocompleteSuggestions.isNotEmpty()) {
+                            FoodAutocompleteChipStrip(
+                                suggestions = uiState.autocompleteSuggestions,
+                                onSelect = { suggestion ->
+                                    manualInput = suggestion.insertText
+                                    callbacks.onSelectManualSuggestion(suggestion.insertText)
+                                },
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                modifier = Modifier.widthIn(max = MaxContentWidth)
+                            )
+                        }
                         LazyColumn(
                             modifier = Modifier
                                 .weight(1f)

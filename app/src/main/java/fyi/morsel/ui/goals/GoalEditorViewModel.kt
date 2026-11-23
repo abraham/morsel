@@ -13,6 +13,10 @@ import fyi.morsel.data.ParseConfidence
 import fyi.morsel.data.PlannedEntryRepository
 import fyi.morsel.data.ai.GoalAiParseResult
 import fyi.morsel.data.ai.GoalAiParser
+import fyi.morsel.data.autocomplete.FoodAutocompleteQueryContext
+import fyi.morsel.data.autocomplete.FoodAutocompleteRepository
+import fyi.morsel.data.autocomplete.FoodAutocompleteSuggestion
+import fyi.morsel.data.autocomplete.FoodAutocompleteSurface
 import fyi.morsel.data.goals.Goal
 import fyi.morsel.data.goals.GoalBaseline
 import fyi.morsel.data.goals.GoalCategory
@@ -38,13 +42,19 @@ import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -97,6 +107,7 @@ data class GoalEditorUiState(
     val cutoffMinute: Int = 21 * 60,
     val maxWindowMinutes: Int = 10 * 60,
     val keyword: String = "",
+    val keywordSuggestions: List<FoodAutocompleteSuggestion> = emptyList(),
     val itemTypeFilter: ItemType? = null,
     val requireFlag: Boolean = false,
     val durationPreset: GoalDurationPreset = GoalDurationPreset.ONGOING,
@@ -143,6 +154,7 @@ class GoalEditorViewModel(
     private val plannedEntryRepository: PlannedEntryRepository? = null,
     private val mealReminderStore: MealReminderStore,
     private val goalAiParser: GoalAiParser? = null,
+    private val foodAutocompleteRepository: FoodAutocompleteRepository? = null,
     private val signalEventCollector: SignalEventCollector = NoOpSignalEventCollector,
     private val clock: Clock = Clock.systemUTC(),
     private val zoneId: ZoneId = ZoneId.systemDefault(),
@@ -182,7 +194,11 @@ class GoalEditorViewModel(
     private val _events = Channel<GoalEditorEvent>(Channel.BUFFERED)
     val events: Flow<GoalEditorEvent> = _events.receiveAsFlow()
 
+    private val keywordFocused = MutableStateFlow(false)
+    private val suppressedKeyword = MutableStateFlow<String?>(null)
+
     init {
+        observeKeywordAutocomplete()
         viewModelScope.launch {
             val pinnedCount = goalRepository.countPinnedActiveGoals()
             val aiReady = try {
@@ -375,8 +391,60 @@ class GoalEditorViewModel(
         it.copy(maxWindowMinutes = clamped * 60)
     }
 
-    fun onKeywordChange(keyword: String) = updateRuleState {
-        it.copy(keyword = keyword.take(GoalRepository.MAX_KEYWORD_LENGTH))
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun observeKeywordAutocomplete() {
+        val repo = foodAutocompleteRepository ?: return
+        viewModelScope.launch {
+            combine(
+                _uiState.map { Triple(it.category, it.keyword, it.itemTypeFilter) }.distinctUntilChanged(),
+                keywordFocused,
+                suppressedKeyword
+            ) { (category, keyword, typeFilter), focused, suppressed ->
+                if (category != GoalCategory.KEYWORD_FREQUENCY ||
+                    !focused ||
+                    keyword.isBlank() ||
+                    (suppressed != null && suppressed == keyword)
+                ) {
+                    null
+                } else {
+                    keyword to FoodAutocompleteQueryContext(
+                        itemType = typeFilter,
+                        slot = null,
+                        surface = FoodAutocompleteSurface.GOAL_KEYWORD,
+                        limit = FoodAutocompleteQueryContext.DEFAULT_LIMIT
+                    )
+                }
+            }.distinctUntilChanged().flatMapLatest { request ->
+                if (request == null) {
+                    flowOf(emptyList())
+                } else {
+                    repo.observeSuggestions(flowOf(request.first), flowOf(request.second))
+                }
+            }.collect { suggestions ->
+                _uiState.update { state ->
+                    if (state.keywordSuggestions == suggestions) state else state.copy(keywordSuggestions = suggestions)
+                }
+            }
+        }
+    }
+
+    fun onKeywordFocusChanged(focused: Boolean) {
+        keywordFocused.value = focused
+    }
+
+    fun onKeywordChange(keyword: String) {
+        val clamped = keyword.take(GoalRepository.MAX_KEYWORD_LENGTH)
+        if (suppressedKeyword.value != clamped) {
+            suppressedKeyword.value = null
+        }
+        keywordFocused.value = true
+        updateRuleState { it.copy(keyword = clamped) }
+    }
+
+    fun onSelectKeywordSuggestion(suggestion: FoodAutocompleteSuggestion) {
+        val clamped = suggestion.displayText.trim().take(GoalRepository.MAX_KEYWORD_LENGTH)
+        suppressedKeyword.value = clamped
+        updateRuleState { it.copy(keyword = clamped, keywordSuggestions = emptyList()) }
     }
 
     fun onItemTypeFilterChange(filter: ItemType?) = updateRuleState { it.copy(itemTypeFilter = filter) }
@@ -666,6 +734,7 @@ class GoalEditorViewModel(
             plannedEntryRepository: PlannedEntryRepository?,
             mealReminderStore: MealReminderStore,
             goalAiParser: GoalAiParser?,
+            foodAutocompleteRepository: FoodAutocompleteRepository? = null,
             signalEventCollector: SignalEventCollector,
             clock: Clock = Clock.systemUTC(),
             zoneId: ZoneId = ZoneId.systemDefault()
@@ -678,6 +747,7 @@ class GoalEditorViewModel(
                     plannedEntryRepository = plannedEntryRepository,
                     mealReminderStore = mealReminderStore,
                     goalAiParser = goalAiParser,
+                    foodAutocompleteRepository = foodAutocompleteRepository,
                     signalEventCollector = signalEventCollector,
                     clock = clock,
                     zoneId = zoneId

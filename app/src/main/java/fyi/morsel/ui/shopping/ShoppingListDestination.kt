@@ -27,6 +27,7 @@ internal fun ShoppingListDestination(
             shoppingListRepository = shoppingRepo,
             plannedEntryRepository = dependencies.plannedEntryRepository,
             shoppingListAiOrganizer = dependencies.shoppingListAiOrganizer,
+            foodAutocompleteRepository = dependencies.foodAutocompleteRepository,
             clock = dependencies.clock,
             zoneId = zoneId
         )
@@ -41,6 +42,8 @@ internal fun ShoppingListDestination(
         uiState = uiState,
         callbacks = ShoppingListCallbacks(
             onToggleItemChecked = viewModel::toggleItemChecked,
+            onManualInputChange = viewModel::onManualInputQueryChange,
+            onSelectManualSuggestion = viewModel::onManualAutocompleteSelected,
             onAddManualItem = viewModel::addManualItem,
             onDeleteItem = viewModel::deleteItem,
             onClearCheckedItems = viewModel::clearCheckedItems,

@@ -126,10 +126,17 @@ object ShoppingListOrganizer {
         }
     }
 
-    fun categorize(name: String, itemType: ItemType = ItemType.FOOD): ShoppingCategory =
-        ShoppingCategoryClassifier.classify(name, itemType)
+    fun categorize(
+        name: String,
+        itemType: ItemType = ItemType.FOOD,
+        catalogCategoryLookup: (String) -> ShoppingCategory? = { null }
+    ): ShoppingCategory = ShoppingCategoryClassifier.classify(name, itemType, catalogCategoryLookup)
 
-    fun organize(plannedEntries: List<PlannedEntry>, today: LocalDate): OrganizedShoppingList {
+    fun organize(
+        plannedEntries: List<PlannedEntry>,
+        today: LocalDate,
+        catalogCategoryLookup: (String) -> ShoppingCategory? = { null }
+    ): OrganizedShoppingList {
         val upcoming = filterUpcomingPlans(plannedEntries, today)
         if (upcoming.isEmpty()) {
             return OrganizedShoppingList(
@@ -156,7 +163,7 @@ object ShoppingListOrganizer {
                 for (clause in splitClauses(plannedItem.description)) {
                     val normalized = normalizeName(clause)
                     if (normalized.isEmpty()) continue
-                    val category = categorize(clause, plannedItem.type)
+                    val category = categorize(clause, plannedItem.type, catalogCategoryLookup)
                     val existing = buckets[normalized]
                     if (existing == null) {
                         buckets[normalized] = MutableShoppingBucket(

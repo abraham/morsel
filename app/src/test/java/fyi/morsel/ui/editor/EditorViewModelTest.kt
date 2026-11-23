@@ -18,9 +18,14 @@ import fyi.morsel.data.NewItemInput
 import fyi.morsel.data.Origin
 import fyi.morsel.data.RecordingTransactionRunner
 import fyi.morsel.data.TransactionRunner
+import fyi.morsel.data.autocomplete.EmptyPersonalFoodHistorySource
+import fyi.morsel.data.autocomplete.FoodAutocompleteRepository
+import fyi.morsel.data.autocomplete.FoodCatalogItem
+import fyi.morsel.data.autocomplete.FoodCatalogSource
 import fyi.morsel.data.photo.PassthroughPhotoProcessor
 import fyi.morsel.data.photo.PhotoStore
 import fyi.morsel.data.photo.PlaintextPhotoCipher
+import fyi.morsel.data.shopping.ShoppingCategory
 import fyi.morsel.data.signals.RecordingSignalEventCollector
 import fyi.morsel.data.signals.SignalEntrySource
 import fyi.morsel.data.signals.SignalEventType
@@ -38,6 +43,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeoutOrNull
@@ -605,6 +611,51 @@ class EditorViewModelTest {
         editVm.delete()
         assertTrue(editVm.events.first() is EditorEvent.Deleted)
         assertEquals(SignalEventType.ENTRY_DELETED, signals.recorded[2].eventType)
+    }
+
+    @Test
+    fun autocomplete_suggestsFillsWithoutAutoSavingAndNeverMutatesOrigin() = runTest {
+        val repository = EntryRepository(FakeEntryDao(), RecordingTransactionRunner(), clock)
+        val autocompleteRepo = FoodAutocompleteRepository(
+            personalHistorySource = EmptyPersonalFoodHistorySource,
+            catalogSource = object : FoodCatalogSource {
+                override suspend fun loadCatalog(): List<FoodCatalogItem> = listOf(
+                    FoodCatalogItem(
+                        id = "greek_yogurt",
+                        name = "Greek yogurt",
+                        type = ItemType.FOOD,
+                        shoppingCategory = ShoppingCategory.DAIRY_AND_EGGS,
+                        popularityTier = 3
+                    )
+                )
+            },
+            clock = clock,
+            computationDispatcher = UnconfinedTestDispatcher(testScheduler),
+            debounceMillis = 0L
+        )
+
+        val vm = EditorViewModel(
+            entryId = null,
+            entryRepository = repository,
+            clock = clock,
+            savedStateHandle = SavedStateHandle(),
+            foodAutocompleteRepository = autocompleteRepo
+        )
+        vm.onOriginChange(Origin.HOMEMADE, itemIndex = 0)
+        vm.onItemFocusChanged(0, focused = true)
+        vm.onDescriptionChange("gr yog", itemIndex = 0)
+        advanceUntilIdle()
+
+        val suggestion = vm.uiState.value.autocompleteSuggestions.single()
+        assertEquals("Greek yogurt", suggestion.displayText)
+
+        vm.onSelectAutocompleteSuggestion(0, suggestion)
+        advanceUntilIdle()
+
+        assertEquals("Greek yogurt", vm.uiState.value.primaryItem.description)
+        assertEquals(Origin.HOMEMADE, vm.uiState.value.primaryItem.origin)
+        assertTrue(vm.uiState.value.autocompleteSuggestions.isEmpty())
+        assertTrue(repository.observeEntries().first().isEmpty())
     }
 
     private fun TestScope.createPhotoStore(photosDir: File) = PhotoStore(

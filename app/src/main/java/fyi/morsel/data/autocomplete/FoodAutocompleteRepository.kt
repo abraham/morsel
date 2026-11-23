@@ -46,6 +46,12 @@ class FoodAutocompleteRepository(
         getOrLoadCatalogIndex()
     }
 
+    /** Returns a pure lookup function over the cached catalog index for synchronous categorization. */
+    suspend fun getCatalogCategoryLookup(): (String) -> ShoppingCategory? {
+        val index = getOrLoadCatalogIndex()
+        return index::lookupShoppingCategory
+    }
+
     /** Returns the bundled catalog's grocery aisle for an exact match, or `null` if unknown. */
     suspend fun lookupShoppingCategory(name: String): ShoppingCategory? {
         if (name.isBlank()) return null

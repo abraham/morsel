@@ -51,7 +51,8 @@ internal fun EditorDestination(
             plannedEntryRepository = dependencies.plannedEntryRepository,
             zoneId = zoneId,
             entrySource = route.entrySource,
-            signalEventCollector = dependencies.signalEventCollector
+            signalEventCollector = dependencies.signalEventCollector,
+            foodAutocompleteRepository = dependencies.foodAutocompleteRepository
         )
     )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -99,6 +100,8 @@ internal fun EditorDestination(
             onItemTypeChange = { index, type -> viewModel.onItemTypeChange(type, itemIndex = index) },
             onOriginChange = { index, origin -> viewModel.onOriginChange(origin, itemIndex = index) },
             onDescriptionChange = { index, text -> viewModel.onDescriptionChange(text, itemIndex = index) },
+            onItemFocusChanged = viewModel::onItemFocusChanged,
+            onSelectAutocompleteSuggestion = viewModel::onSelectAutocompleteSuggestion,
             onConsumedAtChange = viewModel::onConsumedAtChange,
             onAddFromCamera = { itemIndex, remainingSlots ->
                 val targetType = uiState.items.getOrNull(itemIndex)?.itemType ?: ItemType.FOOD

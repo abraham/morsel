@@ -679,4 +679,11 @@
         <item quantity="one">%1$d item</item>
         <item quantity="other">%1$d items</item>
     </plurals>
+    <string name="autocomplete_source_personal">from your history</string>
+    <string name="autocomplete_source_catalog">built-in suggestion</string>
+    <string name="autocomplete_suggestion_cd">%1$s, %2$s</string>
+    <string name="autocomplete_alias_display">%1$s (%2$s)</string>
+    <string name="autocomplete_recent_label">Recent</string>
+    <string name="autocomplete_type_food">Food</string>
+    <string name="autocomplete_type_drink">Drink</string>
 </resources>
