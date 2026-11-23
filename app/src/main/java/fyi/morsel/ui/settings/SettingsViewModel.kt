@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import fyi.morsel.data.SavedPlaceRepository
 import fyi.morsel.data.ai.AiModelCatalog
 import fyi.morsel.data.ai.AiPreferences
 import fyi.morsel.data.ai.AiPreferencesStore
@@ -16,6 +17,8 @@ import fyi.morsel.data.ai.NpuCapabilityDetector
 import fyi.morsel.data.autocomplete.AutocompletePreferencesStore
 import fyi.morsel.data.autocomplete.InMemoryAutocompletePreferencesStore
 import fyi.morsel.data.goals.GoalRepository
+import fyi.morsel.data.location.InMemoryLocationPreferencesStore
+import fyi.morsel.data.location.LocationPreferencesStore
 import fyi.morsel.data.notifications.MealReminderStore
 import fyi.morsel.data.signals.InMemorySignalsPreferencesStore
 import fyi.morsel.data.signals.SignalsPreferencesStore
@@ -24,6 +27,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -33,7 +37,9 @@ data class SettingsUiState(
     val aiStatus: SettingsAiStatus = SettingsAiStatus.Checking,
     val signalsActionCollectionEnabled: Boolean = true,
     val activeGoalCount: Int = 0,
-    val bundledFoodSuggestionsEnabled: Boolean = true
+    val bundledFoodSuggestionsEnabled: Boolean = true,
+    val savedPlaceCount: Int = 0,
+    val locationsOfflineOnly: Boolean = false
 )
 
 class SettingsViewModel(
@@ -45,6 +51,8 @@ class SettingsViewModel(
     private val signalsPreferencesStore: SignalsPreferencesStore = InMemorySignalsPreferencesStore(),
     private val goalRepository: GoalRepository? = null,
     private val autocompletePreferencesStore: AutocompletePreferencesStore = InMemoryAutocompletePreferencesStore(),
+    private val savedPlaceRepository: SavedPlaceRepository? = null,
+    private val locationPreferencesStore: LocationPreferencesStore = InMemoryLocationPreferencesStore(),
     private val artifactResolver: (NpuCapability.Supported) -> GemmaModelArtifact? = AiModelCatalog::findForCapability
 ) : ViewModel() {
     private val notificationsAllowed = MutableStateFlow(initialNotificationsAllowed)
@@ -61,10 +69,22 @@ class SettingsViewModel(
         npuCapability,
         combine(
             signalsPreferencesStore.preferences,
-            autocompletePreferencesStore.preferences
-        ) { signalsPrefs, autocompletePrefs -> signalsPrefs to autocompletePrefs },
-        goalRepository?.observeActiveGoalCount() ?: flowOf(0)
-    ) { (schedule, allowed, aiPrefs), downloadState, capability, (signalsPrefs, autocompletePrefs), activeGoalCount ->
+            autocompletePreferencesStore.preferences,
+            locationPreferencesStore.settings
+        ) { signalsPrefs, autocompletePrefs, osmSettings ->
+            Triple(signalsPrefs, autocompletePrefs, osmSettings)
+        },
+        combine(
+            goalRepository?.observeActiveGoalCount() ?: flowOf(0),
+            savedPlaceRepository?.observeSavedPlaces()?.map { it.size } ?: flowOf(0)
+        ) { activeGoals, savedPlaces -> activeGoals to savedPlaces }
+    ) {
+            (schedule, allowed, aiPrefs),
+            downloadState,
+            capability,
+            (signalsPrefs, autocompletePrefs, osmSettings),
+            (activeGoalCount, savedPlaceCount)
+        ->
         SettingsUiState(
             enabledReminderCount = schedule.enabledCount,
             notificationsBlocked = !allowed,
@@ -75,7 +95,9 @@ class SettingsViewModel(
             ),
             signalsActionCollectionEnabled = signalsPrefs.actionCollectionEnabled,
             activeGoalCount = activeGoalCount,
-            bundledFoodSuggestionsEnabled = autocompletePrefs.bundledCatalogEnabled
+            bundledFoodSuggestionsEnabled = autocompletePrefs.bundledCatalogEnabled,
+            savedPlaceCount = savedPlaceCount,
+            locationsOfflineOnly = osmSettings.offlineOnly
         )
     }.stateIn(
         scope = viewModelScope,
@@ -85,7 +107,8 @@ class SettingsViewModel(
             notificationsBlocked = !initialNotificationsAllowed,
             aiStatus = SettingsAiStatus.Checking,
             signalsActionCollectionEnabled = signalsPreferencesStore.preferences.value.actionCollectionEnabled,
-            bundledFoodSuggestionsEnabled = autocompletePreferencesStore.preferences.value.bundledCatalogEnabled
+            bundledFoodSuggestionsEnabled = autocompletePreferencesStore.preferences.value.bundledCatalogEnabled,
+            locationsOfflineOnly = locationPreferencesStore.settings.value.offlineOnly
         )
     )
 
@@ -95,6 +118,7 @@ class SettingsViewModel(
             aiPreferencesStore.getPreferences()
             signalsPreferencesStore.getPreferences()
             autocompletePreferencesStore.getPreferences()
+            locationPreferencesStore.getSettings()
             val detected = npuCapabilityDetector.detect()
             npuCapability.value = detected
             val artifact = (detected as? NpuCapability.Supported)?.let(artifactResolver)
@@ -155,7 +179,9 @@ class SettingsViewModel(
             initialNotificationsAllowed: Boolean,
             signalsPreferencesStore: SignalsPreferencesStore = InMemorySignalsPreferencesStore(),
             goalRepository: GoalRepository? = null,
-            autocompletePreferencesStore: AutocompletePreferencesStore = InMemoryAutocompletePreferencesStore()
+            autocompletePreferencesStore: AutocompletePreferencesStore = InMemoryAutocompletePreferencesStore(),
+            savedPlaceRepository: SavedPlaceRepository? = null,
+            locationPreferencesStore: LocationPreferencesStore = InMemoryLocationPreferencesStore()
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 SettingsViewModel(
@@ -166,7 +192,9 @@ class SettingsViewModel(
                     initialNotificationsAllowed = initialNotificationsAllowed,
                     signalsPreferencesStore = signalsPreferencesStore,
                     goalRepository = goalRepository,
-                    autocompletePreferencesStore = autocompletePreferencesStore
+                    autocompletePreferencesStore = autocompletePreferencesStore,
+                    savedPlaceRepository = savedPlaceRepository,
+                    locationPreferencesStore = locationPreferencesStore
                 )
             }
         }

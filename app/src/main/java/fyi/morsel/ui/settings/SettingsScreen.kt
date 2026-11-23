@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -62,15 +63,40 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     signalsActionCollectionEnabled: Boolean = true,
     activeGoalCount: Int = 0,
+    savedPlaceCount: Int = 0,
+    locationsOfflineOnly: Boolean = false,
     bundledFoodSuggestionsEnabled: Boolean = true,
     onBundledFoodSuggestionsChange: ((Boolean) -> Unit)? = null,
     onOpenGoals: (() -> Unit)? = null,
-    onOpenSignals: () -> Unit = {}
+    onOpenSignals: () -> Unit = {},
+    onOpenLocations: (() -> Unit)? = null
 ) {
     val goalsSummaryText = if (activeGoalCount == 0) {
         stringResource(R.string.settings_goals_summary_empty)
     } else {
         pluralStringResource(R.plurals.settings_goals_active_count, activeGoalCount, activeGoalCount)
+    }
+    val locationsSummaryText = when {
+        savedPlaceCount == 0 && locationsOfflineOnly ->
+            stringResource(R.string.settings_locations_summary_empty_offline)
+
+        savedPlaceCount == 0 ->
+            stringResource(R.string.settings_locations_summary_empty)
+
+        locationsOfflineOnly -> {
+            val countText = pluralStringResource(
+                R.plurals.settings_locations_saved_count,
+                savedPlaceCount,
+                savedPlaceCount
+            )
+            stringResource(R.string.settings_locations_saved_count_offline, countText)
+        }
+
+        else -> pluralStringResource(
+            R.plurals.settings_locations_saved_count,
+            savedPlaceCount,
+            savedPlaceCount
+        )
     }
     val signalsSummaryText = if (signalsActionCollectionEnabled) {
         stringResource(R.string.settings_signals_summary)
@@ -162,6 +188,28 @@ fun SettingsScreen(
                 },
                 onClick = onOpenSignals
             )
+            if (onOpenLocations != null) {
+                HorizontalDivider(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = MaxContentWidth)
+                        .padding(horizontal = 16.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant
+                )
+                SettingsRow(
+                    title = stringResource(R.string.settings_locations_title),
+                    summary = locationsSummaryText,
+                    isErrorSummary = false,
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Filled.Place,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    onClick = onOpenLocations
+                )
+            }
             HorizontalDivider(
                 modifier = Modifier
                     .fillMaxWidth()

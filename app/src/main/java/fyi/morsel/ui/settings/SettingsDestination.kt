@@ -15,6 +15,7 @@ internal fun SettingsDestination(
     dependencies: AppDependencies,
     onOpenGoals: () -> Unit,
     onOpenSignals: () -> Unit,
+    onOpenLocations: () -> Unit,
     onOpenMealNotifications: () -> Unit,
     onOpenAiSettings: () -> Unit,
     onNavigateBack: () -> Unit
@@ -29,7 +30,9 @@ internal fun SettingsDestination(
             initialNotificationsAllowed = MealReminderNotifications.areNotificationsEnabled(context),
             signalsPreferencesStore = dependencies.signalsPreferencesStore,
             goalRepository = dependencies.goalRepository,
-            autocompletePreferencesStore = dependencies.autocompletePreferencesStore
+            autocompletePreferencesStore = dependencies.autocompletePreferencesStore,
+            savedPlaceRepository = dependencies.savedPlaceRepository,
+            locationPreferencesStore = dependencies.locationPreferencesStore
         )
     )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -46,6 +49,8 @@ internal fun SettingsDestination(
         aiStatus = uiState.aiStatus,
         signalsActionCollectionEnabled = uiState.signalsActionCollectionEnabled,
         activeGoalCount = uiState.activeGoalCount,
+        savedPlaceCount = uiState.savedPlaceCount,
+        locationsOfflineOnly = uiState.locationsOfflineOnly,
         bundledFoodSuggestionsEnabled = uiState.bundledFoodSuggestionsEnabled,
         onBundledFoodSuggestionsChange = if (dependencies.foodAutocompleteRepository != null) {
             viewModel::onBundledFoodSuggestionsChanged
@@ -54,6 +59,7 @@ internal fun SettingsDestination(
         },
         onOpenGoals = if (dependencies.goalRepository != null) onOpenGoals else null,
         onOpenSignals = onOpenSignals,
+        onOpenLocations = if (dependencies.savedPlaceRepository != null) onOpenLocations else null,
         onOpenMealNotifications = onOpenMealNotifications,
         onOpenAiSettings = onOpenAiSettings,
         onNavigateBack = onNavigateBack
