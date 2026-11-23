@@ -94,7 +94,7 @@ internal fun EditorDestination(
         clock = dependencies.clock,
         zoneId = zoneId,
         imageLoader = dependencies.imageLoader,
-        canAddFromCamera = dependencies.photoStore != null,
+        canAddFromCamera = dependencies.photoStore != null && dependencies.hasCamera,
         callbacks = EditorCallbacks(
             onSlotChange = viewModel::onSlotChange,
             onItemTypeChange = { index, type -> viewModel.onItemTypeChange(type, itemIndex = index) },

@@ -56,6 +56,7 @@ data class AppDependencies(
     val signalsPreferencesStore: SignalsPreferencesStore = InMemorySignalsPreferencesStore(),
     val signalEventCollector: SignalEventCollector = NoOpSignalEventCollector,
     val photoStore: PhotoStore? = null,
+    val hasCamera: Boolean = true,
     val imageLoader: ImageLoader? = null,
     // Null hides place search (e.g. in tests); offline-only mode is enforced by the client itself.
     val geocodingClient: OsmGeocodingClient? = null,

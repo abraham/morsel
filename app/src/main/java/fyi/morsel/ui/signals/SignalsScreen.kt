@@ -76,6 +76,7 @@ import fyi.morsel.ui.common.MaxContentWidth
 import fyi.morsel.ui.common.MorselCard
 import fyi.morsel.ui.common.MorselEmptyState
 import fyi.morsel.ui.common.MorselSpacing
+import fyi.morsel.ui.common.morselScaffoldWindowInsets
 import fyi.morsel.ui.theme.MorselTheme
 import fyi.morsel.ui.theme.tabularNumbers
 import java.time.LocalDate
@@ -107,6 +108,7 @@ fun SignalsScreen(uiState: SignalsUiState, callbacks: SignalsCallbacks, modifier
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        contentWindowInsets = morselScaffoldWindowInsets(),
         topBar = {
             TopAppBar(
                 title = {

@@ -108,6 +108,7 @@ import fyi.morsel.ui.common.MaxContentWidth
 import fyi.morsel.ui.common.MorselErrorBanner
 import fyi.morsel.ui.common.countPluralsRes
 import fyi.morsel.ui.common.labelRes
+import fyi.morsel.ui.common.morselScaffoldWindowInsets
 import fyi.morsel.ui.common.rememberSyncedTextFieldValue
 import fyi.morsel.ui.theme.MorselTheme
 import java.time.DayOfWeek
@@ -179,6 +180,7 @@ fun PlanMealScreen(uiState: PlanMealUiState, callbacks: PlanMealCallbacks, modif
         modifier = modifier
             .fillMaxSize()
             .imePadding(),
+        contentWindowInsets = morselScaffoldWindowInsets(),
         topBar = {
             TopAppBar(
                 title = {

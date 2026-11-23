@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -115,6 +116,7 @@ import fyi.morsel.ui.common.MorselFloatingTab
 import fyi.morsel.ui.common.MorselFloatingToolbar
 import fyi.morsel.ui.common.MorselSpacing
 import fyi.morsel.ui.common.labelRes
+import fyi.morsel.ui.common.morselScaffoldWindowInsets
 import fyi.morsel.ui.theme.MorselTheme
 import fyi.morsel.ui.theme.tabularNumbers
 import java.time.DayOfWeek
@@ -360,6 +362,7 @@ fun LogScreen(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        contentWindowInsets = morselScaffoldWindowInsets(),
         topBar = {
             TopAppBar(
                 title = {
@@ -591,6 +594,7 @@ fun LogScreen(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .navigationBarsPadding()
+                        .displayCutoutPadding()
                         .padding(start = 16.dp, bottom = FloatingToolbarDefaults.ScreenOffset)
                 )
             }
@@ -602,6 +606,7 @@ fun LogScreen(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .navigationBarsPadding()
+                    .displayCutoutPadding()
                     .padding(bottom = 4.dp),
                 button = {
                     ToggleFloatingActionButton(

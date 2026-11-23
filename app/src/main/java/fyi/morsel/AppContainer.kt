@@ -1,6 +1,7 @@
 package fyi.morsel
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.util.Log
 import coil3.ImageLoader
 import fyi.morsel.data.EncryptedStorage
@@ -279,6 +280,10 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
         PhotoStore.create(appContext, applicationScope, photosDirectory, photoCipher)
     }
 
+    val hasCamera: Boolean by lazy {
+        appContext.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
+    }
+
     val imageLoader: ImageLoader by lazy {
         MorselImageLoader.create(appContext, photoStore)
     }
@@ -406,6 +411,7 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             signalsPreferencesStore = signalsPreferencesStore,
             signalEventCollector = signalEventCollector,
             photoStore = photoStore,
+            hasCamera = hasCamera,
             imageLoader = imageLoader,
             geocodingClient = osmGeocodingClient,
             deviceLocationProvider = deviceLocationProvider,

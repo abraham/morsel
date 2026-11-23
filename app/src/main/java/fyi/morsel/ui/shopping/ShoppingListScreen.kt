@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -67,6 +68,7 @@ import fyi.morsel.ui.common.MorselEmptyState
 import fyi.morsel.ui.common.MorselFloatingTab
 import fyi.morsel.ui.common.MorselFloatingToolbar
 import fyi.morsel.ui.common.MorselSpacing
+import fyi.morsel.ui.common.morselScaffoldWindowInsets
 import fyi.morsel.ui.theme.MorselTheme
 import java.time.Instant
 import java.time.LocalDate
@@ -143,6 +145,7 @@ fun ShoppingListScreen(uiState: ShoppingListUiState, callbacks: ShoppingListCall
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        contentWindowInsets = morselScaffoldWindowInsets(),
         topBar = {
             TopAppBar(
                 title = {
@@ -449,6 +452,7 @@ fun ShoppingListScreen(uiState: ShoppingListUiState, callbacks: ShoppingListCall
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .navigationBarsPadding()
+                    .displayCutoutPadding()
                     .padding(start = 16.dp, bottom = FloatingToolbarDefaults.ScreenOffset)
             )
         }
