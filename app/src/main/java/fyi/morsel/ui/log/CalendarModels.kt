@@ -332,7 +332,20 @@ object CalendarPinchStateMachine {
     private const val MAX_RUBBER_BAND_DELTA = 0.04f
     private const val RUBBER_BAND_DAMPING = 0.15f
 
-    fun evaluateStep(currentLevel: CalendarZoomLevel, cumulativeScale: Float): PinchStepResult {
+    fun evaluateStep(
+        currentLevel: CalendarZoomLevel,
+        cumulativeScale: Float,
+        alreadyCommittedInGesture: Boolean = false
+    ): PinchStepResult {
+        if (alreadyCommittedInGesture) {
+            return PinchStepResult(
+                committedLevel = null,
+                nextCumulativeScale = 1f,
+                previewTarget = null,
+                previewProgress = 0f,
+                visualScale = 1f
+            )
+        }
         if (cumulativeScale < 1f) {
             val target = currentLevel.zoomOut()
             if (target == null) {
@@ -406,9 +419,17 @@ object CalendarPinchStateMachine {
         )
     }
 
-    fun evaluateRelease(currentLevel: CalendarZoomLevel, cumulativeScale: Float): CalendarZoomLevel? = when {
-        cumulativeScale <= ZOOM_OUT_RELEASE_SCALE -> currentLevel.zoomOut()
-        cumulativeScale >= ZOOM_IN_RELEASE_SCALE -> currentLevel.zoomIn()
-        else -> null
+    fun evaluateRelease(
+        currentLevel: CalendarZoomLevel,
+        cumulativeScale: Float,
+        alreadyCommittedInGesture: Boolean = false
+    ): CalendarZoomLevel? = if (alreadyCommittedInGesture) {
+        null
+    } else {
+        when {
+            cumulativeScale <= ZOOM_OUT_RELEASE_SCALE -> currentLevel.zoomOut()
+            cumulativeScale >= ZOOM_IN_RELEASE_SCALE -> currentLevel.zoomIn()
+            else -> null
+        }
     }
 }
