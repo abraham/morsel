@@ -1,6 +1,7 @@
 package fyi.morsel.ui.goals
 
 import android.text.format.DateFormat
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -52,7 +54,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -132,7 +134,20 @@ data class GoalEditorCallbacks(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GoalEditorScreen(uiState: GoalEditorUiState, callbacks: GoalEditorCallbacks, modifier: Modifier = Modifier) {
-    var showEndDatePicker by remember { mutableStateOf(false) }
+    var showDiscardDialog by rememberSaveable { mutableStateOf(false) }
+    var showEndDatePicker by rememberSaveable { mutableStateOf(false) }
+
+    val handleBack = {
+        if (uiState.hasUnsavedChanges) {
+            showDiscardDialog = true
+        } else {
+            callbacks.onNavigateBack()
+        }
+    }
+
+    BackHandler(enabled = uiState.hasUnsavedChanges) {
+        showDiscardDialog = true
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -147,7 +162,7 @@ fun GoalEditorScreen(uiState: GoalEditorUiState, callbacks: GoalEditorCallbacks,
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = callbacks.onNavigateBack) {
+                    IconButton(onClick = handleBack) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = stringResource(R.string.action_navigate_back)
@@ -285,6 +300,33 @@ fun GoalEditorScreen(uiState: GoalEditorUiState, callbacks: GoalEditorCallbacks,
         ) {
             DatePicker(state = datePickerState)
         }
+    }
+
+    if (showDiscardDialog) {
+        AlertDialog(
+            onDismissRequest = { showDiscardDialog = false },
+            title = { Text(text = stringResource(R.string.editor_discard_title)) },
+            text = { Text(text = stringResource(R.string.editor_discard_message)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDiscardDialog = false
+                        callbacks.onNavigateBack()
+                    },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Text(text = stringResource(R.string.action_discard))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showDiscardDialog = false },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Text(text = stringResource(R.string.action_keep_editing))
+                }
+            }
+        )
     }
 }
 

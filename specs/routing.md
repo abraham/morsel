@@ -62,7 +62,7 @@ flowchart TD
             Settings["SettingsRoute<br/>SettingsScreen"]
             Signals["SignalsRoute<br/>SignalsScreen<br/>Sheets: SignalInfo, SignalsSettings<br/>Dialog: Clear Actions Confirm"]
             Goals["GoalsRoute<br/>GoalsScreen"]
-            GoalEditor["GoalEditorRoute<br/>GoalEditorScreen<br/>Dialog: End Date Picker"]
+            GoalEditor["GoalEditorRoute<br/>GoalEditorScreen<br/>Dialogs: Discard, End Date Picker"]
             MealNotifs["MealNotificationsRoute<br/>MealNotificationsScreen<br/>Dialog: Time Picker<br/>System: POST_NOTIFICATIONS, OS Settings"]
             AiSettings["AiSettingsRoute<br/>AiSettingsScreen<br/>Dialogs: Metered Network, Delete Model"]
         end
@@ -106,6 +106,7 @@ flowchart TD
     Signals -- "Goals summary card<br/>(launchSingleTop)" --> Goals
     Goals -- "Create / Edit goal" --> GoalEditor
     GoalEditor -. "Save / Archive / Delete<br/>LogHandoffViewModel + popBackStack" .-> Goals
+    GoalEditor -. "Delete (when opened from Log)<br/>LogHandoffViewModel + popBackStack" .-> Log
 ```
 
 > **Legend:** Solid arrows (`-->`) denote forward `navController.navigate(...)` transitions or state gates. Dashed arrows (`-.->`) denote pop/return transitions carrying in-memory (`LogHandoffViewModel`) or `SavedStateHandle` (`CapturedPhotosNavResult`) handoffs, or asynchronous reminder trigger routing.
@@ -222,8 +223,8 @@ sequenceDiagram
 - `GoalEditorRoute(goalId = ...)` is reachable from two parents:
   - `GoalsRoute -> GoalEditorRoute(goalId = null | id)`
   - `LogRoute -> GoalEditorRoute(goalId = id)` (tapping a pinned goal chip in `PinnedGoalsStrip`)
-- Pressing Back from `GoalEditorRoute` always returns to whichever parent pushed it (`GoalsRoute` or `LogRoute`).
-  - _Note on delete undo:_ When a goal is deleted from `GoalEditorRoute`, `GoalEditorDestination` posts `setPendingDeletedGoal(goal)` to `LogHandoffViewModel` and pops back. `GoalsDestination` consumes it and shows the Undo snackbar. (If opened directly from a `LogRoute` pinned chip and deleted, the goal disappears from `PinnedGoalsStrip`; `LogDestination` does not currently consume `pendingDeletedGoal` — see Section 10.)
+- Pressing Back from `GoalEditorRoute` always returns to whichever parent pushed it (`GoalsRoute` or `LogRoute`), prompting to discard if `hasUnsavedChanges` is true.
+- When a goal is deleted from `GoalEditorRoute`, `GoalEditorDestination` posts `setPendingDeletedGoal(goal)` to `LogHandoffViewModel` and pops back. Whichever parent becomes active (`GoalsDestination` or `LogDestination`) consumes `pendingDeletedGoal`, shows the `"Goal deleted"` Undo snackbar, and restores the goal via `goalRepository.restoreGoal(goal)` if the user taps **Undo**.
 
 ---
 
@@ -265,10 +266,10 @@ When `logFoodTrigger > 0` inside [`MorselApp`](../app/src/main/java/fyi/morsel/M
 
 Morsel uses exactly two cross-route result mechanisms, chosen strictly by data sensitivity:
 
-| Mechanism                                                                                  | Scope & Persistence                                                                                           | Allowed Payload                                                                                                                                                                                   | Producers → Consumers                                                                                                              |
-| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| [`LogHandoffViewModel`](../app/src/main/java/fyi/morsel/navigation/LogHandoffViewModel.kt) | Activity-scoped in-memory `ViewModel` (`MorselApp`); survives rotation, **never serialized to IPC `Bundle`**. | Plaintext in-memory domain objects needed for Undo Snackbars: `LogEntry` (delete undo), `PendingPlanHandoff` (`BatchCreated`, `LoggedPlannedEntry`, `DeletedPlannedEntry`), `Goal` (delete undo). | `EditorDestination`, `CaptureDestination`, `PlanMealDestination` → `LogDestination`; `GoalEditorDestination` → `GoalsDestination`. |
-| [`CapturedPhotosNavResult`](../app/src/main/java/fyi/morsel/navigation/MorselRoutes.kt)    | `previousBackStackEntry.savedStateHandle`; survives process death.                                            | Opaque encrypted photo file names (`ArrayList<String>`) and `targetItemIndex: Int`. Zero plaintext metadata.                                                                                      | `CaptureDestination` (`returnToEditor = true`) → `EditorDestination`.                                                              |
+| Mechanism                                                                                  | Scope & Persistence                                                                                           | Allowed Payload                                                                                                                                                                                   | Producers → Consumers                                                                                                                                       |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`LogHandoffViewModel`](../app/src/main/java/fyi/morsel/navigation/LogHandoffViewModel.kt) | Activity-scoped in-memory `ViewModel` (`MorselApp`); survives rotation, **never serialized to IPC `Bundle`**. | Plaintext in-memory domain objects needed for Undo Snackbars: `LogEntry` (delete undo), `PendingPlanHandoff` (`BatchCreated`, `LoggedPlannedEntry`, `DeletedPlannedEntry`), `Goal` (delete undo). | `EditorDestination`, `CaptureDestination`, `PlanMealDestination`, `GoalEditorDestination` → `LogDestination`; `GoalEditorDestination` → `GoalsDestination`. |
+| [`CapturedPhotosNavResult`](../app/src/main/java/fyi/morsel/navigation/MorselRoutes.kt)    | `previousBackStackEntry.savedStateHandle`; survives process death.                                            | Opaque encrypted photo file names (`ArrayList<String>`) and `targetItemIndex: Int`. Zero plaintext metadata.                                                                                      | `CaptureDestination` (`returnToEditor = true`) → `EditorDestination`.                                                                                       |
 
 - Every consumer MUST atomically clear its handoff slot upon consumption (`consumeDelete()`, `consumePlan()`, `consumeDeletedGoal()`, `consumeTargetItemIndex()`), preventing duplicate Undo snackbars or photo appends on recomposition or configuration change.
 
@@ -287,7 +288,7 @@ Modal bottom sheets, dialogs, lightboxes, and Android system activities are **no
 | `PlanMealScreen`          | Discard changes `AlertDialog`, `DatePickerDialog`, Time picker `AlertDialog`.                                                                                                                                                                                                        | None.                                                                                                 |
 | `ShoppingListScreen`      | Clear-all confirmation `AlertDialog`, overflow `DropdownMenu`.                                                                                                                                                                                                                       | None.                                                                                                 |
 | `SignalsScreen`           | `SignalInfoBottomSheet` (`ModalBottomSheet`), `SignalsSettingsBottomSheet` (`ModalBottomSheet`), `ClearRecordedActionsDialog`.                                                                                                                                                       | None.                                                                                                 |
-| `GoalEditorScreen`        | Custom end-date `DatePickerDialog`.                                                                                                                                                                                                                                                  | None.                                                                                                 |
+| `GoalEditorScreen`        | Discard changes `AlertDialog`, Custom end-date `DatePickerDialog`.                                                                                                                                                                                                                   | None.                                                                                                 |
 | `MealNotificationsScreen` | Slot time picker `AlertDialog`.                                                                                                                                                                                                                                                      | `RequestPermission(POST_NOTIFICATIONS)`, `openAppNotificationSettings()`, `openExactAlarmSettings()`. |
 | `AiSettingsScreen`        | Metered-network download warning `AlertDialog`, Delete-model confirmation `AlertDialog`.                                                                                                                                                                                             | None (model download runs via system `DownloadManager` in background).                                |
 
@@ -303,7 +304,8 @@ Modal bottom sheets, dialogs, lightboxes, and Android system activities are **no
   - [`CaptureScreen`](../app/src/main/java/fyi/morsel/ui/capture/CaptureScreen.kt): `BackHandler(onBack = onCancel)` cleans up unattached temporary encrypted photos before calling `popBackStack()`.
   - [`EditorScreen`](../app/src/main/java/fyi/morsel/ui/editor/EditorScreen.kt): `BackHandler(enabled = uiState.hasUnsavedChanges)` opens the discard-changes confirmation `AlertDialog`.
   - [`PlanMealScreen`](../app/src/main/java/fyi/morsel/ui/plan/PlanMealScreen.kt): `BackHandler(enabled = uiState.hasUnsavedChanges)` opens the discard-changes confirmation `AlertDialog`.
-- Every top app bar back arrow MUST mirror the same guard as the system Back button (e.g., `handleBack` in `EditorScreen` and `PlanMealScreen`).
+  - [`GoalEditorScreen`](../app/src/main/java/fyi/morsel/ui/goals/GoalEditorScreen.kt): `BackHandler(enabled = uiState.hasUnsavedChanges)` opens the discard-changes confirmation `AlertDialog`.
+- Every top app bar back arrow MUST mirror the same guard as the system Back button (e.g., `handleBack` in `EditorScreen`, `PlanMealScreen`, and `GoalEditorScreen`).
 
 ### 9.2 Live Time & Time-Zone Propagation
 
@@ -311,11 +313,9 @@ Modal bottom sheets, dialogs, lightboxes, and Android system activities are **no
 
 ---
 
-## 10. Known Gaps & Future Evolution
+## 10. Future Evolution
 
-1. **Goal deletion undo when opened directly from `LogScreen`:** Tapping a pinned goal chip on `LogScreen` opens `GoalEditorRoute(goalId)` directly on top of `LogRoute`. If the user deletes that goal, `GoalEditorDestination` writes `pendingDeletedGoal` to `LogHandoffViewModel`, which is currently consumed only by `GoalsDestination` (not `LogDestination`). Future work SHOULD either consume `pendingDeletedGoal` in `LogDestination` or clear stale handoffs when navigating back to `LogRoute`.
-2. **Unsaved-changes guard on `GoalEditorScreen`:** Unlike `EditorScreen` and `PlanMealScreen`, `GoalEditorScreen` currently pops immediately on Back without a discard confirmation dialog. Adding a `BackHandler(enabled = uiState.hasUnsavedChanges)` guard when editing a goal would bring all three editors to parity.
-3. **Adaptive multi-pane (Navigation 3 / List-Detail) future seam:** Today's `NavHost` uses full-screen routes centered at `MaxContentWidth` on wide displays (`specs/device-support.md`). Because every screen is already decoupled from `NavController` via `*Destination` wrappers and typed routes, adopting two-pane scenes (e.g., `LogRoute` + `EditorRoute` or `SettingsRoute` + detail pane on expanded tablets/desktops) can be introduced at the `MorselApp` layer without rewriting screen composables or ViewModels.
+1. **Adaptive multi-pane (Navigation 3 / List-Detail) future seam:** Today's `NavHost` uses full-screen routes centered at `MaxContentWidth` on wide displays (`specs/device-support.md`). Because every screen is already decoupled from `NavController` via `*Destination` wrappers and typed routes, adopting two-pane scenes (e.g., `LogRoute` + `EditorRoute` or `SettingsRoute` + detail pane on expanded tablets/desktops) can be introduced at the `MorselApp` layer without rewriting screen composables or ViewModels.
 
 ---
 

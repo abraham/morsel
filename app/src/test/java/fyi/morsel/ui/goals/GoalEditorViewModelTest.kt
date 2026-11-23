@@ -32,6 +32,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -127,5 +128,75 @@ class GoalEditorViewModelTest {
         assertEquals(SignalEventType.GOAL_CREATED, signal.eventType)
         assertEquals(GoalCreationSource.QUICK_INPUT_AI, signal.goalCreationSource)
         assertEquals(1, signal.countValue)
+    }
+
+    @Test
+    fun hasUnsavedChanges_tracksDirtyStateInCreateAndEditModesAndClearsOnRevertOrPause() = runTest {
+        val clock = MutableClock(now, ZoneOffset.UTC)
+        val txRunner = RecordingTransactionRunner()
+        val entryRepo = EntryRepository(FakeEntryDao(), txRunner, clock)
+        val goalRepo = GoalRepository(FakeGoalDao(), txRunner, clock)
+
+        // Create mode starts clean.
+        val createVm = GoalEditorViewModel(
+            goalId = null,
+            goalRepository = goalRepo,
+            entryRepository = entryRepo,
+            mealReminderStore = InMemoryMealReminderStore(),
+            clock = clock,
+            zoneId = ZoneOffset.UTC,
+            computationDispatcher = UnconfinedTestDispatcher(testScheduler)
+        )
+        advanceUntilIdle()
+        assertFalse(createVm.uiState.value.hasUnsavedChanges)
+
+        // Typing quick input marks dirty; clearing it returns to clean.
+        createVm.onQuickInputChange("coffee once a day")
+        assertTrue(createVm.uiState.value.hasUnsavedChanges)
+        createVm.onQuickInputChange("")
+        assertFalse(createVm.uiState.value.hasUnsavedChanges)
+
+        // Changing target count marks dirty; reverting returns to clean.
+        createVm.onTargetCountChange(4)
+        assertTrue(createVm.uiState.value.hasUnsavedChanges)
+        createVm.onTargetCountChange(2)
+        assertFalse(createVm.uiState.value.hasUnsavedChanges)
+
+        // Edit mode starts clean once loaded, does not go dirty on immediate pause/resume, and tracks field edits.
+        val goalId = goalRepo.createGoal(
+            GoalInput(
+                title = "Homemade dinners",
+                category = GoalCategory.ORIGIN,
+                operator = GoalOperator.AT_LEAST,
+                targetCount = 4,
+                targetUnit = GoalTargetUnit.ENTRIES,
+                period = GoalPeriod.WEEKLY,
+                origins = setOf(Origin.HOMEMADE),
+                startDate = today,
+                pinnedToHome = true
+            )
+        )
+        val editVm = GoalEditorViewModel(
+            goalId = goalId,
+            goalRepository = goalRepo,
+            entryRepository = entryRepo,
+            mealReminderStore = InMemoryMealReminderStore(),
+            clock = clock,
+            zoneId = ZoneOffset.UTC,
+            computationDispatcher = UnconfinedTestDispatcher(testScheduler)
+        )
+        advanceUntilIdle()
+        assertFalse(editVm.uiState.value.hasUnsavedChanges)
+
+        // Pausing persists immediately, so the form stays clean.
+        editVm.togglePauseResume()
+        advanceUntilIdle()
+        assertFalse(editVm.uiState.value.hasUnsavedChanges)
+
+        // Editing motivation note marks dirty; reverting restores clean state.
+        editVm.onMotivationNoteChange("Cook more at home")
+        assertTrue(editVm.uiState.value.hasUnsavedChanges)
+        editVm.onMotivationNoteChange("")
+        assertFalse(editVm.uiState.value.hasUnsavedChanges)
     }
 }

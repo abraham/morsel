@@ -154,7 +154,9 @@ data class LogCallbacks(
     val onSkipPlannedEntry: (Long) -> Unit = {},
     val onDeletePlannedEntry: (Long) -> Unit = {},
     val onUndoPlanAction: () -> Unit = {},
-    val onDismissPlanUndo: (Long) -> Unit = {}
+    val onDismissPlanUndo: (Long) -> Unit = {},
+    val onUndoGoalDelete: () -> Unit = {},
+    val onDismissGoalUndo: (Long) -> Unit = {}
 )
 
 @OptIn(
@@ -179,6 +181,7 @@ fun LogScreen(
     val plannedMealRemovedMessage = stringResource(R.string.snackbar_planned_meal_removed)
     val plannedMealLoggedMessage = stringResource(R.string.snackbar_planned_meal_logged)
     val plannedMealSkippedMessage = stringResource(R.string.snackbar_planned_meal_skipped)
+    val goalDeletedMessage = stringResource(R.string.goals_deleted_snackbar)
     val undoLabel = stringResource(R.string.action_undo)
     val openLogMenuCd = stringResource(R.string.action_log_menu_open_cd)
     val closeLogMenuCd = stringResource(R.string.action_log_menu_close_cd)
@@ -340,6 +343,20 @@ fun LogScreen(
         when (result) {
             SnackbarResult.ActionPerformed -> callbacks.onUndoPlanAction()
             SnackbarResult.Dismissed -> callbacks.onDismissPlanUndo(pending.eventId)
+        }
+    }
+
+    LaunchedEffect(uiState.pendingGoalUndo?.eventId) {
+        val pending = uiState.pendingGoalUndo ?: return@LaunchedEffect
+        val result = snackbarHostState.showSnackbar(
+            message = goalDeletedMessage,
+            actionLabel = undoLabel,
+            withDismissAction = true,
+            duration = SnackbarDuration.Short
+        )
+        when (result) {
+            SnackbarResult.ActionPerformed -> callbacks.onUndoGoalDelete()
+            SnackbarResult.Dismissed -> callbacks.onDismissGoalUndo(pending.eventId)
         }
     }
 

@@ -7,6 +7,13 @@ import fyi.morsel.data.ItemType
 import fyi.morsel.data.MutableClock
 import fyi.morsel.data.NewItemInput
 import fyi.morsel.data.RecordingTransactionRunner
+import fyi.morsel.data.goals.FakeGoalDao
+import fyi.morsel.data.goals.GoalCategory
+import fyi.morsel.data.goals.GoalInput
+import fyi.morsel.data.goals.GoalOperator
+import fyi.morsel.data.goals.GoalPeriod
+import fyi.morsel.data.goals.GoalRepository
+import fyi.morsel.data.goals.GoalTargetUnit
 import fyi.morsel.data.signals.RecordingSignalEventCollector
 import fyi.morsel.data.signals.SignalEventType
 import fyi.morsel.ui.MainDispatcherRule
@@ -336,5 +343,66 @@ class LogViewModelTest {
         assertEquals(EntrySlot.LUNCH, signals.recorded[0].slot)
         assertEquals(2, signals.recorded[0].countValue)
         assertEquals(2, signals.recorded[1].countValue)
+    }
+
+    @Test
+    fun externalGoalDelete_exposesPendingGoalUndoAndRestoresOnUndo() = runTest {
+        val txRunner = RecordingTransactionRunner()
+        val goalRepo = GoalRepository(FakeGoalDao(), txRunner, clock)
+        val vm = LogViewModel(
+            entryRepository = repository,
+            goalRepository = goalRepo,
+            clock = clock,
+            zoneId = chicagoZone,
+            locale = Locale.US,
+            computationDispatcher = UnconfinedTestDispatcher(testScheduler)
+        )
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.uiState.collect {}
+        }
+
+        val goalId = goalRepo.createGoal(
+            GoalInput(
+                title = "Eat breakfast 5 days/week",
+                category = GoalCategory.MEAL_SLOT_CONSISTENCY,
+                operator = GoalOperator.AT_LEAST,
+                targetCount = 5,
+                targetUnit = GoalTargetUnit.DAYS,
+                period = GoalPeriod.WEEKLY,
+                slot = EntrySlot.BREAKFAST,
+                startDate = LocalDate.of(2026, 11, 21),
+                pinnedToHome = true
+            )
+        )
+        assertEquals(1, vm.uiState.value.pinnedGoals.size)
+
+        val deleted = goalRepo.deleteGoal(goalId)!!
+        vm.onGoalDeletedExternally(deleted)
+
+        val pending = vm.uiState.value.pendingGoalUndo
+        assertNotNull(pending)
+        assertEquals(deleted.id, pending!!.goal.id)
+        assertTrue(vm.uiState.value.pinnedGoals.isEmpty())
+
+        // Dismissing a stale event ID keeps the active goal undo intact.
+        vm.dismissGoalUndo(pending.eventId + 99)
+        assertNotNull(vm.uiState.value.pendingGoalUndo)
+
+        // Undo restores the deleted pinned goal back to LogUiState.
+        vm.undoGoalDelete()
+        assertNull(vm.uiState.value.pendingGoalUndo)
+        assertEquals(1, vm.uiState.value.pinnedGoals.size)
+        assertEquals(deleted.title, vm.uiState.value.pinnedGoals.single().goal.title)
+
+        // Dismissing the matching event ID clears pendingGoalUndo without restoring.
+        val restoredId = vm.uiState.value.pinnedGoals.single().goal.id
+        val deletedAgain = goalRepo.deleteGoal(restoredId)!!
+        vm.onGoalDeletedExternally(deletedAgain)
+        val secondPending = vm.uiState.value.pendingGoalUndo!!
+        vm.dismissGoalUndo(secondPending.eventId)
+        assertNull(vm.uiState.value.pendingGoalUndo)
+        assertTrue(vm.uiState.value.pinnedGoals.isEmpty())
+
+        collector.cancel()
     }
 }

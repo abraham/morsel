@@ -121,7 +121,8 @@ data class GoalEditorUiState(
     val pinnedToHome: Boolean = false,
     val canPinMore: Boolean = true,
     val baseline: GoalBaseline? = null,
-    val actionError: GoalEditorActionError? = null
+    val actionError: GoalEditorActionError? = null,
+    val hasUnsavedChanges: Boolean = false
 ) {
     val canSave: Boolean
         get() {
@@ -165,6 +166,7 @@ class GoalEditorViewModel(
     private var creationSource: GoalCreationSource = GoalCreationSource.FORM
     private var aiJob: Job? = null
     private var baselineJob: Job? = null
+    private var initialSnapshot: GoalInput? = null
 
     private val _uiState = MutableStateFlow(
         if (goalId == null) {
@@ -181,7 +183,7 @@ class GoalEditorViewModel(
                 isLoading = false,
                 startDate = initialToday,
                 title = defaultTitle
-            )
+            ).also { initialSnapshot = it.toGoalInput() }
         } else {
             GoalEditorUiState(
                 isEditMode = true,
@@ -216,7 +218,7 @@ class GoalEditorViewModel(
                     return@launch
                 }
                 val durationPreset = resolveDurationPreset(loaded.startDate, loaded.endDate)
-                _uiState.value = GoalEditorUiState(
+                val loadedState = GoalEditorUiState(
                     isEditMode = true,
                     isLoading = false,
                     canParseWithAi = aiReady,
@@ -246,8 +248,11 @@ class GoalEditorViewModel(
                     motivationNote = loaded.motivationNote.orEmpty(),
                     status = loaded.status,
                     pinnedToHome = loaded.pinnedToHome,
-                    canPinMore = loaded.pinnedToHome || pinnedCount < GoalRepository.MAX_PINNED_GOALS
+                    canPinMore = loaded.pinnedToHome || pinnedCount < GoalRepository.MAX_PINNED_GOALS,
+                    hasUnsavedChanges = false
                 )
+                initialSnapshot = loadedState.toGoalInput()
+                _uiState.value = loadedState
             } else {
                 _uiState.update {
                     it.copy(
@@ -261,7 +266,7 @@ class GoalEditorViewModel(
     }
 
     fun onQuickInputChange(text: String) {
-        _uiState.update { it.copy(quickInput = text, quickInputConfidence = null, aiParseError = false) }
+        updateEditorState { it.copy(quickInput = text, quickInputConfidence = null, aiParseError = false) }
     }
 
     fun applyQuickInput() {
@@ -450,7 +455,7 @@ class GoalEditorViewModel(
     fun onRequireFlagChange(required: Boolean) = updateRuleState { it.copy(requireFlag = required) }
 
     fun onDurationPresetChange(preset: GoalDurationPreset) {
-        _uiState.update { state ->
+        updateEditorState { state ->
             val endDate = when (preset) {
                 GoalDurationPreset.ONGOING -> null
                 GoalDurationPreset.FOUR_WEEKS -> state.startDate.plusWeeks(4).minusDays(1)
@@ -462,14 +467,14 @@ class GoalEditorViewModel(
     }
 
     fun onCustomEndDateSelected(endDate: LocalDate) {
-        _uiState.update { state ->
+        updateEditorState { state ->
             val validEnd = if (endDate.isBefore(state.startDate)) state.startDate else endDate
             state.copy(durationPreset = GoalDurationPreset.CUSTOM, endDate = validEnd)
         }
     }
 
     fun onTitleChange(title: String) {
-        _uiState.update {
+        updateEditorState {
             it.copy(
                 title = title.take(GoalRepository.MAX_TITLE_LENGTH),
                 titleManuallyEdited = true
@@ -478,11 +483,11 @@ class GoalEditorViewModel(
     }
 
     fun onMotivationNoteChange(note: String) {
-        _uiState.update { it.copy(motivationNote = note.take(GoalRepository.MAX_MOTIVATION_LENGTH)) }
+        updateEditorState { it.copy(motivationNote = note.take(GoalRepository.MAX_MOTIVATION_LENGTH)) }
     }
 
     fun onPinnedChange(pinned: Boolean) {
-        _uiState.update { state ->
+        updateEditorState { state ->
             if (pinned && !state.canPinMore) state else state.copy(pinnedToHome = pinned)
         }
     }
@@ -530,7 +535,15 @@ class GoalEditorViewModel(
                     GoalStatusChangeAction.RESUMED
                 }
                 signalEventCollector.record(SignalEventDraft.goalStatusChanged(action))
-                _uiState.update {
+                initialSnapshot = initialSnapshot?.copy(
+                    status = nextStatus,
+                    pinnedToHome = if (nextStatus == GoalStatus.ACTIVE) {
+                        initialSnapshot?.pinnedToHome == true
+                    } else {
+                        false
+                    }
+                )
+                updateEditorState {
                     it.copy(
                         status = nextStatus,
                         pinnedToHome = if (nextStatus == GoalStatus.ACTIVE) it.pinnedToHome else false
@@ -574,7 +587,7 @@ class GoalEditorViewModel(
     }
 
     private fun applyParsedInput(input: GoalInput, confidence: ParseConfidence) {
-        _uiState.update { state ->
+        updateEditorState { state ->
             val preset = resolveDurationPreset(input.startDate, input.endDate)
             state.copy(
                 quickInputConfidence = confidence,
@@ -607,7 +620,7 @@ class GoalEditorViewModel(
     }
 
     private fun updateRuleState(transform: (GoalEditorUiState) -> GoalEditorUiState) {
-        _uiState.update { current ->
+        updateEditorState { current ->
             val updated = transform(current)
             if (updated.titleManuallyEdited) {
                 updated
@@ -616,6 +629,19 @@ class GoalEditorViewModel(
             }
         }
         refreshBaseline()
+    }
+
+    private fun updateEditorState(transform: (GoalEditorUiState) -> GoalEditorUiState) {
+        _uiState.update { current ->
+            val updated = transform(current)
+            updated.copy(hasUnsavedChanges = computeHasUnsavedChanges(updated))
+        }
+    }
+
+    private fun computeHasUnsavedChanges(state: GoalEditorUiState): Boolean {
+        val baseline = initialSnapshot ?: return false
+        if (state.isLoading) return false
+        return state.quickInput.isNotBlank() || state.toGoalInput() != baseline
     }
 
     private fun autoTitleFor(state: GoalEditorUiState): String = GoalTitleGenerator.generate(
