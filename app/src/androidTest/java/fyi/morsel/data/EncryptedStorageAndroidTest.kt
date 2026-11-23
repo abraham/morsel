@@ -12,6 +12,9 @@ import fyi.morsel.data.ai.PhotoAnalyzer
 import fyi.morsel.data.ai.SharedPreferencesAiPreferencesStore
 import fyi.morsel.data.ai.SystemDownloadProgress
 import fyi.morsel.data.ai.SystemDownloadStatus
+import fyi.morsel.data.autocomplete.AutocompletePreferences
+import fyi.morsel.data.autocomplete.RoomPersonalFoodHistorySource
+import fyi.morsel.data.autocomplete.SharedPreferencesAutocompletePreferencesStore
 import fyi.morsel.data.db.DatabaseKeyProvider
 import fyi.morsel.data.db.EntryEntity
 import fyi.morsel.data.db.GoalEntity
@@ -357,6 +360,58 @@ class EncryptedStorageAndroidTest {
             secrets.forEach { secret ->
                 assertFalse("Plaintext '$secret' leaked into ${file.name}", content.contains(secret))
             }
+        }
+    }
+
+    @Test
+    fun autocomplete_resetClearsPrefsAndHistoryWithZeroPlaintextLeak() = runTest {
+        val prefsName = "autocomplete_reset_prefs_${UUID.randomUUID()}"
+        try {
+            val prefsStore = SharedPreferencesAutocompletePreferencesStore(context, prefsName = prefsName)
+            prefsStore.setBundledCatalogEnabled(false)
+
+            val rawPrefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+            assertEquals(setOf("bundled_catalog_enabled"), rawPrefs.all.keys)
+
+            storage.check()
+            assertEquals(StorageStatus.Ready, storage.status.value)
+
+            val secretFood = "CardamomPistachioPorridge42"
+            val entryRepo = EntryRepository(database().entryDao(), RoomTransactionRunner(database()))
+            entryRepo.createEntry(items = listOf(NewItemInput(ItemType.FOOD, description = secretFood)))
+
+            val historySource = RoomPersonalFoodHistorySource(database().foodHistoryDao())
+            assertEquals(listOf(secretFood), historySource.observePersonalHistory().first().map { it.description })
+
+            // Verify zero plaintext personal food leaks outside encrypted morsel.db.
+            val sharedPrefsDir = File(context.applicationInfo.dataDir, "shared_prefs")
+            val filesToScan = sharedPrefsDir.listFiles().orEmpty().toList() +
+                context.filesDir.walkTopDown().filter { it.isFile }.toList()
+            filesToScan.forEach { file ->
+                val content = file.readBytes().toString(Charsets.ISO_8859_1)
+                assertFalse("Plaintext '$secretFood' leaked into ${file.name}", content.contains(secretFood))
+            }
+
+            val keyProvider = fixture.databaseKeyProvider()
+            val resetStorage = EncryptedStorage(
+                openDatabase = { database(keyProvider).openHelper.writableDatabase },
+                loadPhotoKeys = {},
+                wipe = {
+                    closeDatabase()
+                    context.deleteDatabase(fixture.databaseName)
+                    keyProvider.destroy()
+                    prefsStore.clear()
+                }
+            )
+            resetStorage.reset()
+
+            assertEquals(StorageStatus.Ready, resetStorage.status.value)
+            val freshHistory = RoomPersonalFoodHistorySource(database().foodHistoryDao())
+            assertTrue(freshHistory.observePersonalHistory().first().isEmpty())
+            assertEquals(AutocompletePreferences(bundledCatalogEnabled = true), prefsStore.getPreferences())
+            assertTrue(rawPrefs.all.isEmpty())
+        } finally {
+            context.deleteSharedPreferences(prefsName)
         }
     }
 }

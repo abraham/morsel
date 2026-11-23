@@ -686,4 +686,7 @@
     <string name="autocomplete_recent_label">Recent</string>
     <string name="autocomplete_type_food">Food</string>
     <string name="autocomplete_type_drink">Drink</string>
+    <string name="settings_autocomplete_title">Built-in food suggestions</string>
+    <string name="settings_autocomplete_summary_on">Suggest everyday foods and drinks offline while typing</string>
+    <string name="settings_autocomplete_summary_off">Only suggest items from your own log history</string>
 </resources>

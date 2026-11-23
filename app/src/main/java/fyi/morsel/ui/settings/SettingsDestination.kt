@@ -28,7 +28,8 @@ internal fun SettingsDestination(
             downloader = dependencies.gemmaModelDownloader,
             initialNotificationsAllowed = MealReminderNotifications.areNotificationsEnabled(context),
             signalsPreferencesStore = dependencies.signalsPreferencesStore,
-            goalRepository = dependencies.goalRepository
+            goalRepository = dependencies.goalRepository,
+            autocompletePreferencesStore = dependencies.autocompletePreferencesStore
         )
     )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -45,6 +46,12 @@ internal fun SettingsDestination(
         aiStatus = uiState.aiStatus,
         signalsActionCollectionEnabled = uiState.signalsActionCollectionEnabled,
         activeGoalCount = uiState.activeGoalCount,
+        bundledFoodSuggestionsEnabled = uiState.bundledFoodSuggestionsEnabled,
+        onBundledFoodSuggestionsChange = if (dependencies.foodAutocompleteRepository != null) {
+            viewModel::onBundledFoodSuggestionsChanged
+        } else {
+            null
+        },
         onOpenGoals = if (dependencies.goalRepository != null) onOpenGoals else null,
         onOpenSignals = onOpenSignals,
         onOpenMealNotifications = onOpenMealNotifications,
