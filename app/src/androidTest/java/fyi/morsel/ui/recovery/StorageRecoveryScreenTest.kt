@@ -50,4 +50,17 @@ class StorageRecoveryScreenTest {
         composeRule.onNodeWithText("Try again").performClick()
         assertEquals(1, retries)
     }
+
+    @Test
+    fun migratingLoadingScreen_displaysUpdateMessageAndPassesAtf() {
+        composeRule.enableAccessibilityChecks()
+        composeRule.setContent {
+            MorselTheme(dynamicColor = false) {
+                StorageLoadingScreen(migrating = true)
+            }
+        }
+
+        composeRule.onNodeWithText("Updating your food log…").assertExists()
+        composeRule.onNodeWithText("Migrating your encrypted database. This only takes a moment.").assertExists()
+    }
 }

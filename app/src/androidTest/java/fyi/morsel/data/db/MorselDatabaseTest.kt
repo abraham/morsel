@@ -698,12 +698,14 @@ class MorselDatabaseTest {
                 close()
             }
 
+            var migrationStartedCount = 0
             val migrated = migrationHelper.runMigrationsAndValidate(
                 migrationDbName,
                 7,
                 true,
-                MorselDatabaseMigrations.MIGRATION_6_7
+                *MorselDatabaseMigrations.all { migrationStartedCount += 1 }
             )
+            assertEquals(1, migrationStartedCount)
 
             migrated.query("SELECT description FROM items WHERE id = 20").use { cursor ->
                 assertTrue(cursor.moveToFirst())

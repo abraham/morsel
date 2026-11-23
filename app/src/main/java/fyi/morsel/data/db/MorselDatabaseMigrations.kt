@@ -542,4 +542,13 @@ internal object MorselDatabaseMigrations {
         MIGRATION_5_6,
         MIGRATION_6_7
     )
+
+    fun all(onMigrationStarted: () -> Unit = {}): Array<Migration> = ALL.map { delegate ->
+        object : Migration(delegate.startVersion, delegate.endVersion) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                onMigrationStarted()
+                delegate.migrate(db)
+            }
+        }
+    }.toTypedArray()
 }

@@ -1,24 +1,24 @@
 package fyi.morsel
 
+import android.app.KeyguardManager
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.StorageStatus
 import fyi.morsel.data.notifications.MealReminderNotifications
 import fyi.morsel.data.notifications.MealReminderSlot
+import fyi.morsel.ui.recovery.StorageLoadingScreen
 import fyi.morsel.ui.recovery.StorageRecoveryScreen
 import fyi.morsel.ui.theme.MorselTheme
 import kotlinx.coroutines.launch
@@ -26,6 +26,7 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private var logFoodReminderTrigger by mutableIntStateOf(0)
     private var logFoodReminderSlot by mutableStateOf<EntrySlot?>(null)
+    private var autoRetriedTransientFailure = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -41,8 +42,20 @@ class MainActivity : ComponentActivity() {
         setContent {
             MorselTheme {
                 val status by container.storage.status.collectAsStateWithLifecycle()
+
+                LaunchedEffect(status) {
+                    if (status == StorageStatus.Ready) {
+                        autoRetriedTransientFailure = false
+                    } else {
+                        maybeRecheckStorageIfUnlocked(container)
+                    }
+                }
+
                 when (val current = status) {
-                    StorageStatus.Checking -> Surface(modifier = Modifier.fillMaxSize()) {}
+                    StorageStatus.Checking,
+                    StorageStatus.Locked -> StorageLoadingScreen(migrating = false)
+
+                    StorageStatus.Migrating -> StorageLoadingScreen(migrating = true)
 
                     StorageStatus.Ready -> {
                         val dependencies = remember(container) { container.toDependencies() }
@@ -75,10 +88,51 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        val container = (application as MorselApplication).container
+        maybeRecheckStorageIfUnlocked(container)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            val container = (application as MorselApplication).container
+            maybeRecheckStorageIfUnlocked(container)
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        autoRetriedTransientFailure = false
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         consumeReminderIntent(intent)
+    }
+
+    private fun maybeRecheckStorageIfUnlocked(container: AppContainer) {
+        val isLocked = getSystemService(KeyguardManager::class.java)?.isDeviceLocked == true
+        if (isLocked) return
+
+        when (val current = container.storage.status.value) {
+            StorageStatus.Locked -> {
+                container.applicationScope.launch { container.storage.checkIfNeeded() }
+            }
+
+            is StorageStatus.Failed -> {
+                if (!current.unrecoverable && !autoRetriedTransientFailure) {
+                    autoRetriedTransientFailure = true
+                    container.applicationScope.launch { container.storage.checkIfNeeded() }
+                }
+            }
+
+            StorageStatus.Checking,
+            StorageStatus.Migrating,
+            StorageStatus.Ready -> Unit
+        }
     }
 
     private fun consumeReminderIntent(launchIntent: Intent?) {

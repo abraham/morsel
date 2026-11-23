@@ -85,6 +85,9 @@
     <string name="editor_save_error_drink">Could not save drink. Please try again.</string>
     <string name="editor_delete_error">Could not delete meal. Please try again.</string>
     <string name="editor_delete_error_drink">Could not delete drink. Please try again.</string>
+    <string name="storage_loading_cd">Opening your food log</string>
+    <string name="storage_migrating_title">Updating your food log…</string>
+    <string name="storage_migrating_body">Migrating your encrypted database. This only takes a moment.</string>
     <string name="storage_error_title">Can’t open your food log</string>
     <string name="storage_error_body">Morsel couldn’t open its encrypted storage. Make sure your device is unlocked and has free space, then try again.</string>
     <string name="storage_error_unrecoverable_body">The encryption keys that protect your meals and photos are missing or damaged on this device, so they can’t be decrypted. You can try again, or reset Morsel to start over with an empty log.</string>

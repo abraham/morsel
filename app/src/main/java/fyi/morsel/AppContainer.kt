@@ -1,5 +1,6 @@
 package fyi.morsel
 
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.util.Log
@@ -106,7 +107,11 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
     }
 
     private fun createDatabaseGraph(): DatabaseGraph {
-        val db = MorselDatabase.create(appContext, databaseKeyProvider)
+        val db = MorselDatabase.create(
+            context = appContext,
+            keyProvider = databaseKeyProvider,
+            onMigrationStarted = { storage.notifyMigrationStarted() }
+        )
         val transactionRunner = RoomTransactionRunner(db)
         val entries = EntryRepository(
             entryDao = db.entryDao(),
@@ -252,7 +257,7 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             scheduler = mealReminderScheduler,
             hasRecentFoodInWindow = { windowStart, windowEnd ->
                 if (storage.status.value != StorageStatus.Ready) {
-                    storage.check()
+                    storage.checkIfNeeded()
                 }
                 if (storage.status.value != StorageStatus.Ready) {
                     false
@@ -361,6 +366,9 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
     val storage = EncryptedStorage(
         openDatabase = { database.openHelper.writableDatabase },
         loadPhotoKeys = { photoCipher.warmUp() },
+        isDeviceLocked = {
+            appContext.getSystemService(KeyguardManager::class.java)?.isDeviceLocked == true
+        },
         wipe = {
             synchronized(databaseLock) {
                 databaseGraphInstance?.database?.close()

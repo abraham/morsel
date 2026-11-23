@@ -34,10 +34,10 @@ flowchart TD
     %% ── Pre-Navigation Gate (MainActivity) ───────────────────────────────────
     subgraph Gate["MainActivity — Pre-NavHost Encrypted Storage Gate"]
         MainActivity{"StorageStatus"}
-        Checking["Blank Surface<br/>(StorageStatus.Checking)"]
+        Checking["StorageLoadingScreen<br/>(Checking / Migrating / Locked)"]
         Recovery["StorageRecoveryScreen<br/>(StorageStatus.Failed)<br/>Modal: Reset Confirm Dialog"]
 
-        MainActivity -- "Checking" --> Checking
+        MainActivity -- "Checking / Migrating / Locked" --> Checking
         MainActivity -- "Failed<br/>(clears pending reminder)" --> Recovery
         Recovery -- "Retry / Reset" --> MainActivity
     end
@@ -115,13 +115,15 @@ flowchart TD
 
 ## 3. Pre-Navigation Application Gate (`MainActivity`)
 
-Before [`MorselApp`](../app/src/main/java/fyi/morsel/MorselApp.kt) is composed, [`MainActivity`](../app/src/main/java/fyi/morsel/MainActivity.kt) observes `container.storage.status: StateFlow<StorageStatus>` and enforces a three-state gate:
+Before [`MorselApp`](../app/src/main/java/fyi/morsel/MorselApp.kt) is composed, [`MainActivity`](../app/src/main/java/fyi/morsel/MainActivity.kt) observes `container.storage.status: StateFlow<StorageStatus>` and enforces a five-state gate:
 
-| `StorageStatus`          | Rendered Surface                                                                                | Navigation / Deep-Link Policy                                                                                                                                 |
-| ------------------------ | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `StorageStatus.Checking` | Blank full-screen `Surface`                                                                     | `NavHost` is not yet mounted. Any pending reminder trigger stays queued in `MainActivity` state until storage becomes `Ready` or `Failed`.                    |
-| `StorageStatus.Ready`    | [`MorselApp`](../app/src/main/java/fyi/morsel/MorselApp.kt) (`NavHost`)                         | Normal routing active. Queued reminder triggers are passed to `MorselApp` and consumed via `onLogFoodTriggerConsumed`.                                        |
-| `StorageStatus.Failed`   | [`StorageRecoveryScreen`](../app/src/main/java/fyi/morsel/ui/recovery/StorageRecoveryScreen.kt) | `NavHost` is unmounted. Any pending `logFoodReminderTrigger` and `logFoodReminderSlot` MUST be cleared immediately so a notification never bypasses recovery. |
+| `StorageStatus`           | Rendered Surface                                                                                                    | Navigation / Deep-Link Policy                                                                                                                                                                     |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `StorageStatus.Checking`  | [`StorageLoadingScreen`](../app/src/main/java/fyi/morsel/ui/recovery/StorageLoadingScreen.kt) (`migrating = false`) | `NavHost` is not yet mounted. Shows a calm loading indicator after `150 ms`; pending reminder triggers stay queued until `Ready` or `Failed`.                                                     |
+| `StorageStatus.Migrating` | [`StorageLoadingScreen`](../app/src/main/java/fyi/morsel/ui/recovery/StorageLoadingScreen.kt) (`migrating = true`)  | `NavHost` is not yet mounted. Immediately shows an animated loading indicator and `"Updating your food log…"` while Room schema migrations run, then transitions directly to `Ready`.             |
+| `StorageStatus.Locked`    | [`StorageLoadingScreen`](../app/src/main/java/fyi/morsel/ui/recovery/StorageLoadingScreen.kt) (`migrating = false`) | Device is locked (e.g., background `MY_PACKAGE_REPLACED` / `BOOT_COMPLETED`). Automatically re-checked via `checkIfNeeded()` once the user unlocks and brings `MainActivity` to the foreground.   |
+| `StorageStatus.Ready`     | [`MorselApp`](../app/src/main/java/fyi/morsel/MorselApp.kt) (`NavHost`)                                             | Normal routing active. Queued reminder triggers are passed to `MorselApp` and consumed via `onLogFoodTriggerConsumed`.                                                                            |
+| `StorageStatus.Failed`    | [`StorageRecoveryScreen`](../app/src/main/java/fyi/morsel/ui/recovery/StorageRecoveryScreen.kt)                     | `NavHost` is unmounted. Pending reminder triggers are cleared immediately. Transient failures (`unrecoverable = false`) auto-retry once on foreground unlock; unrecoverable failures fail closed. |
 
 ### Activity-Level Navigation & Security Configuration
 
