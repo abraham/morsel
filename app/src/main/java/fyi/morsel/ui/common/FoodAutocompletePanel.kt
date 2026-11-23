@@ -89,7 +89,7 @@ fun FoodAutocompletePanel(
                 liveRegion = LiveRegionMode.Polite
                 stateDescription = availableState
             },
-        shape = RoundedCornerShape(12.dp),
+        shape = MaterialTheme.shapes.small,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         tonalElevation = 2.dp
     ) {
@@ -151,7 +151,7 @@ fun FoodAutocompletePanel(
                     )
                     if (contextItemType != null && suggestion.type != contextItemType) {
                         Surface(
-                            shape = RoundedCornerShape(8.dp),
+                            shape = MaterialTheme.shapes.extraSmall,
                             color = MaterialTheme.colorScheme.secondaryContainer,
                             contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                         ) {
