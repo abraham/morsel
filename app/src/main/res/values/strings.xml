@@ -274,6 +274,10 @@
     <string name="editor_title_edit_entry">Edit entry</string>
     <string name="editor_item_header">Item %1$d</string>
     <string name="action_add_item">Add item</string>
+    <plurals name="entry_items_count">
+        <item quantity="one">%d item</item>
+        <item quantity="other">%d items</item>
+    </plurals>
     <string name="action_add_another_item">Add another item</string>
     <string name="action_remove_item_cd">Remove item</string>
     <string name="action_delete_entry">Delete entry</string>
@@ -337,9 +341,9 @@
     <string name="snackbar_planned_meal_logged">Meal logged</string>
     <string name="snackbar_planned_meal_skipped">Planned meal skipped</string>
     <string name="calendar_planned_badge">Planned</string>
-    <string name="calendar_planned_header">%1$s · %2$s</string>
     <string name="calendar_planned_card_cd">Planned %1$s, %2$s: %3$s</string>
     <string name="calendar_planned_action_log">Log meal</string>
+    <string name="calendar_planned_action_log_short">Log</string>
     <string name="calendar_planned_action_log_cd">Log planned %1$s</string>
     <string name="calendar_planned_action_log_now">Log now</string>
     <string name="calendar_planned_action_log_with_photo">Log with photo</string>

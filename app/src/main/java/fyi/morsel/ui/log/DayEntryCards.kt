@@ -5,26 +5,29 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
@@ -52,22 +55,36 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import fyi.morsel.R
+import fyi.morsel.data.EntryLocation
+import fyi.morsel.data.EntrySlot
+import fyi.morsel.data.ItemPhoto
 import fyi.morsel.data.ItemType
+import fyi.morsel.data.LocationSource
 import fyi.morsel.data.LogEntry
 import fyi.morsel.data.LogItem
+import fyi.morsel.data.Origin
 import fyi.morsel.data.PlannedEntry
+import fyi.morsel.data.PlannedEntryItem
+import fyi.morsel.data.PlannedEntryStatus
 import fyi.morsel.data.photo.EncryptedPhotoRequest
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.labelRes
+import fyi.morsel.ui.theme.MorselTheme
+import fyi.morsel.ui.theme.tabularNumbers
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun PlannedDayEntryCard(
     plan: PlannedEntry,
@@ -88,6 +105,7 @@ internal fun PlannedDayEntryCard(
     val itemsSummary = plan.items.joinToString(separator = ", ") { it.description }
     val cardCd = stringResource(R.string.calendar_planned_card_cd, slotLabel, formattedTime, itemsSummary)
     val logActionLabel = stringResource(R.string.calendar_planned_action_log)
+    val logShortLabel = stringResource(R.string.calendar_planned_action_log_short)
     val logWithPhotoLabel = stringResource(R.string.calendar_planned_action_log_with_photo)
     val editLabel = stringResource(R.string.calendar_planned_action_edit)
     val skipLabel = stringResource(R.string.calendar_planned_action_skip)
@@ -144,8 +162,13 @@ internal fun PlannedDayEntryCard(
                             )
                         }
                     }
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 14.dp,
+                        bottom = if (isFuture) 14.dp else 10.dp
+                    ),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -153,85 +176,97 @@ internal fun PlannedDayEntryCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(6.dp),
+                        shape = MaterialTheme.shapes.extraSmall,
                         color = MaterialTheme.colorScheme.secondaryContainer
                     ) {
                         Text(
                             text = stringResource(R.string.calendar_planned_badge),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
                     Text(
-                        text = stringResource(R.string.calendar_planned_header, slotLabel, formattedTime),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = slotLabel,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    if (!isFuture) {
-                        FilledTonalIconButton(
-                            onClick = onLogNow,
-                            modifier = Modifier.size(48.dp)
+                    Text(
+                        text = formattedTime,
+                        style = MaterialTheme.typography.labelMedium.tabularNumbers(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    plan.items.forEach { item ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.Top
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.Check,
-                                contentDescription = logButtonCd
+                            ItemTypeBadge(
+                                itemType = item.type,
+                                badgeSize = 24.dp,
+                                iconSize = 14.dp,
+                                modifier = Modifier.padding(top = 1.dp)
+                            )
+                            Text(
+                                text = item.description,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
                             )
                         }
                     }
                 }
 
-                plan.items.forEach { item ->
-                    val iconTint = when (item.type) {
-                        ItemType.FOOD -> MaterialTheme.colorScheme.primary
-                        ItemType.DRINK -> MaterialTheme.colorScheme.tertiary
-                    }
-                    Row(
+                if (!isFuture) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.Top
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            painter = painterResource(
-                                when (item.type) {
-                                    ItemType.FOOD -> R.drawable.ic_food
-                                    ItemType.DRINK -> R.drawable.ic_drink
-                                }
-                            ),
-                            contentDescription = null,
-                            tint = iconTint,
+                        FilledTonalButton(
+                            onClick = onLogNow,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                             modifier = Modifier
-                                .padding(top = 3.dp)
-                                .size(16.dp)
-                        )
-                        Text(
-                            text = item.description,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-
-                if (!isFuture) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TextButton(
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .semantics { contentDescription = logButtonCd }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(text = logShortLabel, style = MaterialTheme.typography.labelLarge)
+                        }
+                        OutlinedButton(
                             onClick = onLogWithPhoto,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                             modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                         ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_camera),
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text(text = logWithPhotoLabel, style = MaterialTheme.typography.labelLarge)
                         }
                         TextButton(
                             onClick = onSkip,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                             modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                         ) {
                             Text(text = skipLabel, style = MaterialTheme.typography.labelLarge)
@@ -322,14 +357,6 @@ internal fun SwipeableDayEntryCard(
         }
     )
     val addItemLabel = stringResource(R.string.action_add_item)
-    val accentColor = when {
-        singleItem != null && singleItem.type == ItemType.DRINK && entry.slot == null ->
-            MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.42f)
-
-        entry.hasFood -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
-
-        else -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.42f)
-    }
     val formattedTime = DateTimeFormatting.formatShortTime(entry.consumedAt, zoneId)
 
     SwipeToDismissBox(
@@ -363,134 +390,26 @@ internal fun SwipeableDayEntryCard(
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             modifier = Modifier.fillMaxWidth()
         ) {
-            if (entry.slot == null && singleItem != null) {
-                SingleItemEntryContent(
-                    entry = entry,
-                    item = singleItem,
-                    formattedTime = formattedTime,
-                    accentColor = accentColor,
-                    deleteLabel = deleteLabel,
-                    imageLoader = imageLoader,
-                    onClick = onClick,
-                    onDelete = onDelete
-                )
-            } else {
-                StructuredEntryContent(
-                    entry = entry,
-                    isToday = isToday,
-                    formattedTime = formattedTime,
-                    accentColor = accentColor,
-                    deleteLabel = deleteLabel,
-                    addItemLabel = addItemLabel,
-                    imageLoader = imageLoader,
-                    onClick = onClick,
-                    onAddItem = onAddItem,
-                    onDelete = onDelete
-                )
-            }
+            LoggedEntryCardContent(
+                entry = entry,
+                isToday = isToday,
+                formattedTime = formattedTime,
+                deleteLabel = deleteLabel,
+                addItemLabel = addItemLabel,
+                imageLoader = imageLoader,
+                onClick = onClick,
+                onAddItem = onAddItem,
+                onDelete = onDelete
+            )
         }
     }
 }
 
 @Composable
-private fun SingleItemEntryContent(
-    entry: LogEntry,
-    item: LogItem,
-    formattedTime: String,
-    accentColor: Color,
-    deleteLabel: String,
-    imageLoader: ImageLoader?,
-    onClick: () -> Unit,
-    onDelete: () -> Unit
-) {
-    val iconTint = when (item.type) {
-        ItemType.FOOD -> MaterialTheme.colorScheme.primary
-        ItemType.DRINK -> MaterialTheme.colorScheme.tertiary
-    }
-    val originLabel = item.origin?.let { stringResource(it.labelRes()) }
-    val metadataText = buildList {
-        add(formattedTime)
-        if (originLabel != null) add(originLabel)
-        entry.location?.let { add(it.label) }
-    }.joinToString(separator = " · ")
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(accentColor)
-            .defaultMinSize(minHeight = 60.dp)
-            .semantics {
-                customActions = listOf(
-                    CustomAccessibilityAction(deleteLabel) {
-                        onDelete()
-                        true
-                    }
-                )
-            }
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        val firstPhoto = item.photos.firstOrNull()
-        if (firstPhoto != null) {
-            ItemRowThumbnail(
-                itemType = item.type,
-                fileName = firstPhoto.fileName,
-                extraPhotoCount = (item.photos.size - 1).coerceAtLeast(0),
-                imageLoader = imageLoader
-            )
-        }
-
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Text(
-                text = item.description,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis
-            )
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    painter = painterResource(
-                        when (item.type) {
-                            ItemType.FOOD -> R.drawable.ic_food
-                            ItemType.DRINK -> R.drawable.ic_drink
-                        }
-                    ),
-                    contentDescription = stringResource(
-                        when (item.type) {
-                            ItemType.FOOD -> R.string.item_type_food
-                            ItemType.DRINK -> R.string.item_type_drink
-                        }
-                    ),
-                    tint = iconTint,
-                    modifier = Modifier.size(14.dp)
-                )
-                Text(
-                    text = metadataText,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun StructuredEntryContent(
+private fun LoggedEntryCardContent(
     entry: LogEntry,
     isToday: Boolean,
     formattedTime: String,
-    accentColor: Color,
     deleteLabel: String,
     addItemLabel: String,
     imageLoader: ImageLoader?,
@@ -498,17 +417,14 @@ private fun StructuredEntryContent(
     onAddItem: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val slotLabel = entry.slot?.let { stringResource(it.labelRes()) }
-    val headerText = buildList {
-        if (slotLabel != null) add(slotLabel)
-        add(formattedTime)
-        entry.location?.let { add(it.label) }
-    }.joinToString(separator = " · ")
+    val singleItem = entry.items.singleOrNull()
+    val isStructured = entry.slot != null || entry.items.size > 1
+    val showAddItem = isToday && isStructured
+    val hasFooter = entry.location != null || showAddItem
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(accentColor)
             .semantics {
                 customActions = buildList {
                     add(
@@ -517,7 +433,7 @@ private fun StructuredEntryContent(
                             true
                         }
                     )
-                    if (isToday) {
+                    if (showAddItem) {
                         add(
                             CustomAccessibilityAction(addItemLabel) {
                                 onAddItem()
@@ -528,32 +444,253 @@ private fun StructuredEntryContent(
                 }
             }
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(
+                start = 16.dp,
+                end = 16.dp,
+                top = 14.dp,
+                bottom = if (showAddItem) 6.dp else 14.dp
+            ),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text(
-            text = headerText,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+        EntryTopRail(
+            entry = entry,
+            singleItem = singleItem,
+            formattedTime = formattedTime
         )
 
-        entry.items.forEachIndexed { index, item ->
-            if (index > 0) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f))
+        if (singleItem != null) {
+            SingleItemBody(item = singleItem, imageLoader = imageLoader)
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                entry.items.forEachIndexed { index, item ->
+                    if (index > 0) {
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                            modifier = Modifier.padding(start = 34.dp)
+                        )
+                    }
+                    MultiItemChildRow(item = item, imageLoader = imageLoader)
+                }
             }
-            EntryChildItemRow(item = item, imageLoader = imageLoader)
         }
 
-        if (isToday) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
-            ) {
+        if (hasFooter) {
+            EntryCardFooter(
+                locationLabel = entry.location?.label,
+                showAddItem = showAddItem,
+                addItemLabel = addItemLabel,
+                onAddItem = onAddItem
+            )
+        }
+    }
+}
+
+@Composable
+private fun EntryTopRail(entry: LogEntry, singleItem: LogItem?, formattedTime: String) {
+    val slotLabel = entry.slot?.let { stringResource(it.labelRes()) }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (singleItem != null) {
+                val iconTint = when (singleItem.type) {
+                    ItemType.FOOD -> MaterialTheme.colorScheme.primary
+                    ItemType.DRINK -> MaterialTheme.colorScheme.tertiary
+                }
+                Icon(
+                    painter = painterResource(
+                        when (singleItem.type) {
+                            ItemType.FOOD -> R.drawable.ic_food
+                            ItemType.DRINK -> R.drawable.ic_drink
+                        }
+                    ),
+                    contentDescription = if (slotLabel != null) {
+                        stringResource(
+                            when (singleItem.type) {
+                                ItemType.FOOD -> R.string.item_type_food
+                                ItemType.DRINK -> R.string.item_type_drink
+                            }
+                        )
+                    } else {
+                        null
+                    },
+                    tint = iconTint,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+
+            when {
+                slotLabel != null -> Text(
+                    text = slotLabel,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                singleItem != null -> Text(
+                    text = stringResource(
+                        when (singleItem.type) {
+                            ItemType.FOOD -> R.string.item_type_food
+                            ItemType.DRINK -> R.string.item_type_drink
+                        }
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                else -> Text(
+                    text = pluralStringResource(R.plurals.entry_items_count, entry.items.size, entry.items.size),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        Text(
+            text = formattedTime,
+            style = MaterialTheme.typography.labelMedium.tabularNumbers(),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+@Composable
+private fun SingleItemBody(item: LogItem, imageLoader: ImageLoader?) {
+    val originLabel = item.origin?.let { stringResource(it.labelRes()) }
+    val firstPhoto = item.photos.firstOrNull()
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = item.description,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (originLabel != null) {
+                OriginPill(label = originLabel)
+            }
+        }
+
+        if (firstPhoto != null) {
+            ItemRowThumbnail(
+                itemType = item.type,
+                fileName = firstPhoto.fileName,
+                extraPhotoCount = (item.photos.size - 1).coerceAtLeast(0),
+                imageLoader = imageLoader,
+                thumbnailSize = 72.dp,
+                cornerRadius = 14.dp
+            )
+        }
+    }
+}
+
+@Composable
+private fun MultiItemChildRow(item: LogItem, imageLoader: ImageLoader?) {
+    val originLabel = item.origin?.let { stringResource(it.labelRes()) }
+    val firstPhoto = item.photos.firstOrNull()
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        ItemTypeBadge(
+            itemType = item.type,
+            badgeSize = 24.dp,
+            iconSize = 14.dp,
+            modifier = Modifier.padding(top = 1.dp)
+        )
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = item.description,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (originLabel != null) {
+                OriginPill(label = originLabel)
+            }
+        }
+
+        if (firstPhoto != null) {
+            ItemRowThumbnail(
+                itemType = item.type,
+                fileName = firstPhoto.fileName,
+                extraPhotoCount = (item.photos.size - 1).coerceAtLeast(0),
+                imageLoader = imageLoader,
+                thumbnailSize = 56.dp,
+                cornerRadius = 12.dp
+            )
+        }
+    }
+}
+
+@Composable
+private fun EntryCardFooter(locationLabel: String?, showAddItem: Boolean, addItemLabel: String, onAddItem: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(if (showAddItem) 2.dp else 8.dp)) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (locationLabel != null) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Place,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = locationLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            } else {
+                Spacer(modifier = Modifier.weight(1f))
+            }
+
+            if (showAddItem) {
                 TextButton(
                     onClick = onAddItem,
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Add,
@@ -569,75 +706,68 @@ private fun StructuredEntryContent(
 }
 
 @Composable
-private fun EntryChildItemRow(item: LogItem, imageLoader: ImageLoader?) {
-    val iconTint = when (item.type) {
-        ItemType.FOOD -> MaterialTheme.colorScheme.primary
-        ItemType.DRINK -> MaterialTheme.colorScheme.tertiary
+private fun ItemTypeBadge(itemType: ItemType, badgeSize: Dp, iconSize: Dp, modifier: Modifier = Modifier) {
+    val containerColor = when (itemType) {
+        ItemType.FOOD -> MaterialTheme.colorScheme.primaryContainer
+        ItemType.DRINK -> MaterialTheme.colorScheme.tertiaryContainer
     }
-    val originLabel = item.origin?.let { stringResource(it.labelRes()) }
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically
+    val contentColor = when (itemType) {
+        ItemType.FOOD -> MaterialTheme.colorScheme.onPrimaryContainer
+        ItemType.DRINK -> MaterialTheme.colorScheme.onTertiaryContainer
+    }
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = containerColor,
+        modifier = modifier.size(badgeSize)
     ) {
-        val firstPhoto = item.photos.firstOrNull()
-        if (firstPhoto != null) {
-            ItemRowThumbnail(
-                itemType = item.type,
-                fileName = firstPhoto.fileName,
-                extraPhotoCount = (item.photos.size - 1).coerceAtLeast(0),
-                imageLoader = imageLoader
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                painter = painterResource(
+                    when (itemType) {
+                        ItemType.FOOD -> R.drawable.ic_food
+                        ItemType.DRINK -> R.drawable.ic_drink
+                    }
+                ),
+                contentDescription = stringResource(
+                    when (itemType) {
+                        ItemType.FOOD -> R.string.item_type_food
+                        ItemType.DRINK -> R.string.item_type_drink
+                    }
+                ),
+                tint = contentColor,
+                modifier = Modifier.size(iconSize)
             )
-        }
-
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = item.description,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis
-            )
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    painter = painterResource(
-                        when (item.type) {
-                            ItemType.FOOD -> R.drawable.ic_food
-                            ItemType.DRINK -> R.drawable.ic_drink
-                        }
-                    ),
-                    contentDescription = stringResource(
-                        when (item.type) {
-                            ItemType.FOOD -> R.string.item_type_food
-                            ItemType.DRINK -> R.string.item_type_drink
-                        }
-                    ),
-                    tint = iconTint,
-                    modifier = Modifier.size(14.dp)
-                )
-                if (originLabel != null) {
-                    Text(
-                        text = originLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
         }
     }
 }
 
 @Composable
-private fun ItemRowThumbnail(itemType: ItemType, fileName: String, extraPhotoCount: Int, imageLoader: ImageLoader?) {
+private fun OriginPill(label: String, modifier: Modifier = Modifier) {
+    Surface(
+        shape = MaterialTheme.shapes.extraSmall,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = modifier
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+        )
+    }
+}
+
+@Composable
+private fun ItemRowThumbnail(
+    itemType: ItemType,
+    fileName: String,
+    extraPhotoCount: Int,
+    imageLoader: ImageLoader?,
+    thumbnailSize: Dp,
+    cornerRadius: Dp
+) {
     val photoDescription = if (extraPhotoCount > 0) {
         val pluralRes = when (itemType) {
             ItemType.FOOD -> R.plurals.meal_photo_with_extra_cd
@@ -652,9 +782,10 @@ private fun ItemRowThumbnail(itemType: ItemType, fileName: String, extraPhotoCou
             }
         )
     }
+    val shape = RoundedCornerShape(cornerRadius)
     Box(
         modifier = Modifier
-            .size(56.dp)
+            .size(thumbnailSize)
             .clearAndSetSemantics { contentDescription = photoDescription }
     ) {
         if (imageLoader != null) {
@@ -665,31 +796,201 @@ private fun ItemRowThumbnail(itemType: ItemType, fileName: String, extraPhotoCou
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .clip(shape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             )
         } else {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .clip(shape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             )
         }
 
         if (extraPhotoCount > 0) {
             Surface(
-                shape = RoundedCornerShape(6.dp),
+                shape = MaterialTheme.shapes.extraSmall,
                 color = Color.Black.copy(alpha = 0.72f),
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(3.dp)
+                    .padding(4.dp)
             ) {
                 Text(
                     text = stringResource(R.string.meal_photo_extra_badge, extraPhotoCount),
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelSmall.tabularNumbers(),
                     color = Color.White,
-                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+        }
+    }
+}
+
+@PreviewLightDark
+@Composable
+private fun DayEntryCardsPreview() {
+    val now = Instant.parse("2026-11-22T14:15:00Z")
+    val drinkEntry = LogEntry(
+        id = 1L,
+        uuid = "entry-1",
+        slot = null,
+        consumedAt = now,
+        location = EntryLocation(label = "Ritual Coffee Roasters", source = LocationSource.MANUAL),
+        createdAt = now,
+        updatedAt = now,
+        items = listOf(
+            LogItem(
+                id = 10L,
+                uuid = "item-10",
+                entryId = 1L,
+                position = 0,
+                type = ItemType.DRINK,
+                origin = Origin.TAKEOUT,
+                description = "Oat milk cortado",
+                createdAt = now,
+                updatedAt = now,
+                photos = emptyList()
+            )
+        )
+    )
+    val photoMealEntry = LogEntry(
+        id = 2L,
+        uuid = "entry-2",
+        slot = null,
+        consumedAt = now,
+        location = EntryLocation(label = "Home", source = LocationSource.MANUAL),
+        createdAt = now,
+        updatedAt = now,
+        items = listOf(
+            LogItem(
+                id = 20L,
+                uuid = "item-20",
+                entryId = 2L,
+                position = 0,
+                type = ItemType.FOOD,
+                origin = Origin.HOMEMADE,
+                description = "Sourdough avocado toast with poached egg and chili flakes",
+                createdAt = now,
+                updatedAt = now,
+                photos = listOf(
+                    ItemPhoto(id = 1L, itemId = 20L, fileName = "p1.enc", position = 0, createdAt = now),
+                    ItemPhoto(id = 2L, itemId = 20L, fileName = "p2.enc", position = 1, createdAt = now),
+                    ItemPhoto(id = 3L, itemId = 20L, fileName = "p3.enc", position = 2, createdAt = now)
+                )
+            )
+        )
+    )
+    val multiItemBreakfast = LogEntry(
+        id = 3L,
+        uuid = "entry-3",
+        slot = EntrySlot.BREAKFAST,
+        consumedAt = now,
+        location = EntryLocation(label = "Home", source = LocationSource.MANUAL),
+        createdAt = now,
+        updatedAt = now,
+        items = listOf(
+            LogItem(
+                id = 30L,
+                uuid = "item-30",
+                entryId = 3L,
+                position = 0,
+                type = ItemType.FOOD,
+                origin = Origin.HOMEMADE,
+                description = "Granola with Greek yogurt and berries",
+                createdAt = now,
+                updatedAt = now,
+                photos = listOf(ItemPhoto(id = 4L, itemId = 30L, fileName = "p4.enc", position = 0, createdAt = now))
+            ),
+            LogItem(
+                id = 31L,
+                uuid = "item-31",
+                entryId = 3L,
+                position = 1,
+                type = ItemType.DRINK,
+                origin = Origin.TAKEOUT,
+                description = "Iced matcha latte",
+                createdAt = now,
+                updatedAt = now,
+                photos = emptyList()
+            )
+        )
+    )
+    val plannedLunch = PlannedEntry(
+        id = 4L,
+        uuid = "plan-4",
+        plannedDate = LocalDate.of(2026, 11, 22),
+        slot = EntrySlot.LUNCH,
+        plannedTime = LocalTime.of(12, 30),
+        status = PlannedEntryStatus.PLANNED,
+        createdAt = now,
+        updatedAt = now,
+        items = listOf(
+            PlannedEntryItem(
+                id = 40L,
+                plannedEntryId = 4L,
+                position = 0,
+                type = ItemType.FOOD,
+                description = "Chicken grain bowl"
+            ),
+            PlannedEntryItem(
+                id = 41L,
+                plannedEntryId = 4L,
+                position = 1,
+                type = ItemType.DRINK,
+                description = "Sparkling lime water"
+            )
+        )
+    )
+
+    MorselTheme(dynamicColor = false) {
+        Surface(color = MaterialTheme.colorScheme.surface) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                SwipeableDayEntryCard(
+                    entry = drinkEntry,
+                    isToday = true,
+                    zoneId = ZoneOffset.UTC,
+                    imageLoader = null,
+                    swipeEnabled = false,
+                    onClick = {},
+                    onAddItem = {},
+                    onDelete = {}
+                )
+                SwipeableDayEntryCard(
+                    entry = photoMealEntry,
+                    isToday = true,
+                    zoneId = ZoneOffset.UTC,
+                    imageLoader = null,
+                    swipeEnabled = false,
+                    onClick = {},
+                    onAddItem = {},
+                    onDelete = {}
+                )
+                SwipeableDayEntryCard(
+                    entry = multiItemBreakfast,
+                    isToday = true,
+                    zoneId = ZoneOffset.UTC,
+                    imageLoader = null,
+                    swipeEnabled = false,
+                    onClick = {},
+                    onAddItem = {},
+                    onDelete = {}
+                )
+                PlannedDayEntryCard(
+                    plan = plannedLunch,
+                    isFuture = false,
+                    is24Hour = false,
+                    locale = Locale.US,
+                    swipeEnabled = false,
+                    onLogNow = {},
+                    onLogWithPhoto = {},
+                    onOpenActions = {},
+                    onEdit = {},
+                    onSkip = {},
+                    onDelete = {}
                 )
             }
         }

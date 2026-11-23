@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -36,6 +37,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -49,14 +51,16 @@ import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -121,11 +125,13 @@ import fyi.morsel.ui.common.FoodAutocompleteChipStrip
 import fyi.morsel.ui.common.FoodAutocompletePanel
 import fyi.morsel.ui.common.IncognitoTextInput
 import fyi.morsel.ui.common.MaxContentWidth
+import fyi.morsel.ui.common.MorselCard
 import fyi.morsel.ui.common.MorselErrorBanner
 import fyi.morsel.ui.common.labelRes
 import fyi.morsel.ui.common.morselScaffoldWindowInsets
 import fyi.morsel.ui.common.rememberSyncedTextFieldValue
 import fyi.morsel.ui.theme.MorselTheme
+import fyi.morsel.ui.theme.tabularNumbers
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
@@ -298,9 +304,13 @@ fun EditorScreen(
                             )
                         }
                     }
-                    TextButton(
+                    FilledTonalButton(
                         onClick = callbacks.onSave,
-                        enabled = uiState.canSave
+                        enabled = uiState.canSave,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .padding(end = 8.dp)
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     ) {
                         Text(text = stringResource(R.string.action_save))
                     }
@@ -336,8 +346,8 @@ fun EditorScreen(
                     .wrapContentWidth()
                     .widthIn(max = MaxContentWidth)
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 uiState.actionError?.let { error ->
                     MorselErrorBanner(
@@ -368,7 +378,7 @@ fun EditorScreen(
                 }
 
                 uiState.items.forEachIndexed { index, item ->
-                    val content: @Composable () -> Unit = {
+                    MorselCard(verticalSpacing = 12.dp) {
                         EditorItemFields(
                             item = item,
                             itemIndex = index,
@@ -406,15 +416,6 @@ fun EditorScreen(
                             onDismissSuggestedItemType = { callbacks.onDismissSuggestedItemType(index) }
                         )
                     }
-                    if (isSingleEntry) {
-                        content()
-                    } else {
-                        OutlinedCard(modifier = Modifier.fillMaxWidth()) {
-                            Box(modifier = Modifier.padding(12.dp)) {
-                                content()
-                            }
-                        }
-                    }
                 }
 
                 OutlinedButton(
@@ -433,43 +434,21 @@ fun EditorScreen(
                     Text(text = stringResource(R.string.action_add_another_item))
                 }
 
-                EntrySlotSelector(
+                EditorOccasionDetailsCard(
                     selectedSlot = uiState.slot,
-                    enabled = !uiState.isSaving,
-                    onSelectSlot = callbacks.onSlotChange
-                )
-
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = stringResource(
-                            when {
-                                !isSingleEntry -> R.string.editor_time_label
-                                isSingleDrink -> R.string.editor_drunk_at_label
-                                else -> R.string.editor_eaten_at_label
-                            }
-                        ),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    AssistChip(
-                        onClick = { showDatePicker = true },
-                        label = { Text(text = consumedAtLabel) },
-                        leadingIcon = {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_schedule),
-                                contentDescription = null,
-                                modifier = Modifier.size(AssistChipDefaults.IconSize)
-                            )
-                        },
-                        modifier = Modifier.semantics {
-                            contentDescription = consumedAtCd
+                    timeLabel = stringResource(
+                        when {
+                            !isSingleEntry -> R.string.editor_time_label
+                            isSingleDrink -> R.string.editor_drunk_at_label
+                            else -> R.string.editor_eaten_at_label
                         }
-                    )
-                }
-
-                EditorLocationSection(
+                    ),
+                    consumedAtLabel = consumedAtLabel,
+                    consumedAtCd = consumedAtCd,
                     location = uiState.location,
                     enabled = !uiState.isSaving,
+                    onSelectSlot = callbacks.onSlotChange,
+                    onEditTime = { showDatePicker = true },
                     onEditLocation = callbacks.onEditLocation,
                     onRemoveLocation = callbacks.onRemoveLocation
                 )
@@ -481,8 +460,9 @@ fun EditorScreen(
                             DateTimeFormatting.formatMetadataDateTime(uiState.createdAt, zoneId),
                             DateTimeFormatting.formatMetadataDateTime(uiState.updatedAt, zoneId)
                         ),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        style = MaterialTheme.typography.bodySmall.tabularNumbers(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 4.dp)
                     )
                 }
             }
@@ -690,18 +670,25 @@ private fun EditorItemFields(
             )
         }
 
-        EditorPhotoSection(
-            itemType = item.itemType,
-            photoFileNames = item.photoFileNames,
-            imageLoader = imageLoader,
-            canAddPhoto = canAddPhoto,
-            canAddFromCamera = canAddFromCamera,
-            hasImportError = hasImportError,
-            onAddFromCamera = onAddFromCamera,
-            onAddFromGallery = onAddFromGallery,
-            onViewPhoto = onViewPhoto,
-            onRemovePhoto = onRemovePhoto
-        )
+        if (item.photoFileNames.isNotEmpty()) {
+            EditorPhotoCarousel(
+                itemType = item.itemType,
+                photoFileNames = item.photoFileNames,
+                imageLoader = imageLoader,
+                onViewPhoto = onViewPhoto,
+                onRemovePhoto = onRemovePhoto
+            )
+        }
+
+        if (item.isAnalyzingPhotos || item.canAnalyzePhotos || item.photoAnalysisError != null) {
+            PhotoAnalysisBar(
+                isAnalyzing = item.isAnalyzingPhotos,
+                canAnalyze = item.canAnalyzePhotos && !isSaving,
+                error = item.photoAnalysisError,
+                onDescribePhotos = onDescribePhotos,
+                onCancel = onCancelPhotoAnalysis
+            )
+        }
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val (descriptionValue, onDescriptionValueChange) = rememberSyncedTextFieldValue(
@@ -713,6 +700,11 @@ private fun EditorItemFields(
                     value = descriptionValue,
                     onValueChange = onDescriptionValueChange,
                     shape = MaterialTheme.shapes.medium,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                    ),
                     label = {
                         Text(
                             text = stringResource(
@@ -735,7 +727,7 @@ private fun EditorItemFields(
                             )
                         )
                     },
-                    minLines = if (showHeader) 3 else 4,
+                    minLines = if (showHeader) 2 else 3,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     textStyle = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier
@@ -766,16 +758,16 @@ private fun EditorItemFields(
                     )
                 }
             }
+        }
 
-            if (item.isAnalyzingPhotos || item.canAnalyzePhotos || item.photoAnalysisError != null) {
-                PhotoAnalysisBar(
-                    isAnalyzing = item.isAnalyzingPhotos,
-                    canAnalyze = item.canAnalyzePhotos && !isSaving,
-                    error = item.photoAnalysisError,
-                    onDescribePhotos = onDescribePhotos,
-                    onCancel = onCancelPhotoAnalysis
-                )
-            }
+        if (canAddPhoto || hasImportError) {
+            EditorPhotoActions(
+                canAddPhoto = canAddPhoto,
+                canAddFromCamera = canAddFromCamera,
+                hasImportError = hasImportError,
+                onAddFromCamera = onAddFromCamera,
+                onAddFromGallery = onAddFromGallery
+            )
         }
 
         OriginSelector(
@@ -786,20 +778,20 @@ private fun EditorItemFields(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EntrySlotSelector(selectedSlot: EntrySlot?, enabled: Boolean, onSelectSlot: (EntrySlot?) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
             text = stringResource(R.string.editor_slot_label),
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp)
         )
-        FlowRow(
+        LazyRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            contentPadding = PaddingValues(horizontal = 16.dp)
         ) {
-            EntrySlot.entries.forEach { slot ->
+            items(EntrySlot.entries, key = { it.name }) { slot ->
                 val selected = selectedSlot == slot
                 FilterChip(
                     selected = selected,
@@ -813,20 +805,18 @@ private fun EntrySlotSelector(selectedSlot: EntrySlot?, enabled: Boolean, onSele
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OriginSelector(selectedOrigin: Origin?, enabled: Boolean, onSelectOrigin: (Origin?) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
             text = stringResource(R.string.editor_origin_label),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Origin.entries.forEach { origin ->
+            items(Origin.entries, key = { it.name }) { origin ->
                 val selected = selectedOrigin == origin
                 FilterChip(
                     selected = selected,
@@ -1074,95 +1064,99 @@ private fun ItemTypeSelector(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun EditorPhotoSection(
+private fun EditorPhotoCarousel(
     itemType: ItemType,
     photoFileNames: List<String>,
     imageLoader: ImageLoader?,
-    canAddPhoto: Boolean,
-    canAddFromCamera: Boolean,
-    hasImportError: Boolean,
-    onAddFromCamera: () -> Unit,
-    onAddFromGallery: () -> Unit,
     onViewPhoto: (String) -> Unit,
     onRemovePhoto: (String) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
             text = stringResource(
                 R.string.editor_photos_label,
                 photoFileNames.size,
                 EntryRepository.MAX_PHOTOS_PER_ITEM
             ),
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelSmall.tabularNumbers(),
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        if (photoFileNames.isNotEmpty()) {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(photoFileNames, key = { it }) { fileName ->
-                    val viewPhotoLabel = stringResource(
-                        when (itemType) {
-                            ItemType.FOOD -> R.string.editor_view_photo_cd
-                            ItemType.DRINK -> R.string.editor_view_drink_photo_cd
-                        }
-                    )
-                    Box(modifier = Modifier.size(96.dp)) {
-                        if (imageLoader != null) {
-                            AsyncImage(
-                                model = EncryptedPhotoRequest(fileName = fileName, thumbnail = true),
-                                imageLoader = imageLoader,
-                                contentDescription = viewPhotoLabel,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                                    .clickable(onClick = { onViewPhoto(fileName) })
-                            )
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                            )
-                        }
-
-                        // Full 48dp accessible hit area wrapping a compact 24dp visual badge.
-                        Box(
-                            contentAlignment = Alignment.TopEnd,
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(photoFileNames, key = { it }) { fileName ->
+                val viewPhotoLabel = stringResource(
+                    when (itemType) {
+                        ItemType.FOOD -> R.string.editor_view_photo_cd
+                        ItemType.DRINK -> R.string.editor_view_drink_photo_cd
+                    }
+                )
+                Box(modifier = Modifier.size(96.dp)) {
+                    if (imageLoader != null) {
+                        AsyncImage(
+                            model = EncryptedPhotoRequest(fileName = fileName, thumbnail = true),
+                            imageLoader = imageLoader,
+                            contentDescription = viewPhotoLabel,
+                            contentScale = ContentScale.Crop,
                             modifier = Modifier
-                                .size(48.dp)
-                                .align(Alignment.TopEnd)
-                                .clickable(
-                                    role = Role.Button,
-                                    onClickLabel = stringResource(R.string.capture_remove_photo_cd),
-                                    onClick = { onRemovePhoto(fileName) }
-                                )
-                                .padding(4.dp)
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .clickable(onClick = { onViewPhoto(fileName) })
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        )
+                    }
+
+                    // Full 48dp accessible hit area wrapping a compact 24dp visual badge.
+                    Box(
+                        contentAlignment = Alignment.TopEnd,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .align(Alignment.TopEnd)
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = stringResource(R.string.capture_remove_photo_cd),
+                                onClick = { onRemovePhoto(fileName) }
+                            )
+                            .padding(4.dp)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.72f))
                         ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(24.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.72f))
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Close,
-                                    contentDescription = stringResource(R.string.capture_remove_photo_cd),
-                                    tint = Color.White,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = stringResource(R.string.capture_remove_photo_cd),
+                                tint = Color.White,
+                                modifier = Modifier.size(14.dp)
+                            )
                         }
                     }
                 }
             }
         }
+    }
+}
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EditorPhotoActions(
+    canAddPhoto: Boolean,
+    canAddFromCamera: Boolean,
+    hasImportError: Boolean,
+    onAddFromCamera: () -> Unit,
+    onAddFromGallery: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (canAddPhoto) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1178,7 +1172,8 @@ private fun EditorPhotoSection(
                                 contentDescription = null,
                                 modifier = Modifier.size(AssistChipDefaults.IconSize)
                             )
-                        }
+                        },
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                     )
                 }
                 AssistChip(
@@ -1190,7 +1185,8 @@ private fun EditorPhotoSection(
                             contentDescription = null,
                             modifier = Modifier.size(AssistChipDefaults.IconSize)
                         )
-                    }
+                    },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                 )
             }
         }
@@ -1207,73 +1203,155 @@ private fun EditorPhotoSection(
 }
 
 @Composable
-private fun EditorLocationSection(
+private fun EditorOccasionDetailsCard(
+    selectedSlot: EntrySlot?,
+    timeLabel: String,
+    consumedAtLabel: String,
+    consumedAtCd: String,
     location: EntryLocation?,
     enabled: Boolean,
+    onSelectSlot: (EntrySlot?) -> Unit,
+    onEditTime: () -> Unit,
     onEditLocation: () -> Unit,
     onRemoveLocation: () -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-            text = stringResource(R.string.editor_location_label),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+    val dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+    val changeLocationLabel = stringResource(R.string.editor_change_location)
+
+    MorselCard(
+        contentPadding = PaddingValues(top = 14.dp, bottom = 6.dp),
+        verticalSpacing = 0.dp
+    ) {
+        EntrySlotSelector(
+            selectedSlot = selectedSlot,
+            enabled = enabled,
+            onSelectSlot = onSelectSlot
         )
-        if (location == null) {
-            AssistChip(
-                onClick = onEditLocation,
-                enabled = enabled,
-                label = { Text(text = stringResource(R.string.editor_add_location)) },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Filled.Place,
-                        contentDescription = null,
-                        modifier = Modifier.size(AssistChipDefaults.IconSize)
-                    )
+
+        HorizontalDivider(
+            color = dividerColor,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)
+        )
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 56.dp)
+                .clickable(enabled = enabled, onClick = onEditTime)
+                .semantics(mergeDescendants = true) {
+                    contentDescription = consumedAtCd
                 }
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_schedule),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
             )
-        } else {
-            val changeLabel = stringResource(R.string.editor_change_location)
-            OutlinedCard(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(enabled = enabled, onClickLabel = changeLabel, onClick = onEditLocation)
-                        .padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Place,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = timeLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = consumedAtLabel,
+                    style = MaterialTheme.typography.bodyLarge.tabularNumbers(),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        HorizontalDivider(
+            color = dividerColor,
+            modifier = Modifier.padding(horizontal = 16.dp)
+        )
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 56.dp)
+                .clickable(
+                    enabled = enabled,
+                    onClickLabel = if (location != null) changeLocationLabel else null,
+                    onClick = onEditLocation
+                )
+                .padding(
+                    start = 16.dp,
+                    top = 10.dp,
+                    bottom = 10.dp,
+                    end = if (location != null) 4.dp else 16.dp
+                )
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Place,
+                contentDescription = null,
+                tint = if (location != null) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.size(20.dp)
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.editor_location_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (location == null) {
+                    Text(
+                        text = stringResource(R.string.editor_add_location),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 12.dp)
-                    ) {
+                } else {
+                    Text(
+                        text = location.label,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    location.address?.let { address ->
                         Text(
-                            text = location.label,
-                            style = MaterialTheme.typography.bodyLarge,
+                            text = address,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
-                        location.address?.let { address ->
-                            Text(
-                                text = address,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
                     }
-                    IconButton(onClick = onRemoveLocation, enabled = enabled) {
-                        Icon(
-                            imageVector = Icons.Filled.Close,
-                            contentDescription = stringResource(R.string.editor_remove_location_cd)
-                        )
-                    }
+                }
+            }
+            if (location == null) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                IconButton(onClick = onRemoveLocation, enabled = enabled) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = stringResource(R.string.editor_remove_location_cd)
+                    )
                 }
             }
         }
@@ -1350,7 +1428,7 @@ private fun EditorScreenNewDrinkPreview() {
     }
 }
 
-@Preview
+@PreviewLightDark
 @Composable
 private fun EditorScreenEditWithErrorPreview() {
     MorselTheme(dynamicColor = false) {

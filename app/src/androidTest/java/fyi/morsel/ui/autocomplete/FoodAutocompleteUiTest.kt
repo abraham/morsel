@@ -233,8 +233,9 @@ class FoodAutocompleteUiTest {
             .performClick()
         composeRule.onNodeWithText("Coffee").performScrollTo().assertIsDisplayed()
 
-        // Navigate back to Settings and disable Built-in food suggestions.
+        // Navigate back to Settings (confirming discard on unsaved goal edits) and disable Built-in food suggestions.
         composeRule.onNodeWithContentDescription("Back").performClick()
+        composeRule.onNodeWithText("Discard").performClick()
         composeRule.onNodeWithContentDescription("Back").performClick()
         composeRule.waitUntil(5_000L) {
             composeRule.onAllNodesWithContentDescription("Built-in food suggestions").fetchSemanticsNodes().isNotEmpty()
