@@ -8,25 +8,19 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
 object PhotoAnalysisPrompt {
-    fun systemInstruction(locale: Locale): String {
+    suspend fun systemInstruction(promptStore: AiPromptStore, locale: Locale): String {
         val languageName = locale.getDisplayLanguage(Locale.ENGLISH).ifBlank { "English" }
-        return """
-            You write short meal-log entries naming only the food or drink visible in a photo.
-            Respond ONLY with a single JSON object and no other text:
-            {"description":"<food or drink name only>","itemType":"FOOD"|"DRINK"|"UNKNOWN","confidence":"HIGH"|"MEDIUM"|"LOW"}
-            Rules:
-            - Write "description" in $languageName as a concise food or drink entry (under 120 characters), e.g. "Red apple", "Sourdough toast with avocado and poached eggs", or "Iced matcha latte".
-            - Name ONLY the food or drink itself. Do NOT mention hands, people, plates, bowls, cups, utensils, tables, packaging, or backgrounds (e.g. write "Red apple", NOT "A hand holding a red apple"; write "Ramen", NOT "A bowl of ramen on a wooden table").
-            - No calorie counts, no nutrition advice, no emojis, no markdown, and no prefixes like "This photo shows" or "A photo of".
-            - Set "itemType" to "DRINK" when the main subject is a beverage, "FOOD" for meals/snacks, or "UNKNOWN" if no food or drink is clearly visible.
-            - If no food or drink is clearly visible, return {"description":"","itemType":"UNKNOWN","confidence":"LOW"}.
-        """.trimIndent()
+        val template = promptStore.load(AiPromptAsset.PHOTO_ANALYSIS_SYSTEM)
+        return AiPromptTemplate.render(template, mapOf("language" to languageName))
     }
 
-    fun userPrompt(photoCount: Int): String = if (photoCount <= 1) {
-        "Name only the food or drink in this photo for a meal log entry."
+    suspend fun userPrompt(promptStore: AiPromptStore, photoCount: Int): String = if (photoCount <= 1) {
+        AiPromptTemplate.render(promptStore.load(AiPromptAsset.PHOTO_ANALYSIS_USER_SINGLE))
     } else {
-        "Name only the food or drinks across these $photoCount photos as one concise meal log entry."
+        AiPromptTemplate.render(
+            promptStore.load(AiPromptAsset.PHOTO_ANALYSIS_USER_MULTI),
+            mapOf("photoCount" to photoCount.toString())
+        )
     }
 }
 

@@ -283,6 +283,8 @@ When analyzing `photoFileNames: List<String>` from `EditorViewModel`:
 
 ### 6.2 Prompting & Structured Output Contract
 
+All on-device AI prompt templates live as static UTF-8 `.txt` files under `app/src/main/assets/prompts/` (`photo_analysis_*.txt`, `meal_plan_*.txt`, `shopping_list_*.txt`, `goal_*.txt`), loaded lazily off the main thread and cached in memory by `AssetAiPromptStore`, and rendered via single-pass `{{placeholder}}` substitution (`AiPromptTemplate`).
+
 Each analysis opens a fresh ephemeral `Conversation` configured with:
 
 - `thinkingConfig = ThinkingConfig(enableThinking = false)` (disables chain-of-thought reasoning tokens for fast response latency).

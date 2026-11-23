@@ -11,6 +11,7 @@ import kotlinx.coroutines.CancellationException
 class GemmaPhotoAnalyzer(
     private val session: GemmaEngineSession,
     private val imagePreparer: PhotoImagePreparer,
+    private val promptStore: AiPromptStore,
     private val logWarning: (String, Throwable) -> Unit = { message, e -> Log.w(TAG, message, e) }
 ) : PhotoAnalyzer {
     override suspend fun isAvailable(): Boolean = session.isAvailable()
@@ -35,8 +36,8 @@ class GemmaPhotoAnalyzer(
         return try {
             val rawOutput = session.generate(
                 ready = ready,
-                systemInstruction = PhotoAnalysisPrompt.systemInstruction(locale),
-                userPrompt = PhotoAnalysisPrompt.userPrompt(preparedImages.size),
+                systemInstruction = PhotoAnalysisPrompt.systemInstruction(promptStore, locale),
+                userPrompt = PhotoAnalysisPrompt.userPrompt(promptStore, preparedImages.size),
                 imageJpegs = preparedImages,
                 failureLogMessage = "On-device photo inference failed"
             ) ?: return PhotoAnalysisResult.Failed

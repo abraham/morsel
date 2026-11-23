@@ -45,6 +45,7 @@ class GemmaPhotoAnalyzerTest {
                 override suspend fun prepareJpegs(photoFileNames: List<String>, maxImages: Int): List<ByteArray> =
                     error("Should not prepare photos when analyzer is unavailable")
             },
+            promptStore = TestAiPromptStore.bundled(dispatcher),
             logWarning = { _, _ -> }
         )
 
@@ -87,6 +88,7 @@ class GemmaPhotoAnalyzerTest {
                         name.encodeToByteArray().also { preparedBuffers += it }
                     }
             },
+            promptStore = TestAiPromptStore.bundled(dispatcher),
             logWarning = { _, _ -> }
         )
 
@@ -152,6 +154,7 @@ class GemmaPhotoAnalyzerTest {
                 override suspend fun prepareJpegs(photoFileNames: List<String>, maxImages: Int): List<ByteArray> =
                     listOf(byteArrayOf(1, 2, 3))
             },
+            promptStore = TestAiPromptStore.bundled(dispatcher),
             logWarning = { _, _ -> }
         )
 
@@ -183,6 +186,7 @@ class GemmaPhotoAnalyzerTest {
                 override suspend fun prepareJpegs(photoFileNames: List<String>, maxImages: Int): List<ByteArray> =
                     listOf(byteArrayOf(4, 5, 6))
             },
+            promptStore = TestAiPromptStore.bundled(dispatcher),
             logWarning = { _, _ -> }
         )
         assertEquals(PhotoAnalysisResult.Failed, brokenAnalyzer.analyze(listOf("coffee.enc")))

@@ -5,7 +5,7 @@ import java.time.LocalDate
 /**
  * On-device natural-language SMART goal parser backed by the shared [GemmaEngineSession].
  */
-class GemmaGoalParser(private val session: GemmaEngineSession) : GoalAiParser {
+class GemmaGoalParser(private val session: GemmaEngineSession, private val promptStore: AiPromptStore) : GoalAiParser {
     override suspend fun isAvailable(): Boolean = session.isAvailable()
 
     override suspend fun parse(input: String, today: LocalDate): GoalAiParseResult {
@@ -14,8 +14,8 @@ class GemmaGoalParser(private val session: GemmaEngineSession) : GoalAiParser {
 
         val rawOutput = session.generate(
             ready = ready,
-            systemInstruction = GoalAiPrompt.systemInstruction(today),
-            userPrompt = GoalAiPrompt.userPrompt(input),
+            systemInstruction = GoalAiPrompt.systemInstruction(promptStore, today),
+            userPrompt = GoalAiPrompt.userPrompt(promptStore, input),
             imageJpegs = emptyList(),
             maxOutputTokens = GoalAiPrompt.MAX_OUTPUT_TOKENS,
             temperature = GoalAiPrompt.TEMPERATURE,

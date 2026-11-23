@@ -29,8 +29,8 @@ class MealPlanAiParserTest {
     private val today = now.toLocalDate()
 
     @Test
-    fun systemInstruction_passesOnlyCurrentDateWeekdayAndTime() {
-        val prompt = MealPlanAiPrompt.systemInstruction(now)
+    fun systemInstruction_passesOnlyCurrentDateWeekdayAndTime() = runTest {
+        val prompt = MealPlanAiPrompt.systemInstruction(TestAiPromptStore.bundled(), now)
         assertTrue(prompt.contains("2026-11-22"))
         assertTrue(prompt.contains("SUNDAY"))
         assertTrue(prompt.contains("08:15"))
@@ -209,15 +209,17 @@ class MealPlanAiParserTest {
             engineDispatcher = dispatcher,
             logWarning = { _, _ -> }
         )
+        val promptStore = TestAiPromptStore.bundled(dispatcher)
         val analyzer = GemmaPhotoAnalyzer(
             session = session,
             imagePreparer = object : PhotoImagePreparer {
                 override suspend fun prepareJpegs(photoFileNames: List<String>, maxImages: Int): List<ByteArray> =
                     listOf(byteArrayOf(1, 2, 3))
             },
+            promptStore = promptStore,
             logWarning = { _, _ -> }
         )
-        val planParser = GemmaMealPlanParser(session = session)
+        val planParser = GemmaMealPlanParser(session = session, promptStore = promptStore)
 
         assertTrue(analyzer.isAvailable())
         assertTrue(planParser.isAvailable())

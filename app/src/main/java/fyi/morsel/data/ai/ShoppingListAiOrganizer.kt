@@ -28,26 +28,17 @@ object ShoppingListAiPrompt {
     const val MAX_OUTPUT_TOKENS = 512
     const val TEMPERATURE = 0.1
 
-    fun systemInstruction(): String {
+    suspend fun systemInstruction(promptStore: AiPromptStore): String {
         val categories = ShoppingCategory.entries.joinToString("|") { it.name }
-        return """
-            You organize upcoming planned meals into a concise grocery shopping list in strict JSON.
-            Respond ONLY with a single JSON object and no other text:
-            {"items":[{"name":"<grocery item>","category":"$categories","meal_count":<integer >= 1>}]}
-            Rules:
-            - Break composite meals into practical grocery ingredients when helpful, and keep simple items as-is.
-            - Merge duplicates and synonyms into one item and sum meal_count to the number of meals needing it.
-            - Use ONLY one of the listed category values; use OTHER if unsure.
-            - Keep names concise, natural, and free of quantities, brands, markdown, or emojis.
-            - No explanations or extra keys.
-        """.trimIndent()
+        val template = promptStore.load(AiPromptAsset.SHOPPING_LIST_SYSTEM)
+        return AiPromptTemplate.render(template, mapOf("categories" to categories))
     }
 
     /**
      * Compacts repeated multi-day planned meals into counted lines (e.g. `7x Breakfast: ...`)
      * so multi-week plans fit cleanly inside Gemma's prompt context window.
      */
-    fun userPrompt(plannedEntries: List<PlannedEntry>): String {
+    suspend fun userPrompt(promptStore: AiPromptStore, plannedEntries: List<PlannedEntry>): String {
         val summaryCounts = LinkedHashMap<String, Int>()
         val chronological = plannedEntries.sortedWith(
             compareBy<PlannedEntry> { it.plannedDate }
@@ -66,7 +57,10 @@ object ShoppingListAiPrompt {
         }
 
         val lines = summaryCounts.entries.joinToString("\n") { (meal, count) -> "${count}x $meal" }
-        return "Organize these upcoming planned meals into a grocery shopping list:\n$lines"
+        return AiPromptTemplate.render(
+            promptStore.load(AiPromptAsset.SHOPPING_LIST_USER),
+            mapOf("meals" to lines)
+        )
     }
 }
 
