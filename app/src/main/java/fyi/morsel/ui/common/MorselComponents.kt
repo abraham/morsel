@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -137,7 +139,9 @@ fun MorselEmptyState(
     extraContent: (@Composable ColumnScope.() -> Unit)? = null
 ) {
     Box(
-        modifier = modifier.padding(horizontal = MorselSpacing.ExtraLarge),
+        modifier = modifier
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = MorselSpacing.ExtraLarge, vertical = MorselSpacing.Large),
         contentAlignment = Alignment.Center
     ) {
         Column(

@@ -67,6 +67,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import fyi.morsel.R
 import fyi.morsel.data.EntrySlot
@@ -88,6 +89,7 @@ import fyi.morsel.ui.common.MorselErrorBanner
 import fyi.morsel.ui.common.MorselSectionHeader
 import fyi.morsel.ui.common.labelRes
 import fyi.morsel.ui.common.rememberSyncedTextFieldValue
+import fyi.morsel.ui.theme.MorselTheme
 import fyi.morsel.ui.theme.tabularNumbers
 import java.time.LocalDate
 import java.time.LocalTime
@@ -1009,4 +1011,19 @@ private fun GoalTargetUnit.lowerLabelRes(): Int = when (this) {
     GoalTargetUnit.ENTRIES -> R.string.goal_unit_entries_lower
     GoalTargetUnit.ITEMS -> R.string.goal_unit_items_lower
     GoalTargetUnit.DAYS -> R.string.goal_unit_days_lower
+}
+
+@PreviewLightDark
+@Composable
+private fun GoalEditorScreenPreview() {
+    MorselTheme(dynamicColor = false) {
+        GoalEditorScreen(
+            uiState = GoalEditorUiState(
+                isEditMode = false,
+                startDate = LocalDate.of(2026, 11, 22),
+                title = "Eat out at most twice per week"
+            ),
+            callbacks = GoalEditorCallbacks()
+        )
+    }
 }

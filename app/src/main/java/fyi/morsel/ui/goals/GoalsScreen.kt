@@ -62,8 +62,11 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import fyi.morsel.R
+import fyi.morsel.data.Origin
+import fyi.morsel.data.goals.Goal
 import fyi.morsel.data.goals.GoalCategory
 import fyi.morsel.data.goals.GoalEvaluation
 import fyi.morsel.data.goals.GoalOperator
@@ -80,7 +83,10 @@ import fyi.morsel.ui.common.MorselEmptyState
 import fyi.morsel.ui.common.MorselSectionHeader
 import fyi.morsel.ui.common.MorselSpacing
 import fyi.morsel.ui.common.labelRes
+import fyi.morsel.ui.theme.MorselTheme
 import fyi.morsel.ui.theme.tabularNumbers
+import java.time.Instant
+import java.time.LocalDate
 
 @Immutable
 data class GoalsCallbacks(
@@ -288,7 +294,6 @@ private fun EmptyGoalsState(
         primaryActionLabel = stringResource(R.string.goals_empty_create_cta),
         onPrimaryAction = onCreateGoal,
         extraContent = {
-            Spacer(modifier = Modifier.height(MorselSpacing.Small))
             Text(
                 text = stringResource(R.string.goals_empty_templates_label),
                 style = MaterialTheme.typography.labelLarge,
@@ -642,5 +647,55 @@ private fun formatProgressSummary(evaluation: GoalEvaluation): String {
                 )
             }
         }
+    }
+}
+
+@PreviewLightDark
+@Composable
+private fun GoalsScreenPopulatedPreview() {
+    val today = LocalDate.of(2026, 11, 22)
+    val now = Instant.parse("2026-11-22T12:00:00Z")
+    val sampleGoal = Goal(
+        id = 1L,
+        uuid = "00000000-0000-4000-b000-000000000001",
+        title = "Eat out at most twice per week",
+        motivationNote = "Cook more at home on weeknights",
+        category = GoalCategory.ORIGIN,
+        operator = GoalOperator.AT_MOST,
+        targetCount = 2,
+        targetUnit = GoalTargetUnit.ENTRIES,
+        period = GoalPeriod.WEEKLY,
+        origins = setOf(Origin.DINING_OUT, Origin.TAKEOUT),
+        startDate = today.minusWeeks(3),
+        pinnedToHome = true,
+        createdAt = now,
+        updatedAt = now
+    )
+    val currentPeriod = GoalPeriodEvaluation(
+        periodStart = today,
+        periodEnd = today.plusDays(6),
+        actualCount = 1,
+        targetCount = 2,
+        remainingDays = 4,
+        isCurrentPeriod = true,
+        status = GoalPeriodStatus.ON_TRACK,
+        untaggedOriginCount = 1
+    )
+    val evaluation = GoalEvaluation(
+        goal = sampleGoal,
+        isCompleted = false,
+        currentPeriod = currentPeriod,
+        recentPeriods = listOf(
+            currentPeriod.copy(isCurrentPeriod = false, status = GoalPeriodStatus.MET),
+            currentPeriod.copy(isCurrentPeriod = false, status = GoalPeriodStatus.NOT_MET),
+            currentPeriod.copy(isCurrentPeriod = false, status = GoalPeriodStatus.MET),
+            currentPeriod
+        )
+    )
+    MorselTheme(dynamicColor = false) {
+        GoalsScreen(
+            uiState = GoalsUiState(isLoading = false, activeGoals = listOf(evaluation)),
+            callbacks = GoalsCallbacks()
+        )
     }
 }
