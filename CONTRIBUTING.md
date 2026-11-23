@@ -33,6 +33,15 @@ Or build and install directly on any connected device/emulator:
 ./gradlew installDebug
 ```
 
+To build the signed production release APK (`fyi.morsel`), run `verifyReleaseManifestPrivacy`, install it onto a
+connected physical Android phone via `adb` (preserving existing encrypted data), and launch `MainActivity`:
+
+```sh
+./scripts/deploy-release.sh                  # auto-detects the single connected physical phone
+./scripts/deploy-release.sh -s <serial>      # target a specific adb serial (or set ANDROID_SERIAL)
+./scripts/deploy-release.sh --no-launch      # install without launching
+```
+
 ## Project architecture
 
 Morsel is a single-module Android app (`:app`) built with Jetpack Compose, Material 3, Room + SQLCipher, Tink, CameraX,
