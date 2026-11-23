@@ -41,6 +41,7 @@ import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -60,6 +61,7 @@ import fyi.morsel.data.shopping.ShoppingListItem
 import fyi.morsel.data.shopping.ShoppingListOrganizer
 import fyi.morsel.ui.common.IncognitoTextInput
 import fyi.morsel.ui.common.MaxContentWidth
+import fyi.morsel.ui.common.rememberSyncedTextFieldValue
 
 @StringRes
 internal fun ShoppingCategory.labelRes(): Int = when (this) {
@@ -369,9 +371,18 @@ internal fun ManualAddBar(
     inputText: String,
     onInputChange: (String) -> Unit,
     onSubmit: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onFocusChanged: (Boolean) -> Unit = {}
 ) {
     val canSubmit = ShoppingListOrganizer.normalizeName(inputText).isNotEmpty()
+    val (inputFieldValue, onInputFieldValueChange) = rememberSyncedTextFieldValue(
+        text = inputText,
+        onTextChange = { updated ->
+            if (updated.length <= ShoppingListOrganizer.MAX_ITEM_NAME_LENGTH) {
+                onInputChange(updated)
+            }
+        }
+    )
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -387,12 +398,8 @@ internal fun ManualAddBar(
         ) {
             IncognitoTextInput {
                 OutlinedTextField(
-                    value = inputText,
-                    onValueChange = { updated ->
-                        if (updated.length <= ShoppingListOrganizer.MAX_ITEM_NAME_LENGTH) {
-                            onInputChange(updated)
-                        }
-                    },
+                    value = inputFieldValue,
+                    onValueChange = onInputFieldValueChange,
                     placeholder = {
                         Text(text = stringResource(R.string.shopping_list_add_placeholder))
                     },
@@ -404,7 +411,9 @@ internal fun ManualAddBar(
                     keyboardActions = KeyboardActions(
                         onDone = { if (canSubmit) onSubmit() }
                     ),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .onFocusChanged { onFocusChanged(it.isFocused) }
                 )
             }
             FilledTonalIconButton(

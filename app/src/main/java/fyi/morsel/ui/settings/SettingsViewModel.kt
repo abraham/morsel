@@ -13,6 +13,8 @@ import fyi.morsel.data.ai.GemmaModelDownloader
 import fyi.morsel.data.ai.ModelDownloadState
 import fyi.morsel.data.ai.NpuCapability
 import fyi.morsel.data.ai.NpuCapabilityDetector
+import fyi.morsel.data.autocomplete.AutocompletePreferencesStore
+import fyi.morsel.data.autocomplete.InMemoryAutocompletePreferencesStore
 import fyi.morsel.data.goals.GoalRepository
 import fyi.morsel.data.notifications.MealReminderStore
 import fyi.morsel.data.signals.InMemorySignalsPreferencesStore
@@ -30,7 +32,8 @@ data class SettingsUiState(
     val notificationsBlocked: Boolean = false,
     val aiStatus: SettingsAiStatus = SettingsAiStatus.Checking,
     val signalsActionCollectionEnabled: Boolean = true,
-    val activeGoalCount: Int = 0
+    val activeGoalCount: Int = 0,
+    val bundledFoodSuggestionsEnabled: Boolean = true
 )
 
 class SettingsViewModel(
@@ -41,6 +44,7 @@ class SettingsViewModel(
     initialNotificationsAllowed: Boolean,
     private val signalsPreferencesStore: SignalsPreferencesStore = InMemorySignalsPreferencesStore(),
     private val goalRepository: GoalRepository? = null,
+    private val autocompletePreferencesStore: AutocompletePreferencesStore = InMemoryAutocompletePreferencesStore(),
     private val artifactResolver: (NpuCapability.Supported) -> GemmaModelArtifact? = AiModelCatalog::findForCapability
 ) : ViewModel() {
     private val notificationsAllowed = MutableStateFlow(initialNotificationsAllowed)
@@ -55,9 +59,12 @@ class SettingsViewModel(
         ) { schedule, allowed, aiPrefs -> Triple(schedule, allowed, aiPrefs) },
         downloader?.state ?: fallbackDownloadState,
         npuCapability,
-        signalsPreferencesStore.preferences,
+        combine(
+            signalsPreferencesStore.preferences,
+            autocompletePreferencesStore.preferences
+        ) { signalsPrefs, autocompletePrefs -> signalsPrefs to autocompletePrefs },
         goalRepository?.observeActiveGoalCount() ?: flowOf(0)
-    ) { (schedule, allowed, aiPrefs), downloadState, capability, signalsPrefs, activeGoalCount ->
+    ) { (schedule, allowed, aiPrefs), downloadState, capability, (signalsPrefs, autocompletePrefs), activeGoalCount ->
         SettingsUiState(
             enabledReminderCount = schedule.enabledCount,
             notificationsBlocked = !allowed,
@@ -67,7 +74,8 @@ class SettingsViewModel(
                 aiPreferences = aiPrefs
             ),
             signalsActionCollectionEnabled = signalsPrefs.actionCollectionEnabled,
-            activeGoalCount = activeGoalCount
+            activeGoalCount = activeGoalCount,
+            bundledFoodSuggestionsEnabled = autocompletePrefs.bundledCatalogEnabled
         )
     }.stateIn(
         scope = viewModelScope,
@@ -76,7 +84,8 @@ class SettingsViewModel(
             enabledReminderCount = mealReminderStore.schedule.value.enabledCount,
             notificationsBlocked = !initialNotificationsAllowed,
             aiStatus = SettingsAiStatus.Checking,
-            signalsActionCollectionEnabled = signalsPreferencesStore.preferences.value.actionCollectionEnabled
+            signalsActionCollectionEnabled = signalsPreferencesStore.preferences.value.actionCollectionEnabled,
+            bundledFoodSuggestionsEnabled = autocompletePreferencesStore.preferences.value.bundledCatalogEnabled
         )
     )
 
@@ -85,6 +94,7 @@ class SettingsViewModel(
             mealReminderStore.getSchedule()
             aiPreferencesStore.getPreferences()
             signalsPreferencesStore.getPreferences()
+            autocompletePreferencesStore.getPreferences()
             val detected = npuCapabilityDetector.detect()
             npuCapability.value = detected
             val artifact = (detected as? NpuCapability.Supported)?.let(artifactResolver)
@@ -99,6 +109,12 @@ class SettingsViewModel(
 
     fun onNotificationsAllowedChanged(allowed: Boolean) {
         notificationsAllowed.value = allowed
+    }
+
+    fun onBundledFoodSuggestionsChanged(enabled: Boolean) {
+        viewModelScope.launch {
+            autocompletePreferencesStore.setBundledCatalogEnabled(enabled)
+        }
     }
 
     companion object {
@@ -138,7 +154,8 @@ class SettingsViewModel(
             downloader: GemmaModelDownloader?,
             initialNotificationsAllowed: Boolean,
             signalsPreferencesStore: SignalsPreferencesStore = InMemorySignalsPreferencesStore(),
-            goalRepository: GoalRepository? = null
+            goalRepository: GoalRepository? = null,
+            autocompletePreferencesStore: AutocompletePreferencesStore = InMemoryAutocompletePreferencesStore()
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 SettingsViewModel(
@@ -148,7 +165,8 @@ class SettingsViewModel(
                     downloader = downloader,
                     initialNotificationsAllowed = initialNotificationsAllowed,
                     signalsPreferencesStore = signalsPreferencesStore,
-                    goalRepository = goalRepository
+                    goalRepository = goalRepository,
+                    autocompletePreferencesStore = autocompletePreferencesStore
                 )
             }
         }

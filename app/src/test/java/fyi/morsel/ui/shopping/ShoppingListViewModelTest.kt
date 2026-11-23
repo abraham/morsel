@@ -12,6 +12,10 @@ import fyi.morsel.data.PlannedItemInput
 import fyi.morsel.data.RecordingTransactionRunner
 import fyi.morsel.data.ai.ShoppingListAiOrganizer
 import fyi.morsel.data.ai.ShoppingListAiResult
+import fyi.morsel.data.autocomplete.EmptyPersonalFoodHistorySource
+import fyi.morsel.data.autocomplete.FoodAutocompleteRepository
+import fyi.morsel.data.autocomplete.FoodCatalogItem
+import fyi.morsel.data.autocomplete.FoodCatalogSource
 import fyi.morsel.data.shopping.FakeShoppingListDao
 import fyi.morsel.data.shopping.OrganizedShoppingItem
 import fyi.morsel.data.shopping.ShoppingCategory
@@ -244,6 +248,62 @@ class ShoppingListViewModelTest {
         assertTrue(viewModel.uiState.value.isEmpty)
         assertNull(viewModel.uiState.value.metadata)
         assertNull(viewModel.uiState.value.pendingUndo)
+
+        collector.cancel()
+    }
+
+    @Test
+    fun manualAutocomplete_suggestsClearsOnBlurAndUsesCatalogCategoryOnAdd() = runTest {
+        val clock = MutableClock(Instant.parse("2026-11-22T09:00:00Z"), ZoneOffset.UTC)
+        val (shoppingRepo, plannedRepo) = createRepositories(clock)
+        val autocompleteRepo = FoodAutocompleteRepository(
+            personalHistorySource = EmptyPersonalFoodHistorySource,
+            catalogSource = object : FoodCatalogSource {
+                override suspend fun loadCatalog(): List<FoodCatalogItem> = listOf(
+                    FoodCatalogItem(
+                        id = "yuzu",
+                        name = "Yuzu",
+                        type = ItemType.FOOD,
+                        shoppingCategory = ShoppingCategory.PRODUCE,
+                        isIngredient = true,
+                        popularityTier = 2
+                    )
+                )
+            },
+            clock = clock,
+            computationDispatcher = UnconfinedTestDispatcher(testScheduler),
+            debounceMillis = 0L
+        )
+        val viewModel = ShoppingListViewModel(
+            shoppingListRepository = shoppingRepo,
+            plannedEntryRepository = plannedRepo,
+            foodAutocompleteRepository = autocompleteRepo,
+            clock = clock,
+            initialZoneId = ZoneOffset.UTC,
+            computationDispatcher = UnconfinedTestDispatcher(testScheduler)
+        )
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect {}
+        }
+        advanceUntilIdle()
+
+        viewModel.onManualInputFocusChanged(true)
+        viewModel.onManualInputQueryChange("yu")
+        advanceUntilIdle()
+        assertEquals(listOf("Yuzu"), viewModel.uiState.value.autocompleteSuggestions.map { it.displayText })
+
+        // Losing focus clears suggestions immediately.
+        viewModel.onManualInputFocusChanged(false)
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.autocompleteSuggestions.isEmpty())
+
+        // Adding manual item leverages the catalog's ShoppingCategory (PRODUCE).
+        assertTrue(viewModel.addManualItem("Yuzu"))
+        advanceUntilIdle()
+        assertEquals(
+            ShoppingCategory.PRODUCE,
+            viewModel.uiState.value.uncheckedSections.single().category
+        )
 
         collector.cancel()
     }

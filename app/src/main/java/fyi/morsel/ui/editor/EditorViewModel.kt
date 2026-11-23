@@ -21,6 +21,12 @@ import fyi.morsel.data.PlannedEntryStatus
 import fyi.morsel.data.UpdateItemInput
 import fyi.morsel.data.ai.AiPreferencesStore
 import fyi.morsel.data.ai.PhotoAnalyzer
+import fyi.morsel.data.autocomplete.ActiveClauseParser
+import fyi.morsel.data.autocomplete.FoodAutocompleteQueryContext
+import fyi.morsel.data.autocomplete.FoodAutocompleteRepository
+import fyi.morsel.data.autocomplete.FoodAutocompleteRequest
+import fyi.morsel.data.autocomplete.FoodAutocompleteSuggestion
+import fyi.morsel.data.autocomplete.FoodAutocompleteSurface
 import fyi.morsel.data.photo.PhotoStore
 import fyi.morsel.data.photo.fitPhotos
 import fyi.morsel.data.signals.AiPrefillOutcome
@@ -36,11 +42,17 @@ import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -82,6 +94,8 @@ data class EditorUiState(
     val createdAt: Instant? = null,
     val updatedAt: Instant? = null,
     val items: List<EditorItemUiState> = listOf(EditorItemUiState(localId = 0)),
+    val autocompleteItemIndex: Int? = null,
+    val autocompleteSuggestions: List<FoodAutocompleteSuggestion> = emptyList(),
     val plannedBanner: PlannedEntryBannerUiState? = null,
     val hasUnsavedChanges: Boolean = false,
     val actionError: EditorActionError? = null,
@@ -144,7 +158,8 @@ class EditorViewModel(
     private val plannedEntryRepository: PlannedEntryRepository? = null,
     private val zoneId: ZoneId = ZoneId.systemDefault(),
     private val entrySource: SignalEntrySource = SignalEntrySource.TEXT_FIRST,
-    private val signalEventCollector: SignalEventCollector = NoOpSignalEventCollector
+    private val signalEventCollector: SignalEventCollector = NoOpSignalEventCollector,
+    private val foodAutocompleteRepository: FoodAutocompleteRepository? = null
 ) : ViewModel() {
     private val draftController = EditorDraftController(
         entryId = entryId,
@@ -210,6 +225,9 @@ class EditorViewModel(
     private val _events = Channel<EditorEvent>(Channel.BUFFERED)
     val events: Flow<EditorEvent> = _events.receiveAsFlow()
 
+    private val focusedItemIndex = MutableStateFlow<Int?>(null)
+    private val suppressedAutocomplete = MutableStateFlow<Pair<Int, String>?>(null)
+
     private val photoAnalysisCoordinator = EditorPhotoAnalysisCoordinator(
         scope = viewModelScope,
         photoAnalyzer = photoAnalyzer,
@@ -243,6 +261,99 @@ class EditorViewModel(
             restoreNewEntryDraft()
         }
         photoAnalysisCoordinator.initialize()
+        observeAutocomplete()
+    }
+
+    private fun observeAutocomplete() {
+        val repo = foodAutocompleteRepository ?: return
+        viewModelScope.launch {
+            val requestFlow = combine(
+                _uiState.map { state -> Triple(state.items, state.slot, state.isSaving || state.isLoading) }
+                    .distinctUntilChanged(),
+                focusedItemIndex,
+                suppressedAutocomplete
+            ) { (items, slot, disabled), focusedIndex, suppressed ->
+                val item = if (disabled || focusedIndex == null) null else items.getOrNull(focusedIndex)
+                if (item == null || (suppressed != null && suppressed == (focusedIndex to item.description))) {
+                    null
+                } else {
+                    FoodAutocompleteRequest(
+                        query = item.description,
+                        context = FoodAutocompleteQueryContext(
+                            itemType = item.itemType,
+                            slot = slot,
+                            surface = FoodAutocompleteSurface.ITEM_EDITOR,
+                            limit = if (item.description.isBlank()) {
+                                FoodAutocompleteQueryContext.DEFAULT_EMPTY_RECENTS_LIMIT
+                            } else {
+                                FoodAutocompleteQueryContext.DEFAULT_LIMIT
+                            }
+                        )
+                    )
+                }
+            }
+
+            repo.observeSuggestionsFor(requestFlow).collect { suggestions ->
+                val activeIndex = if (suggestions.isEmpty()) null else focusedItemIndex.value
+                _uiState.update { state ->
+                    if (state.autocompleteItemIndex == activeIndex && state.autocompleteSuggestions == suggestions) {
+                        state
+                    } else {
+                        state.copy(
+                            autocompleteItemIndex = activeIndex,
+                            autocompleteSuggestions = suggestions
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun onItemFocusChanged(itemIndex: Int, focused: Boolean) {
+        if (focused) {
+            if (focusedItemIndex.value != itemIndex) {
+                suppressedAutocomplete.value = null
+            }
+            focusedItemIndex.value = itemIndex
+        } else if (focusedItemIndex.value == itemIndex) {
+            focusedItemIndex.value = null
+        }
+    }
+
+    fun onSelectAutocompleteSuggestion(itemIndex: Int, suggestion: FoodAutocompleteSuggestion) {
+        val targetItem = _uiState.value.items.getOrNull(itemIndex) ?: return
+        suppressedAutocomplete.value = itemIndex to suggestion.insertText
+        photoAnalysisCoordinator.onUserTypedDescription(targetItem.localId, suggestion.insertText)
+        val isSingleClause = ActiveClauseParser.parse(targetItem.description).preservedPrefix.isEmpty()
+        val nextType = if (isSingleClause) suggestion.type else targetItem.itemType
+        _uiState.update { state ->
+            if (itemIndex !in state.items.indices) return@update state
+            val updatedItems = state.items.mapIndexed { idx, item ->
+                if (idx == itemIndex) {
+                    item.copy(
+                        itemType = nextType,
+                        description = suggestion.insertText,
+                        photoAnalysisError = null,
+                        suggestedItemType = null
+                    )
+                } else {
+                    item
+                }
+            }
+            state.copy(
+                items = updatedItems,
+                autocompleteSuggestions = emptyList(),
+                hasUnsavedChanges = hasChanges(
+                    slot = state.slot,
+                    consumedAt = state.consumedAt,
+                    location = state.location,
+                    items = updatedItems
+                ),
+                actionError = null,
+                pendingDescriptionUndo = null
+            )
+        }
+        persistDraft()
     }
 
     fun onSlotChange(slot: EntrySlot?) {
@@ -355,6 +466,10 @@ class EditorViewModel(
 
     fun onDescriptionChange(description: String, itemIndex: Int = 0) {
         val targetItem = _uiState.value.items.getOrNull(itemIndex) ?: return
+        if (suppressedAutocomplete.value != (itemIndex to description)) {
+            suppressedAutocomplete.value = null
+        }
+        focusedItemIndex.value = itemIndex
         photoAnalysisCoordinator.onUserTypedDescription(targetItem.localId, description)
         _uiState.update { state ->
             if (itemIndex !in state.items.indices) return@update state
@@ -1100,7 +1215,8 @@ class EditorViewModel(
             plannedEntryRepository: PlannedEntryRepository? = null,
             zoneId: ZoneId = ZoneId.systemDefault(),
             entrySource: SignalEntrySource = SignalEntrySource.TEXT_FIRST,
-            signalEventCollector: SignalEventCollector = NoOpSignalEventCollector
+            signalEventCollector: SignalEventCollector = NoOpSignalEventCollector,
+            foodAutocompleteRepository: FoodAutocompleteRepository? = null
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 EditorViewModel(
@@ -1121,7 +1237,8 @@ class EditorViewModel(
                     plannedEntryRepository = plannedEntryRepository,
                     zoneId = zoneId,
                     entrySource = entrySource,
-                    signalEventCollector = signalEventCollector
+                    signalEventCollector = signalEventCollector,
+                    foodAutocompleteRepository = foodAutocompleteRepository
                 )
             }
         }

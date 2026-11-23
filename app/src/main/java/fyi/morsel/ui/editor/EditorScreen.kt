@@ -84,6 +84,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -110,13 +111,17 @@ import fyi.morsel.data.EntryRepository
 import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.Origin
+import fyi.morsel.data.autocomplete.FoodAutocompleteSuggestion
 import fyi.morsel.data.photo.EncryptedPhotoRequest
 import fyi.morsel.ui.common.DarkSystemBarsEffect
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.DayHeaderLabel
+import fyi.morsel.ui.common.FoodAutocompleteChipStrip
+import fyi.morsel.ui.common.FoodAutocompletePanel
 import fyi.morsel.ui.common.IncognitoTextInput
 import fyi.morsel.ui.common.MaxContentWidth
 import fyi.morsel.ui.common.labelRes
+import fyi.morsel.ui.common.rememberSyncedTextFieldValue
 import fyi.morsel.ui.theme.MorselTheme
 import java.time.Clock
 import java.time.Instant
@@ -129,6 +134,8 @@ data class EditorCallbacks(
     val onItemTypeChange: (Int, ItemType) -> Unit = { _, _ -> },
     val onOriginChange: (Int, Origin?) -> Unit = { _, _ -> },
     val onDescriptionChange: (Int, String) -> Unit = { _, _ -> },
+    val onItemFocusChanged: (Int, Boolean) -> Unit = { _, _ -> },
+    val onSelectAutocompleteSuggestion: (Int, FoodAutocompleteSuggestion) -> Unit = { _, _ -> },
     val onConsumedAtChange: (Instant) -> Unit = {},
     val onAddFromCamera: (Int, Int) -> Unit = { _, _ -> },
     val onAddFromGallery: (Int, List<Uri>) -> Unit = { _, _ -> },
@@ -372,9 +379,18 @@ fun EditorScreen(
                             hasImportError = uiState.photoImportError && index == galleryTargetItemIndex,
                             imageLoader = imageLoader,
                             descriptionFocusRequester = if (index == 0) focusRequester else null,
+                            autocompleteSuggestions = if (uiState.autocompleteItemIndex == index) {
+                                uiState.autocompleteSuggestions
+                            } else {
+                                emptyList()
+                            },
                             onItemTypeChange = { type -> callbacks.onItemTypeChange(index, type) },
                             onOriginChange = { origin -> callbacks.onOriginChange(index, origin) },
                             onDescriptionChange = { text -> callbacks.onDescriptionChange(index, text) },
+                            onFocusChanged = { focused -> callbacks.onItemFocusChanged(index, focused) },
+                            onSelectAutocomplete = { suggestion ->
+                                callbacks.onSelectAutocompleteSuggestion(index, suggestion)
+                            },
                             onAddFromCamera = { callbacks.onAddFromCamera(index, item.remainingPhotoSlots) },
                             onAddFromGallery = { launchGalleryForItem(index) },
                             onViewPhoto = { fileName ->
@@ -613,9 +629,12 @@ private fun EditorItemFields(
     hasImportError: Boolean,
     imageLoader: ImageLoader?,
     descriptionFocusRequester: FocusRequester?,
+    autocompleteSuggestions: List<FoodAutocompleteSuggestion>,
     onItemTypeChange: (ItemType) -> Unit,
     onOriginChange: (Origin?) -> Unit,
     onDescriptionChange: (String) -> Unit,
+    onFocusChanged: (Boolean) -> Unit,
+    onSelectAutocomplete: (FoodAutocompleteSuggestion) -> Unit,
     onAddFromCamera: () -> Unit,
     onAddFromGallery: () -> Unit,
     onViewPhoto: (String) -> Unit,
@@ -683,10 +702,14 @@ private fun EditorItemFields(
         )
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val (descriptionValue, onDescriptionValueChange) = rememberSyncedTextFieldValue(
+                text = item.description,
+                onTextChange = onDescriptionChange
+            )
             IncognitoTextInput {
                 OutlinedTextField(
-                    value = item.description,
-                    onValueChange = onDescriptionChange,
+                    value = descriptionValue,
+                    onValueChange = onDescriptionValueChange,
                     label = {
                         Text(
                             text = stringResource(
@@ -714,6 +737,7 @@ private fun EditorItemFields(
                     textStyle = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .onFocusChanged { focusState -> onFocusChanged(focusState.isFocused) }
                         .let { base ->
                             if (descriptionFocusRequester != null) {
                                 base.focusRequester(descriptionFocusRequester)
@@ -722,6 +746,22 @@ private fun EditorItemFields(
                             }
                         }
                 )
+            }
+
+            if (autocompleteSuggestions.isNotEmpty() && !isSaving) {
+                if (item.description.isBlank()) {
+                    FoodAutocompleteChipStrip(
+                        suggestions = autocompleteSuggestions,
+                        onSelect = onSelectAutocomplete,
+                        heading = stringResource(R.string.autocomplete_recent_label)
+                    )
+                } else {
+                    FoodAutocompletePanel(
+                        suggestions = autocompleteSuggestions,
+                        onSelect = onSelectAutocomplete,
+                        contextItemType = item.itemType
+                    )
+                }
             }
 
             if (item.isAnalyzingPhotos || item.canAnalyzePhotos || item.photoAnalysisError != null) {

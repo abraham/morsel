@@ -123,11 +123,11 @@ class ShoppingListRepository(
      * Adds a user-entered manual item. If a matching normalized item already exists, returns its ID
      * (and unchecks it if it was previously checked) rather than creating a duplicate.
      */
-    suspend fun addManualItem(rawName: String): Long {
+    suspend fun addManualItem(rawName: String, catalogCategoryLookup: (String) -> ShoppingCategory? = { null }): Long {
         val normalized = ShoppingListOrganizer.normalizeName(rawName)
         require(normalized.isNotEmpty()) { "Shopping list item name must not be blank" }
         val display = ShoppingListOrganizer.displayName(rawName)
-        val category = ShoppingListOrganizer.categorize(display)
+        val category = ShoppingListOrganizer.categorize(display, catalogCategoryLookup = catalogCategoryLookup)
         val nowMillis = clock.instant().toEpochMilli()
 
         return transactionRunner.runInTransaction {

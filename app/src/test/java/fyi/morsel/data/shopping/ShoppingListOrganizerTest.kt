@@ -183,6 +183,34 @@ class ShoppingListOrganizerTest {
         assertTrue(ShoppingListOrganizer.organize(emptyList(), today).items.isEmpty())
     }
 
+    @Test
+    fun organize_usesCatalogCategoryLookupWhilePreservingFrozenPriority() {
+        val plans = listOf(
+            plannedEntry(
+                date = today,
+                slot = EntrySlot.DINNER,
+                items = listOf(ItemType.FOOD to "Yuzu, frozen blueberries")
+            )
+        )
+        val organized = ShoppingListOrganizer.organize(
+            plannedEntries = plans,
+            today = today,
+            catalogCategoryLookup = { name ->
+                when (name.lowercase()) {
+                    "yuzu" -> ShoppingCategory.PRODUCE
+
+                    "frozen blueberries" -> ShoppingCategory.PRODUCE
+
+                    // Explicit frozen rule must still win!
+                    else -> null
+                }
+            }
+        )
+        val byName = organized.items.associateBy { it.normalizedName }
+        assertEquals(ShoppingCategory.PRODUCE, byName["yuzu"]?.category)
+        assertEquals(ShoppingCategory.FROZEN, byName["frozen blueberries"]?.category)
+    }
+
     private fun plannedEntry(
         date: LocalDate,
         slot: EntrySlot,

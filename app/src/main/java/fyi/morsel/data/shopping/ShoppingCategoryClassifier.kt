@@ -170,7 +170,11 @@ internal object ShoppingCategoryClassifier {
         "soda", "tea", "water", "wine"
     )
 
-    fun classify(name: String, itemType: ItemType = ItemType.FOOD): ShoppingCategory {
+    fun classify(
+        name: String,
+        itemType: ItemType = ItemType.FOOD,
+        catalogCategoryLookup: (String) -> ShoppingCategory? = { null }
+    ): ShoppingCategory {
         val lower = name.trim().lowercase(Locale.ROOT)
         if (lower.isEmpty()) {
             return if (itemType == ItemType.DRINK) ShoppingCategory.BEVERAGES else ShoppingCategory.OTHER
@@ -184,6 +188,11 @@ internal object ShoppingCategoryClassifier {
         // Rule 1: Explicit frozen qualifier always wins (e.g., "Frozen blueberries" -> FROZEN).
         if (tokens.first() == "frozen" || "frozen" in tokens) {
             return ShoppingCategory.FROZEN
+        }
+
+        // Rule 1.5: Exact bundled food catalog aisle match (when available).
+        catalogCategoryLookup(name)?.let { catalogCategory ->
+            return catalogCategory
         }
 
         // Rule 2: Multi-word phrase overrides (handles compounds like "peanut butter", "oat milk", "greek yogurt").

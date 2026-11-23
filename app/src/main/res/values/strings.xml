@@ -679,4 +679,18 @@
         <item quantity="one">%1$d item</item>
         <item quantity="other">%1$d items</item>
     </plurals>
+    <string name="autocomplete_source_personal">from your history</string>
+    <string name="autocomplete_source_catalog">built-in suggestion</string>
+    <string name="autocomplete_suggestion_cd">%1$s, %2$s</string>
+    <string name="autocomplete_alias_display">%1$s (%2$s)</string>
+    <string name="autocomplete_recent_label">Recent</string>
+    <string name="autocomplete_type_food">Food</string>
+    <string name="autocomplete_type_drink">Drink</string>
+    <plurals name="autocomplete_suggestions_available_cd">
+        <item quantity="one">%1$d suggestion available</item>
+        <item quantity="other">%1$d suggestions available</item>
+    </plurals>
+    <string name="settings_autocomplete_title">Built-in food suggestions</string>
+    <string name="settings_autocomplete_summary_on">Suggest everyday foods and drinks offline while typing</string>
+    <string name="settings_autocomplete_summary_off">Only suggest items from your own log history</string>
 </resources>

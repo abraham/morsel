@@ -35,6 +35,7 @@ internal fun PlanMealDestination(
             plannedEntryRepository = planRepo,
             mealReminderStore = dependencies.mealReminderStore,
             mealPlanAiParser = dependencies.mealPlanAiParser,
+            foodAutocompleteRepository = dependencies.foodAutocompleteRepository,
             clock = dependencies.clock,
             zoneId = zoneId
         )
@@ -70,6 +71,8 @@ internal fun PlanMealDestination(
             onQuickInputChange = viewModel::onQuickInputChange,
             onApplyQuickInput = { viewModel.applyQuickInput() },
             onItemFocused = viewModel::onItemFocused,
+            onItemFocusLost = viewModel::onItemFocusLost,
+            onSelectAutocompleteSuggestion = viewModel::onSelectAutocompleteSuggestion,
             onItemTypeChange = viewModel::onItemTypeChange,
             onItemDescriptionChange = viewModel::onItemDescriptionChange,
             onAddItem = { viewModel.onAddItem() },

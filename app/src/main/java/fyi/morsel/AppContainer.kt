@@ -29,6 +29,12 @@ import fyi.morsel.data.ai.NpuRuntimeLibraryDirectory
 import fyi.morsel.data.ai.PhotoAnalyzer
 import fyi.morsel.data.ai.SharedPreferencesAiPreferencesStore
 import fyi.morsel.data.ai.ShoppingListAiOrganizer
+import fyi.morsel.data.autocomplete.AutocompletePreferencesStore
+import fyi.morsel.data.autocomplete.BundledAssetFoodCatalogSource
+import fyi.morsel.data.autocomplete.FoodAutocompleteRepository
+import fyi.morsel.data.autocomplete.FoodCatalogSource
+import fyi.morsel.data.autocomplete.RoomPersonalFoodHistorySource
+import fyi.morsel.data.autocomplete.SharedPreferencesAutocompletePreferencesStore
 import fyi.morsel.data.db.DatabaseKeyProvider
 import fyi.morsel.data.db.MorselDatabase
 import fyi.morsel.data.goals.GoalRepository
@@ -87,7 +93,8 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
         val plannedEntryRepository: PlannedEntryRepository,
         val signalEventRepository: SignalEventRepository,
         val shoppingListRepository: ShoppingListRepository,
-        val goalRepository: GoalRepository
+        val goalRepository: GoalRepository,
+        val foodAutocompleteRepository: FoodAutocompleteRepository
     )
 
     private val databaseLock = Any()
@@ -149,6 +156,15 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             transactionRunner = transactionRunner,
             clock = clock
         )
+        val foodAutocomplete = FoodAutocompleteRepository(
+            personalHistorySource = RoomPersonalFoodHistorySource(
+                foodHistoryDao = db.foodHistoryDao(),
+                isStorageReady = { storage.status.value == StorageStatus.Ready }
+            ),
+            catalogSource = foodCatalogSource,
+            preferencesStore = autocompletePreferencesStore,
+            clock = clock
+        )
         return DatabaseGraph(
             database = db,
             entryRepository = entries,
@@ -157,7 +173,8 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             plannedEntryRepository = planned,
             signalEventRepository = signalEvents,
             shoppingListRepository = shoppingList,
-            goalRepository = goals
+            goalRepository = goals,
+            foodAutocompleteRepository = foodAutocomplete
         )
     }
 
@@ -184,6 +201,17 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
 
     val goalRepository: GoalRepository
         get() = getOrCreateDatabaseGraph().goalRepository
+
+    val foodAutocompleteRepository: FoodAutocompleteRepository
+        get() = getOrCreateDatabaseGraph().foodAutocompleteRepository
+
+    val foodCatalogSource: FoodCatalogSource by lazy {
+        BundledAssetFoodCatalogSource(appContext)
+    }
+
+    val autocompletePreferencesStore: AutocompletePreferencesStore by lazy {
+        SharedPreferencesAutocompletePreferencesStore(appContext)
+    }
 
     val signalsPreferencesStore: SignalsPreferencesStore by lazy {
         SharedPreferencesSignalsPreferencesStore(appContext)
@@ -341,6 +369,7 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             npuLibsRootDirectory.value.deleteRecursively()
             mealReminderScheduler.cancelAllAndClear()
             signalsPreferencesStore.clear()
+            autocompletePreferencesStore.clear()
             photoAnalyzer.unloadAndAwait()
             gemmaModelDownloader.clearAll()
         }
@@ -357,7 +386,8 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             getReferencedPhotoFileNames = { entryRepository.getAllReferencedPhotoFileNames() },
             sweepOrphanPhotos = { referenced -> photoStore.sweepOrphans(referenced) },
             pruneSignalEvents = { signalEventRepository.pruneIfDue() },
-            sweepExpiredShoppingList = { shoppingListRepository.sweepExpiredList() }
+            sweepExpiredShoppingList = { shoppingListRepository.sweepExpiredList() },
+            warmUpAutocomplete = { foodAutocompleteRepository.warmUp() }
         )
     }
 
@@ -371,6 +401,8 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             signalEventRepository = dbGraph.signalEventRepository,
             shoppingListRepository = dbGraph.shoppingListRepository,
             goalRepository = dbGraph.goalRepository,
+            foodAutocompleteRepository = dbGraph.foodAutocompleteRepository,
+            autocompletePreferencesStore = autocompletePreferencesStore,
             signalsPreferencesStore = signalsPreferencesStore,
             signalEventCollector = signalEventCollector,
             photoStore = photoStore,

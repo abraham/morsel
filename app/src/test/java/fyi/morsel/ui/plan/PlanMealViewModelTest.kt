@@ -17,8 +17,13 @@ import fyi.morsel.data.RecentMealSuggestion
 import fyi.morsel.data.RecordingTransactionRunner
 import fyi.morsel.data.ai.MealPlanAiParseResult
 import fyi.morsel.data.ai.MealPlanAiParser
+import fyi.morsel.data.autocomplete.EmptyPersonalFoodHistorySource
+import fyi.morsel.data.autocomplete.FoodAutocompleteRepository
+import fyi.morsel.data.autocomplete.FoodCatalogItem
+import fyi.morsel.data.autocomplete.FoodCatalogSource
 import fyi.morsel.data.notifications.InMemoryMealReminderStore
 import fyi.morsel.data.notifications.MealReminderSlot
+import fyi.morsel.data.shopping.ShoppingCategory
 import fyi.morsel.ui.MainDispatcherRule
 import java.time.DayOfWeek
 import java.time.Instant
@@ -296,11 +301,54 @@ class PlanMealViewModelTest {
         assertFalse(vm.uiState.value.gemmaParseError)
     }
 
+    @Test
+    fun autocomplete_suggestsSelectsAndDismissesOnFocusLoss() = runTest {
+        val autocompleteRepo = FoodAutocompleteRepository(
+            personalHistorySource = EmptyPersonalFoodHistorySource,
+            catalogSource = object : FoodCatalogSource {
+                override suspend fun loadCatalog(): List<FoodCatalogItem> = listOf(
+                    FoodCatalogItem(
+                        id = "avocado_toast",
+                        name = "Avocado toast",
+                        type = ItemType.FOOD,
+                        shoppingCategory = ShoppingCategory.BAKERY_AND_GRAINS,
+                        typicalSlots = setOf(EntrySlot.BREAKFAST),
+                        popularityTier = 3
+                    )
+                )
+            },
+            clock = clock,
+            computationDispatcher = kotlinx.coroutines.test.UnconfinedTestDispatcher(testScheduler),
+            debounceMillis = 0L
+        )
+
+        val vm = createViewModel(foodAutocompleteRepository = autocompleteRepo)
+        advanceUntilIdle()
+        vm.onItemFocused(0)
+        vm.onItemDescriptionChange(0, "avoc")
+        advanceUntilIdle()
+        val suggestion = vm.uiState.value.autocompleteSuggestions.single()
+        assertEquals("Avocado toast", suggestion.displayText)
+
+        vm.onSelectAutocompleteSuggestion(0, suggestion)
+        advanceUntilIdle()
+        assertEquals("Avocado toast", vm.uiState.value.items.single().description)
+        assertTrue(vm.uiState.value.autocompleteSuggestions.isEmpty())
+
+        vm.onItemDescriptionChange(0, "avo")
+        advanceUntilIdle()
+        assertEquals(1, vm.uiState.value.autocompleteSuggestions.size)
+        vm.onItemFocusLost(0)
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.autocompleteSuggestions.isEmpty())
+    }
+
     private fun createViewModel(
         plannedEntryId: Long? = null,
         initialDate: LocalDate? = null,
         initialSlot: EntrySlot? = null,
-        mealPlanAiParser: MealPlanAiParser? = null
+        mealPlanAiParser: MealPlanAiParser? = null,
+        foodAutocompleteRepository: FoodAutocompleteRepository? = null
     ) = PlanMealViewModel(
         plannedEntryId = plannedEntryId,
         initialDate = initialDate,
@@ -308,6 +356,7 @@ class PlanMealViewModelTest {
         plannedEntryRepository = plannedRepository,
         mealReminderStore = reminderStore,
         mealPlanAiParser = mealPlanAiParser,
+        foodAutocompleteRepository = foodAutocompleteRepository,
         clock = clock,
         zoneId = ZoneOffset.UTC
     )

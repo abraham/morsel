@@ -100,11 +100,14 @@ import fyi.morsel.data.ParsedMealPlanDraft
 import fyi.morsel.data.PlannedEntryRepository
 import fyi.morsel.data.PlannedEntryScheduleCalculator
 import fyi.morsel.data.RecentMealSuggestion
+import fyi.morsel.data.autocomplete.FoodAutocompleteSuggestion
 import fyi.morsel.ui.common.DateTimeFormatting
+import fyi.morsel.ui.common.FoodAutocompletePanel
 import fyi.morsel.ui.common.IncognitoTextInput
 import fyi.morsel.ui.common.MaxContentWidth
 import fyi.morsel.ui.common.countPluralsRes
 import fyi.morsel.ui.common.labelRes
+import fyi.morsel.ui.common.rememberSyncedTextFieldValue
 import fyi.morsel.ui.theme.MorselTheme
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -117,6 +120,8 @@ data class PlanMealCallbacks(
     val onQuickInputChange: (String) -> Unit = {},
     val onApplyQuickInput: () -> Unit = {},
     val onItemFocused: (Int) -> Unit = {},
+    val onItemFocusLost: (Int) -> Unit = {},
+    val onSelectAutocompleteSuggestion: (Int, FoodAutocompleteSuggestion) -> Unit = { _, _ -> },
     val onItemTypeChange: (Int, ItemType) -> Unit = { _, _ -> },
     val onItemDescriptionChange: (Int, String) -> Unit = { _, _ -> },
     val onAddItem: () -> Unit = {},
@@ -271,7 +276,16 @@ fun PlanMealScreen(uiState: PlanMealUiState, callbacks: PlanMealCallbacks, modif
                             showHeader = !uiState.isSingleItem,
                             canRemove = !uiState.isSingleItem && !uiState.isSaving,
                             isSaving = uiState.isSaving,
+                            autocompleteSuggestions = if (uiState.autocompleteItemIndex == index) {
+                                uiState.autocompleteSuggestions
+                            } else {
+                                emptyList()
+                            },
                             onFocused = { callbacks.onItemFocused(index) },
+                            onFocusLost = { callbacks.onItemFocusLost(index) },
+                            onSelectAutocomplete = { suggestion ->
+                                callbacks.onSelectAutocompleteSuggestion(index, suggestion)
+                            },
                             onItemTypeChange = { type -> callbacks.onItemTypeChange(index, type) },
                             onDescriptionChange = { text -> callbacks.onItemDescriptionChange(index, text) },
                             onRemoveItem = { callbacks.onRemoveItem(index) }
@@ -617,7 +631,10 @@ private fun PlannedItemFields(
     showHeader: Boolean,
     canRemove: Boolean,
     isSaving: Boolean,
+    autocompleteSuggestions: List<FoodAutocompleteSuggestion>,
     onFocused: () -> Unit,
+    onFocusLost: () -> Unit,
+    onSelectAutocomplete: (FoodAutocompleteSuggestion) -> Unit,
     onItemTypeChange: (ItemType) -> Unit,
     onDescriptionChange: (String) -> Unit,
     onRemoveItem: () -> Unit
@@ -656,10 +673,14 @@ private fun PlannedItemFields(
             onSelectType = onItemTypeChange
         )
 
+        val (descriptionValue, onDescriptionValueChange) = rememberSyncedTextFieldValue(
+            text = item.description,
+            onTextChange = onDescriptionChange
+        )
         IncognitoTextInput {
             OutlinedTextField(
-                value = item.description,
-                onValueChange = onDescriptionChange,
+                value = descriptionValue,
+                onValueChange = onDescriptionValueChange,
                 enabled = !isSaving,
                 isError = item.isOverLimit,
                 label = {
@@ -703,8 +724,16 @@ private fun PlannedItemFields(
                 modifier = Modifier
                     .fillMaxWidth()
                     .onFocusChanged { focusState ->
-                        if (focusState.isFocused) onFocused()
+                        if (focusState.isFocused) onFocused() else onFocusLost()
                     }
+            )
+        }
+
+        if (autocompleteSuggestions.isNotEmpty() && !isSaving) {
+            FoodAutocompletePanel(
+                suggestions = autocompleteSuggestions,
+                onSelect = onSelectAutocomplete,
+                contextItemType = item.itemType
             )
         }
     }

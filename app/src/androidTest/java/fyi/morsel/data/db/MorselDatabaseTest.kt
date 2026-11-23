@@ -17,6 +17,7 @@ import fyi.morsel.data.PlannedEntryRepository
 import fyi.morsel.data.PlannedEntryStatus
 import fyi.morsel.data.PlannedItemInput
 import fyi.morsel.data.RoomTransactionRunner
+import fyi.morsel.data.autocomplete.RoomPersonalFoodHistorySource
 import fyi.morsel.data.crypto.KeyEncryptionKeys
 import fyi.morsel.data.crypto.UnrecoverableKeyException
 import fyi.morsel.data.crypto.WrappedSecret
@@ -785,6 +786,48 @@ class MorselDatabaseTest {
         assertEquals("Save money", loaded.motivationNote)
         assertEquals(setOf(Origin.DINING_OUT, Origin.TAKEOUT), loaded.origins)
         assertTrue(loaded.pinnedToHome)
+    }
+
+    @Test
+    fun foodHistoryDao_aggregatesLoggedAndPlannedItemsAndRemovesDeletedEntries() = runTest {
+        val db = database!!
+        val now = Instant.parse("2026-11-22T12:00:00Z")
+        val clock = Clock.fixed(now, ZoneOffset.UTC)
+        val txRunner = RoomTransactionRunner(db)
+        val entryRepo = EntryRepository(db.entryDao(), txRunner, clock)
+        val planRepo = PlannedEntryRepository(db.plannedEntryDao(), entryRepo, txRunner, clock)
+
+        val firstEntryId = entryRepo.createEntry(
+            slot = EntrySlot.BREAKFAST,
+            consumedAt = now.minus(Duration.ofHours(2)),
+            items = listOf(NewItemInput(ItemType.FOOD, description = "Saffron oatmeal"))
+        )
+        entryRepo.createEntry(
+            slot = EntrySlot.BREAKFAST,
+            consumedAt = now.minus(Duration.ofHours(1)),
+            items = listOf(NewItemInput(ItemType.FOOD, description = "saffron oatmeal"))
+        )
+        planRepo.createPlannedEntries(
+            dates = listOf(LocalDate.of(2026, 11, 23)),
+            slot = EntrySlot.LUNCH,
+            plannedTime = LocalTime.of(12, 30),
+            items = listOf(PlannedItemInput(ItemType.DRINK, "Iced matcha latte"))
+        )
+
+        val historySource = RoomPersonalFoodHistorySource(db.foodHistoryDao())
+        val initial = historySource.observePersonalHistory().first()
+        assertEquals(2, initial.size)
+        val oatmeal = initial.first { it.description.equals("saffron oatmeal", ignoreCase = true) }
+        assertEquals(2, oatmeal.useCount)
+        assertEquals(EntrySlot.BREAKFAST, oatmeal.preferredSlot)
+
+        // Deleting logged entries immediately removes them from personal autocomplete history.
+        val allEntries = entryRepo.observeEntries().first()
+        allEntries.forEach { entryRepo.deleteEntry(it.id) }
+        assertTrue(firstEntryId > 0L)
+
+        val afterDelete = historySource.observePersonalHistory().first()
+        assertEquals(listOf("Iced matcha latte"), afterDelete.map { it.description })
     }
 
     @Test

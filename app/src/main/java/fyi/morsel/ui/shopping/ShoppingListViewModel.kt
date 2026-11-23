@@ -9,6 +9,11 @@ import fyi.morsel.data.PlannedEntry
 import fyi.morsel.data.PlannedEntryRepository
 import fyi.morsel.data.ai.ShoppingListAiOrganizer
 import fyi.morsel.data.ai.ShoppingListAiResult
+import fyi.morsel.data.autocomplete.FoodAutocompleteQueryContext
+import fyi.morsel.data.autocomplete.FoodAutocompleteRepository
+import fyi.morsel.data.autocomplete.FoodAutocompleteRequest
+import fyi.morsel.data.autocomplete.FoodAutocompleteSuggestion
+import fyi.morsel.data.autocomplete.FoodAutocompleteSurface
 import fyi.morsel.data.shopping.OrganizedShoppingList
 import fyi.morsel.data.shopping.ShoppingCategory
 import fyi.morsel.data.shopping.ShoppingListItem
@@ -28,6 +33,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
@@ -43,7 +49,8 @@ private data class ShoppingTransientState(
     val aiAvailable: Boolean = false,
     val aiError: Boolean = false,
     val checkedSectionExpanded: Boolean = true,
-    val pendingUndo: ShoppingListUndo? = null
+    val pendingUndo: ShoppingListUndo? = null,
+    val autocompleteSuggestions: List<FoodAutocompleteSuggestion> = emptyList()
 )
 
 data class ShoppingListCategorySection(val category: ShoppingCategory, val items: List<ShoppingListItem>)
@@ -71,7 +78,8 @@ data class ShoppingListUiState(
     val isOrganizingWithAi: Boolean = false,
     val canOrganizeWithAi: Boolean = false,
     val aiError: Boolean = false,
-    val pendingUndo: ShoppingListUndo? = null
+    val pendingUndo: ShoppingListUndo? = null,
+    val autocompleteSuggestions: List<FoodAutocompleteSuggestion> = emptyList()
 ) {
     val uncheckedCount: Int
         get() = uncheckedSections.sumOf { it.items.size }
@@ -93,12 +101,16 @@ class ShoppingListViewModel(
     private val shoppingListRepository: ShoppingListRepository,
     private val plannedEntryRepository: PlannedEntryRepository?,
     private val shoppingListAiOrganizer: ShoppingListAiOrganizer? = null,
+    private val foodAutocompleteRepository: FoodAutocompleteRepository? = null,
     private val clock: Clock = Clock.systemUTC(),
     initialZoneId: ZoneId = ZoneId.systemDefault(),
     private val computationDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) : ViewModel() {
     private val timeContext = MutableStateFlow(ShoppingTimeContext(zoneId = initialZoneId, revision = 0L))
     private val transientState = MutableStateFlow(ShoppingTransientState())
+    private val manualQueryFlow = MutableStateFlow("")
+    private val manualInputFocused = MutableStateFlow(false)
+    private val suppressedManualQuery = MutableStateFlow<String?>(null)
 
     private var latestUpcomingPlans: List<PlannedEntry> = emptyList()
     private var latestToday: LocalDate = clock.instant().atZone(initialZoneId).toLocalDate()
@@ -163,7 +175,8 @@ class ShoppingListViewModel(
             isOrganizingWithAi = transient.isOrganizingWithAi,
             canOrganizeWithAi = transient.aiAvailable && upcomingPlans.isNotEmpty(),
             aiError = transient.aiError,
-            pendingUndo = transient.pendingUndo
+            pendingUndo = transient.pendingUndo,
+            autocompleteSuggestions = transient.autocompleteSuggestions
         )
     }.stateIn(
         scope = viewModelScope,
@@ -185,6 +198,54 @@ class ShoppingListViewModel(
                 transientState.update { it.copy(aiAvailable = available) }
             }
         }
+        observeManualAutocomplete()
+    }
+
+    private fun observeManualAutocomplete() {
+        val repo = foodAutocompleteRepository ?: return
+        viewModelScope.launch {
+            val requestFlow = combine(
+                manualQueryFlow,
+                manualInputFocused,
+                suppressedManualQuery
+            ) { query, focused, suppressed ->
+                val trimmed = query.trim()
+                if (!focused || trimmed.length < 2 || (suppressed != null && suppressed == query)) {
+                    null
+                } else {
+                    FoodAutocompleteRequest(
+                        query = query,
+                        context = FoodAutocompleteQueryContext(
+                            itemType = null,
+                            slot = null,
+                            surface = FoodAutocompleteSurface.SHOPPING_LIST,
+                            limit = FoodAutocompleteQueryContext.DEFAULT_LIMIT
+                        )
+                    )
+                }
+            }
+            repo.observeSuggestionsFor(requestFlow).collect { suggestions ->
+                transientState.update { it.copy(autocompleteSuggestions = suggestions) }
+            }
+        }
+    }
+
+    fun onManualInputFocusChanged(focused: Boolean) {
+        manualInputFocused.value = focused
+    }
+
+    fun onManualInputQueryChange(query: String) {
+        if (suppressedManualQuery.value != query) {
+            suppressedManualQuery.value = null
+        }
+        manualInputFocused.value = true
+        manualQueryFlow.value = query
+    }
+
+    fun onManualAutocompleteSelected(insertText: String) {
+        suppressedManualQuery.value = insertText
+        manualQueryFlow.value = insertText
+        transientState.update { it.copy(autocompleteSuggestions = emptyList()) }
     }
 
     /** Rebuilds and merges the list deterministically from current upcoming planned meals. */
@@ -270,8 +331,12 @@ class ShoppingListViewModel(
     fun addManualItem(rawName: String): Boolean {
         if (ShoppingListOrganizer.normalizeName(rawName).isEmpty()) return false
         suppressAutoGenerate = true
+        suppressedManualQuery.value = null
+        manualQueryFlow.value = ""
+        transientState.update { it.copy(autocompleteSuggestions = emptyList()) }
         viewModelScope.launch {
-            shoppingListRepository.addManualItem(rawName)
+            val catalogLookup = foodAutocompleteRepository?.getCatalogCategoryLookup() ?: { null }
+            shoppingListRepository.addManualItem(rawName, catalogLookup)
         }
         return true
     }
@@ -343,8 +408,9 @@ class ShoppingListViewModel(
         transientState.update { it.copy(isGenerating = true) }
         regenerateJob = viewModelScope.launch {
             try {
+                val catalogLookup = foodAutocompleteRepository?.getCatalogCategoryLookup() ?: { null }
                 val organized = withContext(computationDispatcher) {
-                    ShoppingListOrganizer.organize(plans, today)
+                    ShoppingListOrganizer.organize(plans, today, catalogLookup)
                 }
                 shoppingListRepository.replaceFromOrganizedList(organized)
             } finally {
@@ -360,6 +426,7 @@ class ShoppingListViewModel(
             shoppingListRepository: ShoppingListRepository,
             plannedEntryRepository: PlannedEntryRepository?,
             shoppingListAiOrganizer: ShoppingListAiOrganizer? = null,
+            foodAutocompleteRepository: FoodAutocompleteRepository? = null,
             clock: Clock = Clock.systemUTC(),
             zoneId: ZoneId = ZoneId.systemDefault()
         ): ViewModelProvider.Factory = viewModelFactory {
@@ -368,6 +435,7 @@ class ShoppingListViewModel(
                     shoppingListRepository = shoppingListRepository,
                     plannedEntryRepository = plannedEntryRepository,
                     shoppingListAiOrganizer = shoppingListAiOrganizer,
+                    foodAutocompleteRepository = foodAutocompleteRepository,
                     clock = clock,
                     initialZoneId = zoneId
                 )
