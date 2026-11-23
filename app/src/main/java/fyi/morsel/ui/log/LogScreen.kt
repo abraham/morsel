@@ -76,7 +76,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -111,8 +113,10 @@ import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.MaxContentWidth
 import fyi.morsel.ui.common.MorselFloatingTab
 import fyi.morsel.ui.common.MorselFloatingToolbar
+import fyi.morsel.ui.common.MorselSpacing
 import fyi.morsel.ui.common.labelRes
 import fyi.morsel.ui.theme.MorselTheme
+import fyi.morsel.ui.theme.tabularNumbers
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -164,6 +168,7 @@ fun LogScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val resources = LocalResources.current
     val snackbarHostState = remember { SnackbarHostState() }
     val mealDeletedMessage = stringResource(R.string.snackbar_meal_deleted)
@@ -392,7 +397,7 @@ fun LogScreen(
         snackbarHost = {
             SnackbarHost(
                 hostState = snackbarHostState,
-                modifier = Modifier.padding(bottom = 84.dp)
+                modifier = Modifier.padding(bottom = MorselSpacing.FloatingSnackbarBottomPadding)
             )
         }
     ) { innerPadding ->
@@ -502,6 +507,7 @@ fun LogScreen(
                                                 resolveFocalAnchor(uiState, activeListState, centroidY)
                                             },
                                             onCommitZoom = { targetLevel, anchor ->
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 callbacks.onZoomLevelChange(
                                                     targetLevel,
                                                     anchor.date,
@@ -866,6 +872,7 @@ private fun PinnedGoalsStrip(
                 label = {
                     Text(
                         text = chipLabel,
+                        style = MaterialTheme.typography.labelLarge.tabularNumbers(),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -907,7 +914,7 @@ private fun JumpToTodayButton(dayOfMonth: Int, onClick: () -> Unit) {
             Box(contentAlignment = Alignment.Center) {
                 Text(
                     text = dayOfMonth.toString(),
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.tabularNumbers(),
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )

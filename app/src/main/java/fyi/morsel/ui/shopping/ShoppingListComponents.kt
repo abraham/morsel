@@ -42,6 +42,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -61,7 +63,12 @@ import fyi.morsel.data.shopping.ShoppingListItem
 import fyi.morsel.data.shopping.ShoppingListOrganizer
 import fyi.morsel.ui.common.IncognitoTextInput
 import fyi.morsel.ui.common.MaxContentWidth
+import fyi.morsel.ui.common.MorselCard
+import fyi.morsel.ui.common.MorselErrorBanner
+import fyi.morsel.ui.common.MorselSectionHeader
+import fyi.morsel.ui.common.MorselSpacing
 import fyi.morsel.ui.common.rememberSyncedTextFieldValue
+import fyi.morsel.ui.theme.tabularNumbers
 
 @StringRes
 internal fun ShoppingCategory.labelRes(): Int = when (this) {
@@ -77,14 +84,9 @@ internal fun ShoppingCategory.labelRes(): Int = when (this) {
 
 @Composable
 internal fun ShoppingCategoryHeader(category: ShoppingCategory, modifier: Modifier = Modifier) {
-    Text(
-        text = stringResource(category.labelRes()),
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(top = 12.dp, bottom = 4.dp)
-            .semantics { heading() }
+    MorselSectionHeader(
+        title = stringResource(category.labelRes()),
+        modifier = modifier.padding(top = MorselSpacing.Medium, bottom = MorselSpacing.ExtraSmall)
     )
 }
 
@@ -96,6 +98,7 @@ internal fun ShoppingListItemRow(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val haptics = LocalHapticFeedback.current
     val removeLabel = stringResource(R.string.shopping_list_remove_item_cd)
     val rowDescription = if (!item.isManual && item.mealCount >= 2) {
         val mealsText = pluralStringResource(R.plurals.shopping_list_meals_count, item.mealCount, item.mealCount)
@@ -133,14 +136,17 @@ internal fun ShoppingListItemRow(
     ) {
         Surface(
             color = MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(12.dp),
+            shape = MaterialTheme.shapes.small,
             modifier = Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = 52.dp)
                 .toggleable(
                     value = item.isChecked,
                     role = Role.Checkbox,
-                    onValueChange = onToggleChecked
+                    onValueChange = { checked ->
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onToggleChecked(checked)
+                    }
                 )
                 .semantics(mergeDescendants = true) {
                     contentDescription = rowDescription
@@ -180,9 +186,9 @@ internal fun ShoppingListItemRow(
                 if (!item.isManual && item.mealCount >= 2) {
                     Text(
                         text = stringResource(R.string.shopping_list_meal_count_badge, item.mealCount),
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelMedium.tabularNumbers(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(end = 8.dp)
+                        modifier = Modifier.padding(end = MorselSpacing.Small)
                     )
                 }
             }
@@ -306,62 +312,35 @@ internal fun AiOrganizingBanner(onCancel: () -> Unit, modifier: Modifier = Modif
 
 @Composable
 internal fun AiErrorBanner(onDismiss: () -> Unit, modifier: Modifier = Modifier) {
-    Surface(
-        color = MaterialTheme.colorScheme.errorContainer,
-        shape = RoundedCornerShape(12.dp),
-        modifier = modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = stringResource(R.string.shopping_list_ai_error),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onErrorContainer,
-                modifier = Modifier.weight(1f)
-            )
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-            ) {
-                Text(text = stringResource(R.string.shopping_list_ai_error_dismiss))
-            }
-        }
-    }
+    MorselErrorBanner(
+        message = stringResource(R.string.shopping_list_ai_error),
+        actionLabel = stringResource(R.string.shopping_list_ai_error_dismiss),
+        onAction = onDismiss,
+        modifier = modifier
+    )
 }
 
 @Composable
 internal fun AllCheckedCard(onClearList: () -> Unit, modifier: Modifier = Modifier) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        modifier = modifier.fillMaxWidth()
+    MorselCard(
+        modifier = modifier,
+        verticalSpacing = MorselSpacing.Small
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+        Text(
+            text = stringResource(R.string.shopping_list_all_checked_title),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            text = stringResource(R.string.shopping_list_all_checked_body),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Button(
+            onClick = onClearList,
+            modifier = Modifier.defaultMinSize(minHeight = MorselSpacing.TouchTargetMin)
         ) {
-            Text(
-                text = stringResource(R.string.shopping_list_all_checked_title),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = stringResource(R.string.shopping_list_all_checked_body),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Button(
-                onClick = onClearList,
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-            ) {
-                Text(text = stringResource(R.string.shopping_list_clear_list))
-            }
+            Text(text = stringResource(R.string.shopping_list_clear_list))
         }
     }
 }
@@ -400,6 +379,7 @@ internal fun ManualAddBar(
                 OutlinedTextField(
                     value = inputFieldValue,
                     onValueChange = onInputFieldValueChange,
+                    shape = MaterialTheme.shapes.medium,
                     placeholder = {
                         Text(text = stringResource(R.string.shopping_list_add_placeholder))
                     },

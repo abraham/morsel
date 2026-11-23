@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fyi.morsel.R
+import fyi.morsel.ui.theme.tabularNumbers
 
 enum class MorselFloatingTab {
     LOG,
@@ -141,7 +142,10 @@ private fun FloatingToolbarTabItem(
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary
                 ) {
-                    Text(text = if (badgeCount > 99) "99+" else badgeCount.toString())
+                    Text(
+                        text = if (badgeCount > 99) "99+" else badgeCount.toString(),
+                        style = MaterialTheme.typography.labelSmall.tabularNumbers()
+                    )
                 }
             }
         }

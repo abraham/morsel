@@ -67,6 +67,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import fyi.morsel.R
 import fyi.morsel.data.EntrySlot
@@ -84,8 +85,12 @@ import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.FoodAutocompletePanel
 import fyi.morsel.ui.common.IncognitoTextInput
 import fyi.morsel.ui.common.MaxContentWidth
+import fyi.morsel.ui.common.MorselErrorBanner
+import fyi.morsel.ui.common.MorselSectionHeader
 import fyi.morsel.ui.common.labelRes
 import fyi.morsel.ui.common.rememberSyncedTextFieldValue
+import fyi.morsel.ui.theme.MorselTheme
+import fyi.morsel.ui.theme.tabularNumbers
 import java.time.LocalDate
 import java.time.LocalTime
 import java.util.Locale
@@ -191,18 +196,7 @@ fun GoalEditorScreen(uiState: GoalEditorUiState, callbacks: GoalEditorCallbacks,
                         GoalEditorActionError.SaveFailed -> R.string.goal_editor_save_error
                         GoalEditorActionError.DeleteFailed -> R.string.goal_editor_delete_error
                     }
-                    Surface(
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                        shape = MaterialTheme.shapes.medium,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = stringResource(messageRes),
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(12.dp)
-                        )
-                    }
+                    MorselErrorBanner(message = stringResource(messageRes))
                 }
 
                 if (!uiState.isEditMode) {
@@ -304,6 +298,7 @@ private fun QuickInputSection(
             OutlinedTextField(
                 value = uiState.quickInput,
                 onValueChange = onQuickInputChange,
+                shape = MaterialTheme.shapes.medium,
                 label = { Text(text = stringResource(R.string.goal_editor_quick_input_label)) },
                 placeholder = { Text(text = stringResource(R.string.goal_editor_quick_input_placeholder)) },
                 singleLine = true,
@@ -471,6 +466,7 @@ private fun SpecificCategorySection(uiState: GoalEditorUiState, callbacks: GoalE
                     OutlinedTextField(
                         value = keywordValue,
                         onValueChange = onKeywordValueChange,
+                        shape = MaterialTheme.shapes.medium,
                         label = { Text(text = stringResource(R.string.goal_editor_keyword_label)) },
                         placeholder = { Text(text = stringResource(R.string.goal_editor_keyword_placeholder)) },
                         singleLine = true,
@@ -664,7 +660,7 @@ private fun MeasurableTargetSection(uiState: GoalEditorUiState, callbacks: GoalE
             }
             Text(
                 text = stringResource(baselineRes, formattedAvg, unitWord),
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall.tabularNumbers(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -782,6 +778,7 @@ private fun RelevantDetailsSection(
             OutlinedTextField(
                 value = uiState.title,
                 onValueChange = onTitleChange,
+                shape = MaterialTheme.shapes.medium,
                 label = { Text(text = stringResource(R.string.goal_editor_title_label)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
@@ -792,6 +789,7 @@ private fun RelevantDetailsSection(
             OutlinedTextField(
                 value = uiState.motivationNote,
                 onValueChange = onMotivationNoteChange,
+                shape = MaterialTheme.shapes.medium,
                 label = { Text(text = stringResource(R.string.goal_editor_motivation_label)) },
                 placeholder = { Text(text = stringResource(R.string.goal_editor_motivation_placeholder)) },
                 maxLines = 3,
@@ -945,7 +943,7 @@ private fun StepperRow(
             }
             Text(
                 text = valueText,
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleLarge.tabularNumbers(),
                 color = MaterialTheme.colorScheme.onSurface
             )
             IconButton(
@@ -991,11 +989,7 @@ private fun SwitchRow(label: String, checked: Boolean, enabled: Boolean = true, 
 
 @Composable
 private fun SectionHeading(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary
-    )
+    MorselSectionHeader(title = text)
 }
 
 private fun GoalCategory.labelRes(): Int = when (this) {
@@ -1017,4 +1011,19 @@ private fun GoalTargetUnit.lowerLabelRes(): Int = when (this) {
     GoalTargetUnit.ENTRIES -> R.string.goal_unit_entries_lower
     GoalTargetUnit.ITEMS -> R.string.goal_unit_items_lower
     GoalTargetUnit.DAYS -> R.string.goal_unit_days_lower
+}
+
+@PreviewLightDark
+@Composable
+private fun GoalEditorScreenPreview() {
+    MorselTheme(dynamicColor = false) {
+        GoalEditorScreen(
+            uiState = GoalEditorUiState(
+                isEditMode = false,
+                startDate = LocalDate.of(2026, 11, 22),
+                title = "Eat out at most twice per week"
+            ),
+            callbacks = GoalEditorCallbacks()
+        )
+    }
 }

@@ -73,7 +73,11 @@ import fyi.morsel.data.signals.SignalsPreferences
 import fyi.morsel.data.signals.SignalsSnapshot
 import fyi.morsel.data.signals.WeekdayWeekendDrift
 import fyi.morsel.ui.common.MaxContentWidth
+import fyi.morsel.ui.common.MorselCard
+import fyi.morsel.ui.common.MorselEmptyState
+import fyi.morsel.ui.common.MorselSpacing
 import fyi.morsel.ui.theme.MorselTheme
+import fyi.morsel.ui.theme.tabularNumbers
 import java.time.LocalDate
 
 @Immutable
@@ -343,63 +347,56 @@ private fun SignalsGoalsSummaryCard(
     onOpenGoals: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    MorselCard(
+        modifier = modifier,
+        verticalSpacing = MorselSpacing.Small
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = stringResource(R.string.goals_signals_card_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                if (onOpenGoals != null) {
-                    TextButton(
-                        onClick = onOpenGoals,
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                    ) {
-                        Text(text = stringResource(R.string.goals_signals_card_open_cta))
-                    }
-                }
-            }
-            val activeLabel = pluralStringResource(
-                R.plurals.settings_goals_active_count,
-                summary.activeGoalCount,
-                summary.activeGoalCount
-            )
             Text(
-                text = stringResource(
-                    R.string.goals_signals_card_summary,
-                    summary.onTrackOrMetCount,
-                    activeLabel
-                ),
-                style = MaterialTheme.typography.headlineSmall,
+                text = stringResource(R.string.goals_signals_card_title),
+                style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )
-            summary.hitRatePercent?.let { hitRate ->
-                Text(
-                    text = stringResource(R.string.goals_signals_card_hit_rate, hitRate),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            if (onOpenGoals != null) {
+                TextButton(
+                    onClick = onOpenGoals,
+                    modifier = Modifier.defaultMinSize(minHeight = MorselSpacing.TouchTargetMin)
+                ) {
+                    Text(text = stringResource(R.string.goals_signals_card_open_cta))
+                }
             }
-            summary.goals.take(3).forEach { eval ->
-                Text(
-                    text = "${eval.goal.title} · ${eval.currentPeriod.actualCount}/${eval.currentPeriod.targetCount}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+        }
+        val activeLabel = pluralStringResource(
+            R.plurals.settings_goals_active_count,
+            summary.activeGoalCount,
+            summary.activeGoalCount
+        )
+        Text(
+            text = stringResource(
+                R.string.goals_signals_card_summary,
+                summary.onTrackOrMetCount,
+                activeLabel
+            ),
+            style = MaterialTheme.typography.headlineSmall.tabularNumbers(),
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        summary.hitRatePercent?.let { hitRate ->
+            Text(
+                text = stringResource(R.string.goals_signals_card_hit_rate, hitRate),
+                style = MaterialTheme.typography.bodyMedium.tabularNumbers(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        summary.goals.take(3).forEach { eval ->
+            Text(
+                text = "${eval.goal.title} · ${eval.currentPeriod.actualCount}/${eval.currentPeriod.targetCount}",
+                style = MaterialTheme.typography.bodySmall.tabularNumbers(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
@@ -420,24 +417,19 @@ private fun EmptySignalsState(hasAnyEntriesEver: Boolean, windowDays: Int, modif
         stringResource(R.string.signals_empty_body)
     }
 
-    Column(
-        modifier = modifier.padding(horizontal = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.Center
-        )
-        Text(
-            text = body,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
-        )
-    }
+    MorselEmptyState(
+        title = title,
+        body = body,
+        modifier = modifier,
+        icon = {
+            Icon(
+                painter = painterResource(R.drawable.ic_signals),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(bottom = MorselSpacing.ExtraSmall)
+            )
+        }
+    )
 }
 
 @PreviewLightDark

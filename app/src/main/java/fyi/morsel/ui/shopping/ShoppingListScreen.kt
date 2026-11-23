@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -62,8 +63,10 @@ import fyi.morsel.data.shopping.ShoppingListOrganizerMode
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.FoodAutocompleteChipStrip
 import fyi.morsel.ui.common.MaxContentWidth
+import fyi.morsel.ui.common.MorselEmptyState
 import fyi.morsel.ui.common.MorselFloatingTab
 import fyi.morsel.ui.common.MorselFloatingToolbar
+import fyi.morsel.ui.common.MorselSpacing
 import fyi.morsel.ui.theme.MorselTheme
 import java.time.Instant
 import java.time.LocalDate
@@ -319,7 +322,12 @@ fun ShoppingListScreen(uiState: ShoppingListUiState, callbacks: ShoppingListCall
                                 .weight(1f)
                                 .fillMaxWidth(),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            contentPadding = PaddingValues(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 96.dp),
+                            contentPadding = PaddingValues(
+                                start = MorselSpacing.Large,
+                                top = MorselSpacing.ExtraSmall,
+                                end = MorselSpacing.Large,
+                                bottom = MorselSpacing.FloatingListBottomPadding
+                            ),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             if (summaryText != null) {
@@ -509,51 +517,41 @@ private fun EmptyShoppingListState(
     onPlanMeal: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
-    Column(
-        modifier = modifier.padding(horizontal = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            text = stringResource(
-                if (hasUpcomingPlans) {
-                    R.string.shopping_list_empty_has_plans_title
-                } else {
-                    R.string.shopping_list_empty_title
-                }
-            ),
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.Center
-        )
-        Text(
-            text = stringResource(
-                if (hasUpcomingPlans) {
-                    R.string.shopping_list_empty_has_plans_body
-                } else {
-                    R.string.shopping_list_empty_body
-                }
-            ),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
-        )
-        if (hasUpcomingPlans) {
-            Button(
-                onClick = onBuildFromPlans,
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-            ) {
-                Text(text = stringResource(R.string.shopping_list_empty_generate_cta))
+    MorselEmptyState(
+        title = stringResource(
+            if (hasUpcomingPlans) {
+                R.string.shopping_list_empty_has_plans_title
+            } else {
+                R.string.shopping_list_empty_title
             }
-        } else if (onPlanMeal != null) {
-            Button(
-                onClick = onPlanMeal,
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-            ) {
-                Text(text = stringResource(R.string.shopping_list_empty_plan_cta))
+        ),
+        body = stringResource(
+            if (hasUpcomingPlans) {
+                R.string.shopping_list_empty_has_plans_body
+            } else {
+                R.string.shopping_list_empty_body
             }
-        }
-    }
+        ),
+        icon = {
+            Icon(
+                painter = painterResource(R.drawable.ic_shopping_cart),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(48.dp)
+            )
+        },
+        primaryActionLabel = when {
+            hasUpcomingPlans -> stringResource(R.string.shopping_list_empty_generate_cta)
+            onPlanMeal != null -> stringResource(R.string.shopping_list_empty_plan_cta)
+            else -> null
+        },
+        onPrimaryAction = when {
+            hasUpcomingPlans -> onBuildFromPlans
+            onPlanMeal != null -> onPlanMeal
+            else -> null
+        },
+        modifier = modifier
+    )
 }
 
 @PreviewLightDark

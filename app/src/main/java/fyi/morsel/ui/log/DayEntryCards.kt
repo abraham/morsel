@@ -95,13 +95,13 @@ internal fun PlannedDayEntryCard(
     val logButtonCd = stringResource(R.string.calendar_planned_action_log_cd, slotLabel)
 
     val cardContent: @Composable () -> Unit = {
-        val borderColor = MaterialTheme.colorScheme.outline
+        val borderColor = MaterialTheme.colorScheme.outlineVariant
         Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainer,
             modifier = Modifier
                 .fillMaxWidth()
-                .dashedRoundedBorder(color = borderColor, cornerRadius = 14.dp, strokeWidth = 1.dp)
+                .dashedRoundedBorder(color = borderColor, cornerRadius = 20.dp, strokeWidth = 1.dp)
         ) {
             Column(
                 modifier = Modifier
@@ -246,7 +246,7 @@ internal fun PlannedDayEntryCard(
         val dismissState = rememberSwipeToDismissBoxState()
         SwipeToDismissBox(
             state = dismissState,
-            modifier = modifier.clip(RoundedCornerShape(14.dp)),
+            modifier = modifier.clip(MaterialTheme.shapes.large),
             gesturesEnabled = swipeEnabled,
             enableDismissFromStartToEnd = false,
             onDismiss = { direction ->
@@ -334,7 +334,7 @@ internal fun SwipeableDayEntryCard(
 
     SwipeToDismissBox(
         state = dismissState,
-        modifier = modifier.clip(RoundedCornerShape(14.dp)),
+        modifier = modifier.clip(MaterialTheme.shapes.large),
         gesturesEnabled = swipeEnabled,
         enableDismissFromStartToEnd = false,
         onDismiss = { direction ->
@@ -359,9 +359,8 @@ internal fun SwipeableDayEntryCard(
         }
     ) {
         Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 1.dp,
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
             modifier = Modifier.fillMaxWidth()
         ) {
             if (entry.slot == null && singleItem != null) {

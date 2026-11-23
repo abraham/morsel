@@ -36,6 +36,8 @@ import fyi.morsel.data.signals.LoggingHabitsSignal
 import fyi.morsel.data.signals.LoggingRhythmSignal
 import fyi.morsel.data.signals.MealTimingConsistencySignal
 import fyi.morsel.data.signals.PlacesHabitsSignal
+import fyi.morsel.ui.common.MorselCard
+import fyi.morsel.ui.common.MorselSpacing
 import fyi.morsel.ui.common.labelRes
 import java.util.Locale
 import kotlin.math.abs
@@ -47,51 +49,51 @@ internal fun SignalCardFrame(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        )
+    MorselCard(
+        modifier = modifier,
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+            start = MorselSpacing.Large,
+            top = MorselSpacing.Small,
+            end = MorselSpacing.Small,
+            bottom = MorselSpacing.Large
+        ),
+        verticalSpacing = MorselSpacing.Small
     ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { heading() }
+            )
+            IconButton(
+                onClick = onInfoClick,
+                modifier = Modifier.defaultMinSize(
+                    minWidth = MorselSpacing.TouchTargetMin,
+                    minHeight = MorselSpacing.TouchTargetMin
+                )
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Info,
+                    contentDescription = stringResource(R.string.signals_card_info_cd, title),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, top = 8.dp, end = 8.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier
-                        .weight(1f)
-                        .semantics { heading() }
-                )
-                IconButton(
-                    onClick = onInfoClick,
-                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Info,
-                        contentDescription = stringResource(R.string.signals_card_info_cd, title),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(end = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                content = content
-            )
-        }
+                .padding(end = MorselSpacing.Small),
+            verticalArrangement = Arrangement.spacedBy(MorselSpacing.Small),
+            content = content
+        )
     }
 }
 

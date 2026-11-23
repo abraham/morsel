@@ -105,6 +105,7 @@ import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.FoodAutocompletePanel
 import fyi.morsel.ui.common.IncognitoTextInput
 import fyi.morsel.ui.common.MaxContentWidth
+import fyi.morsel.ui.common.MorselErrorBanner
 import fyi.morsel.ui.common.countPluralsRes
 import fyi.morsel.ui.common.labelRes
 import fyi.morsel.ui.common.rememberSyncedTextFieldValue
@@ -237,16 +238,13 @@ fun PlanMealScreen(uiState: PlanMealUiState, callbacks: PlanMealCallbacks, modif
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 uiState.actionError?.let { error ->
-                    Text(
-                        text = stringResource(
+                    MorselErrorBanner(
+                        message = stringResource(
                             when (error) {
                                 PlanMealActionError.SaveFailed -> R.string.plan_meal_save_error
                                 PlanMealActionError.DeleteFailed -> R.string.plan_meal_delete_error
                             }
-                        ),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                        )
                     )
                 }
 
@@ -681,6 +679,7 @@ private fun PlannedItemFields(
             OutlinedTextField(
                 value = descriptionValue,
                 onValueChange = onDescriptionValueChange,
+                shape = MaterialTheme.shapes.medium,
                 enabled = !isSaving,
                 isError = item.isOverLimit,
                 label = {
