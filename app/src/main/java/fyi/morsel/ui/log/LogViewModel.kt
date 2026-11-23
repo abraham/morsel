@@ -10,6 +10,7 @@ import fyi.morsel.data.ItemType
 import fyi.morsel.data.LogEntry
 import fyi.morsel.data.PlannedEntry
 import fyi.morsel.data.PlannedEntryRepository
+import fyi.morsel.data.goals.Goal
 import fyi.morsel.data.goals.GoalEvaluation
 import fyi.morsel.data.goals.GoalRepository
 import fyi.morsel.data.goals.GoalsEvaluator
@@ -20,6 +21,7 @@ import fyi.morsel.data.signals.NoOpSignalEventCollector
 import fyi.morsel.data.signals.SignalEntrySource
 import fyi.morsel.data.signals.SignalEventCollector
 import fyi.morsel.data.signals.SignalEventDraft
+import fyi.morsel.ui.goals.PendingGoalUndo
 import java.time.Clock
 import java.time.Duration
 import java.time.LocalDate
@@ -47,7 +49,7 @@ private data class LogDataInputs(
     val entries: List<LogEntry>,
     val plannedEntries: List<PlannedEntry>,
     val uncheckedShoppingCount: Int,
-    val pinnedGoalInputs: Triple<List<fyi.morsel.data.goals.Goal>, List<PlannedEntry>, MealReminderSchedule>
+    val pinnedGoalInputs: Triple<List<Goal>, List<PlannedEntry>, MealReminderSchedule>
 )
 
 private data class CalendarViewState(
@@ -85,6 +87,7 @@ data class LogUiState(
     val pinnedGoals: List<GoalEvaluation> = emptyList(),
     val pendingUndo: PendingUndoDelete? = null,
     val pendingPlanUndo: PendingPlanUndo? = null,
+    val pendingGoalUndo: PendingGoalUndo? = null,
     val scrollCommand: CalendarScrollCommand? = null
 )
 
@@ -106,6 +109,7 @@ class LogViewModel(
     private val initialToday = clock.instant().atZone(zoneId).toLocalDate()
     private val pendingUndo = MutableStateFlow<PendingUndoDelete?>(null)
     private val pendingPlanUndo = MutableStateFlow<PendingPlanUndo?>(null)
+    private val pendingGoalUndo = MutableStateFlow<PendingGoalUndo?>(null)
     private val selectedFilter = MutableStateFlow<ItemType?>(null)
     private val calendarState = MutableStateFlow(CalendarViewState(anchorDate = initialToday))
 
@@ -144,14 +148,16 @@ class LogViewModel(
         },
         selectedFilter,
         calendarState,
-        combine(pendingUndo, pendingPlanUndo) { entryUndo, planUndo -> entryUndo to planUndo },
+        combine(pendingUndo, pendingPlanUndo, pendingGoalUndo) { entryUndo, planUndo, goalUndo ->
+            Triple(entryUndo, planUndo, goalUndo)
+        },
         timeContext
     ) { inputs, filter, calendar, undos, time ->
         val entries = inputs.entries
         val plannedEntries = inputs.plannedEntries
         val uncheckedShoppingCount = inputs.uncheckedShoppingCount
         val (pinnedGoals, allPlannedEntries, reminderSchedule) = inputs.pinnedGoalInputs
-        val (undo, planUndo) = undos
+        val (undo, planUndo, goalUndo) = undos
         val now = clock.instant()
         val today = now.atZone(time.zoneId).toLocalDate()
         val firstDayOfWeek = WeekFields.of(time.locale).firstDayOfWeek
@@ -223,6 +229,7 @@ class LogViewModel(
             pinnedGoals = evaluatedPinnedGoals,
             pendingUndo = undo,
             pendingPlanUndo = planUndo,
+            pendingGoalUndo = goalUndo,
             scrollCommand = calendar.scrollCommand
         )
     }
@@ -451,6 +458,27 @@ class LogViewModel(
         val current = pendingPlanUndo.value
         if (current != null && current.eventId == eventId) {
             pendingPlanUndo.value = null
+        }
+    }
+
+    fun onGoalDeletedExternally(goal: Goal) {
+        nextUndoEventId += 1
+        pendingGoalUndo.value = PendingGoalUndo(eventId = nextUndoEventId, goal = goal)
+    }
+
+    fun undoGoalDelete() {
+        val current = pendingGoalUndo.value ?: return
+        val repo = goalRepository ?: return
+        pendingGoalUndo.value = null
+        viewModelScope.launch {
+            repo.restoreGoal(current.goal)
+        }
+    }
+
+    fun dismissGoalUndo(eventId: Long) {
+        val current = pendingGoalUndo.value
+        if (current != null && current.eventId == eventId) {
+            pendingGoalUndo.value = null
         }
     }
 

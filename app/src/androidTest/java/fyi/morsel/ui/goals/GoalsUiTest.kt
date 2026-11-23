@@ -282,4 +282,76 @@ class GoalsUiTest {
             composeRule.onAllNodesWithText("Eat out at most twice per week").fetchSemanticsNodes().isNotEmpty()
         }
     }
+
+    @Test
+    fun pinnedGoalFromLog_guardsUnsavedDiscardAndSupportsDeleteUndoOnLogScreen() {
+        runBlocking {
+            goalRepository.createGoal(
+                GoalInput(
+                    title = "Eat out at most twice per week",
+                    category = GoalCategory.ORIGIN,
+                    operator = GoalOperator.AT_MOST,
+                    targetCount = 2,
+                    targetUnit = GoalTargetUnit.ENTRIES,
+                    period = GoalPeriod.WEEKLY,
+                    origins = setOf(Origin.DINING_OUT, Origin.TAKEOUT),
+                    startDate = today,
+                    pinnedToHome = true
+                )
+            )
+        }
+
+        composeRule.setContent {
+            MorselTheme(dynamicColor = false) {
+                MorselApp(
+                    dependencies = AppDependencies(
+                        entryRepository = entryRepository,
+                        plannedEntryRepository = plannedEntryRepository,
+                        goalRepository = goalRepository,
+                        clock = fixedClock
+                    ),
+                    fixedZoneId = utc
+                )
+            }
+        }
+
+        val chipLabel = "Eat out at most twice per week: 0/2"
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodesWithText(chipLabel).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText(chipLabel).performClick()
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodesWithText("Edit goal").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Make an unsaved edit -> Back prompts discard confirmation.
+        composeRule.onNodeWithText("Why it matters (optional)")
+            .performScrollTo()
+            .performTextInput("Save money")
+        composeRule.onNodeWithContentDescription("Back").performClick()
+        composeRule.onNodeWithText("Discard changes?").assertIsDisplayed()
+        composeRule.onNodeWithText("Keep editing").performClick()
+        composeRule.onNodeWithText("Edit goal").assertIsDisplayed()
+
+        composeRule.onNodeWithContentDescription("Back").performClick()
+        composeRule.onNodeWithText("Discard").performClick()
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodesWithText(chipLabel).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Re-open from LogScreen pinned chip and delete -> LogScreen shows Goal deleted + Undo.
+        composeRule.onNodeWithText(chipLabel).performClick()
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodesWithText("Edit goal").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Delete goal").performScrollTo().performClick()
+
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodesWithText("Goal deleted").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Undo").performClick()
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodesWithText(chipLabel).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
 }

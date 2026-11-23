@@ -50,6 +50,7 @@ internal fun LogDestination(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val pendingDeletedEntry by handoffViewModel.pendingDeletedEntry.collectAsStateWithLifecycle()
     val pendingPlanHandoff by handoffViewModel.pendingPlanHandoff.collectAsStateWithLifecycle()
+    val pendingDeletedGoal by handoffViewModel.pendingDeletedGoal.collectAsStateWithLifecycle()
 
     LaunchedEffect(viewModel, zoneId, locale, timeRevision) {
         viewModel.onTimeChanged(zoneId = zoneId, locale = locale)
@@ -74,6 +75,12 @@ internal fun LogDestination(
 
             null -> Unit
         }
+    }
+
+    LaunchedEffect(pendingDeletedGoal) {
+        if (pendingDeletedGoal == null) return@LaunchedEffect
+        val deleted = handoffViewModel.consumeDeletedGoal() ?: return@LaunchedEffect
+        viewModel.onGoalDeletedExternally(deleted)
     }
 
     LogScreen(
@@ -160,7 +167,9 @@ internal fun LogDestination(
             onSkipPlannedEntry = viewModel::skipPlannedEntry,
             onDeletePlannedEntry = viewModel::deletePlannedEntry,
             onUndoPlanAction = viewModel::undoPlanAction,
-            onDismissPlanUndo = viewModel::dismissPlanUndo
+            onDismissPlanUndo = viewModel::dismissPlanUndo,
+            onUndoGoalDelete = viewModel::undoGoalDelete,
+            onDismissGoalUndo = viewModel::dismissGoalUndo
         )
     )
 }
