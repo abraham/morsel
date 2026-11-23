@@ -88,6 +88,7 @@ import fyi.morsel.ui.common.MaxContentWidth
 import fyi.morsel.ui.common.MorselErrorBanner
 import fyi.morsel.ui.common.MorselSectionHeader
 import fyi.morsel.ui.common.labelRes
+import fyi.morsel.ui.common.morselScaffoldWindowInsets
 import fyi.morsel.ui.common.rememberSyncedTextFieldValue
 import fyi.morsel.ui.theme.MorselTheme
 import fyi.morsel.ui.theme.tabularNumbers
@@ -135,6 +136,7 @@ fun GoalEditorScreen(uiState: GoalEditorUiState, callbacks: GoalEditorCallbacks,
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        contentWindowInsets = morselScaffoldWindowInsets(),
         topBar = {
             TopAppBar(
                 title = {

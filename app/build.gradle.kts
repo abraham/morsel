@@ -28,6 +28,11 @@ android {
         versionCode = 1
         versionName = "0.1.0"
 
+        // Ship 64-bit ABIs only (arm64-v8a for devices, x86_64 for emulators/ChromeOS); see specs/device-support.md.
+        ndk {
+            abiFilters += listOf("arm64-v8a", "x86_64")
+        }
+
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -248,6 +253,45 @@ androidComponents {
                 }
                 if (appElement.getAttributeNS(androidNs, "networkSecurityConfig") != "@xml/network_security_config") {
                     throw GradleException("Privacy audit failed: android:networkSecurityConfig must be set")
+                }
+                if (appElement.getAttributeNS(androidNs, "supportsRtl") != "true") {
+                    throw GradleException("Device support audit failed: android:supportsRtl must be true")
+                }
+                if (appElement.getAttributeNS(androidNs, "enableOnBackInvokedCallback") != "true") {
+                    throw GradleException(
+                        "Device support audit failed: android:enableOnBackInvokedCallback must be true"
+                    )
+                }
+
+                // Every merged <uses-feature> must be optional so tablets and cameraless devices aren't excluded.
+                val featureNodes = manifestDoc.getElementsByTagName("uses-feature")
+                for (i in 0 until featureNodes.length) {
+                    val feature = featureNodes.item(i) as Element
+                    val featureName = feature.getAttributeNS(androidNs, "name")
+                    val required = feature.getAttributeNS(androidNs, "required")
+                    if (required != "false") {
+                        throw GradleException(
+                            "Device support audit failed: <uses-feature android:name=\"$featureName\"> must set " +
+                                "android:required=\"false\""
+                        )
+                    }
+                }
+
+                // Activities must stay resizable and unlocked across foldables, tablets, and desktop windows.
+                val activityNodes = manifestDoc.getElementsByTagName("activity")
+                for (i in 0 until activityNodes.length) {
+                    val activity = activityNodes.item(i) as Element
+                    val activityName = activity.getAttributeNS(androidNs, "name")
+                    if (activity.hasAttributeNS(androidNs, "screenOrientation")) {
+                        throw GradleException(
+                            "Device support audit failed: activity $activityName must not lock screenOrientation"
+                        )
+                    }
+                    if (activity.getAttributeNS(androidNs, "resizeableActivity") == "false") {
+                        throw GradleException(
+                            "Device support audit failed: activity $activityName must remain resizeable"
+                        )
+                    }
                 }
 
                 val networkDoc = parser.newDocumentBuilder().parse(networkSecurityConfigFile.asFile)

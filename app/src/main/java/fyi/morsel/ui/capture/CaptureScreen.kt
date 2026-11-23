@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -113,9 +114,12 @@ fun CaptureScreen(
 ) {
     val context = LocalContext.current
     val activity = LocalActivity.current
+    val hasCameraHardware = remember(context) {
+        context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
+    }
     var hasCameraPermission by remember { mutableStateOf(context.hasCameraPermission()) }
     var permissionPermanentlyDenied by remember { mutableStateOf(false) }
-    var cameraUnavailable by remember { mutableStateOf(false) }
+    var cameraUnavailable by remember { mutableStateOf(!hasCameraHardware) }
 
     // Contracts are remembered because rememberLauncherForActivityResult re-registers the launcher
     // whenever the contract instance changes, which would otherwise happen on every recomposition.
@@ -128,8 +132,8 @@ fun CaptureScreen(
             !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.CAMERA)
     }
 
-    LaunchedEffect(Unit) {
-        if (!hasCameraPermission) {
+    LaunchedEffect(hasCameraHardware) {
+        if (hasCameraHardware && !hasCameraPermission) {
             permissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
@@ -185,7 +189,7 @@ fun CaptureScreen(
         } else {
             CameraPermissionFallback(
                 itemType = itemType,
-                permissionDenied = !hasCameraPermission,
+                permissionDenied = hasCameraHardware && !hasCameraPermission,
                 permissionPermanentlyDenied = permissionPermanentlyDenied,
                 onRequestPermission = {
                     if (permissionPermanentlyDenied) {
@@ -205,6 +209,7 @@ fun CaptureScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
+                .displayCutoutPadding()
                 .align(Alignment.TopCenter),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -333,6 +338,7 @@ fun CaptureScreen(
                 .align(Alignment.BottomCenter)
                 .background(Color.Black.copy(alpha = 0.55f))
                 .navigationBarsPadding()
+                .displayCutoutPadding()
                 .padding(top = 12.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {

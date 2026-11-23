@@ -83,6 +83,7 @@ import fyi.morsel.ui.common.MorselEmptyState
 import fyi.morsel.ui.common.MorselSectionHeader
 import fyi.morsel.ui.common.MorselSpacing
 import fyi.morsel.ui.common.labelRes
+import fyi.morsel.ui.common.morselScaffoldWindowInsets
 import fyi.morsel.ui.theme.MorselTheme
 import fyi.morsel.ui.theme.tabularNumbers
 import java.time.Instant
@@ -134,6 +135,7 @@ fun GoalsScreen(uiState: GoalsUiState, callbacks: GoalsCallbacks, modifier: Modi
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        contentWindowInsets = morselScaffoldWindowInsets(),
         topBar = {
             TopAppBar(
                 title = { Text(text = stringResource(R.string.goals_title)) },

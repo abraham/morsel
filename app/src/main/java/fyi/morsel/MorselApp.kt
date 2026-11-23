@@ -71,11 +71,12 @@ fun MorselApp(
     val reminderResolver = remember(
         dependencies.plannedEntryRepository,
         dependencies.photoStore,
+        dependencies.hasCamera,
         dependencies.clock
     ) {
         ReminderDestinationResolver(
             plannedEntryRepository = dependencies.plannedEntryRepository,
-            hasPhotoStore = dependencies.photoStore != null,
+            hasPhotoStore = dependencies.photoStore != null && dependencies.hasCamera,
             clock = dependencies.clock
         )
     }

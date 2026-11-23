@@ -82,7 +82,7 @@ internal fun LogDestination(
         imageLoader = dependencies.imageLoader,
         callbacks = LogCallbacks(
             onAddFood = {
-                if (dependencies.photoStore != null) {
+                if (dependencies.photoStore != null && dependencies.hasCamera) {
                     onNavigateToCapture(
                         CaptureRoute(
                             itemType = ItemType.FOOD,
@@ -133,7 +133,7 @@ internal fun LogDestination(
             onLogPlannedEntry = viewModel::logPlannedEntry,
             onLogPlannedWithPhoto = { plan: PlannedEntry ->
                 val primaryType = plan.items.firstOrNull()?.type ?: ItemType.FOOD
-                if (dependencies.photoStore != null) {
+                if (dependencies.photoStore != null && dependencies.hasCamera) {
                     onNavigateToCapture(
                         CaptureRoute(
                             itemType = primaryType,

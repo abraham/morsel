@@ -58,6 +58,7 @@ import fyi.morsel.data.ai.NpuCapability
 import fyi.morsel.data.ai.NpuVendor
 import fyi.morsel.data.ai.UnsupportedReason
 import fyi.morsel.ui.common.MaxContentWidth
+import fyi.morsel.ui.common.morselScaffoldWindowInsets
 import fyi.morsel.ui.theme.MorselTheme
 import java.io.File
 
@@ -93,6 +94,7 @@ fun AiSettingsScreen(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        contentWindowInsets = morselScaffoldWindowInsets(),
         topBar = {
             TopAppBar(
                 title = {
