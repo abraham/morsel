@@ -6,6 +6,7 @@ import fyi.morsel.data.db.SavedPlaceEntity
 import java.time.Clock
 import java.time.Instant
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 class SavedPlaceRepository(
@@ -88,6 +89,43 @@ class SavedPlaceRepository(
     }
 
     suspend fun deleteSavedPlace(placeId: Long): Boolean = savedPlaceDao.deleteSavedPlaceById(placeId) > 0
+
+    /** Deletes [placeId] and returns its domain snapshot for Undo restoration, or null if absent. */
+    suspend fun deleteSavedPlaceReturning(placeId: Long): SavedPlace? = transactionRunner.runInTransaction {
+        val existing = savedPlaceDao.getSavedPlace(placeId)?.toDomain() ?: return@runInTransaction null
+        savedPlaceDao.deleteSavedPlaceById(placeId)
+        existing
+    }
+
+    /** Re-inserts a previously deleted [SavedPlace] (preserving timestamps and coordinates) for Undo. */
+    suspend fun restoreSavedPlace(place: SavedPlace): Long {
+        val validated = validatePlaceFields(
+            label = place.label,
+            address = place.address,
+            latitude = place.latitude,
+            longitude = place.longitude,
+            osmType = place.osmType,
+            osmId = place.osmId
+        )
+        return savedPlaceDao.insertSavedPlace(
+            SavedPlaceEntity(
+                label = validated.label,
+                address = validated.address,
+                latitude = validated.latitude,
+                longitude = validated.longitude,
+                osmType = validated.osmType?.name,
+                osmId = validated.osmId,
+                createdAt = place.createdAt.toEpochMilli(),
+                updatedAt = place.updatedAt.toEpochMilli()
+            )
+        )
+    }
+
+    /** Returns an existing saved place matching [placeKey] (excluding [excludePlaceId] when editing), if any. */
+    suspend fun findDuplicate(placeKey: PlaceKey, excludePlaceId: Long? = null): SavedPlace? =
+        observeSavedPlaces().first().firstOrNull { existing ->
+            existing.id != excludePlaceId && existing.placeKey() == placeKey
+        }
 
     private fun EntryEntity.toLocation(): EntryLocation? = toEntryLocation(
         label = locationLabel,

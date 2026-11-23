@@ -42,6 +42,8 @@ import fyi.morsel.data.db.MorselDatabase
 import fyi.morsel.data.goals.GoalRepository
 import fyi.morsel.data.location.AndroidDeviceLocationProvider
 import fyi.morsel.data.location.DeviceLocationProvider
+import fyi.morsel.data.location.LocationPreferencesStore
+import fyi.morsel.data.location.SharedPreferencesLocationPreferencesStore
 import fyi.morsel.data.notifications.AndroidMealAlarmClient
 import fyi.morsel.data.notifications.MealReminderHandler
 import fyi.morsel.data.notifications.MealReminderNotifications
@@ -68,7 +70,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
@@ -293,13 +295,17 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
         MorselImageLoader.create(appContext, photoStore)
     }
 
-    // In memory until there's a settings screen; defaults allow lookups against public Nominatim.
-    val osmSettings = MutableStateFlow(OsmSettings())
+    val locationPreferencesStore: LocationPreferencesStore by lazy {
+        SharedPreferencesLocationPreferencesStore(appContext)
+    }
+
+    val osmSettings: StateFlow<OsmSettings>
+        get() = locationPreferencesStore.settings
 
     val osmGeocodingClient: OsmGeocodingClient by lazy {
         NominatimGeocodingClient(
             transport = UrlConnectionOsmTransport(),
-            settings = { osmSettings.value },
+            settings = { locationPreferencesStore.getSettings() },
             userAgent = OsmPolicy.userAgent(
                 appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName ?: "unknown"
             ),
@@ -383,6 +389,7 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             mealReminderScheduler.cancelAllAndClear()
             signalsPreferencesStore.clear()
             autocompletePreferencesStore.clear()
+            locationPreferencesStore.clear()
             photoAnalyzer.unloadAndAwait()
             gemmaModelDownloader.clearAll()
         }
@@ -423,6 +430,7 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             imageLoader = imageLoader,
             geocodingClient = osmGeocodingClient,
             deviceLocationProvider = deviceLocationProvider,
+            locationPreferencesStore = locationPreferencesStore,
             mealReminderStore = mealReminderStore,
             mealReminderScheduler = mealReminderScheduler,
             npuCapabilityDetector = npuCapabilityDetector,
