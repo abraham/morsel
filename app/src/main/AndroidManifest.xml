@@ -13,6 +13,10 @@
     <uses-feature
         android:name="android.hardware.location.network"
         android:required="false" />
+    <!-- Required by Android 17 (targetSdk 37+) NPU Manager for direct LiteRT NPU access; optional so non-NPU devices can install. -->
+    <uses-feature
+        android:name="android.hardware.npu"
+        android:required="false" />
 
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- Only for user-initiated OpenStreetMap place lookups; see specs/item-logging.md. -->

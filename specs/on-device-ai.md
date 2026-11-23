@@ -242,11 +242,13 @@ data class GemmaModelArtifact(
 ### 5.1 Dependency & Manifest Configuration
 
 - **Dependencies:**
-  - `com.google.ai.edge.litertlm:litertlm-android` (`0.18.0` or later from Google Maven).
+  - `com.google.ai.edge.litertlm:litertlm-android` (`0.19.1` or later from Google Maven, required for the versioned LiteRT 2.4+ NPU dispatch/compiler plugin C ABI).
   - Vendor LiteRT NPU runtime AARs from Google Maven (`com.google.ai.edge.litert:litert-npu-runtime-google-tensor`, `litert-npu-runtime-qualcomm`, `litert-npu-runtime-mediatek`, `2.4.0` or later), which ship `libLiteRtDispatch_*.so` and `libLiteRtCompilerPlugin_*.so` along with their optional `<uses-native-library android:required="false" />` declarations.
+- **R8 / ProGuard rules:** `app/proguard-rules.pro` MUST keep `com.google.ai.edge.litertlm.**` intact because `litertlm-android` ships no consumer ProGuard rules and `liblitertlm_jni.so` resolves `LiteRtLmJniException`, `SamplerConfig`, `ThinkingConfig`, and `JniMessageCallback` classes and methods via JNI.
 - **Native library extraction:** `packaging { jniLibs { useLegacyPackaging = true } }` MUST be enabled in `app/build.gradle.kts` so Android extracts vendor dispatch `.so` libraries into `applicationInfo.nativeLibraryDir` where LiteRT's `Backend.NPU` directory loader can discover and `dlopen()` them.
-- **Manifest native library declarations** (inside `<application>`):
-  - Include only the optional `<uses-native-library ... android:required="false" />` entries needed by the supported NPU/vision backends so installation is never restricted on devices without those libraries.
+- **Manifest declarations:**
+  - Declare `<uses-feature android:name="android.hardware.npu" android:required="false" />` (`PackageManager.FEATURE_NEURAL_PROCESSING_UNIT`), which Android 17 (`targetSdk = 37+`) NPU Manager requires for direct NPU inference while keeping installation open to devices without an NPU.
+  - Inside `<application>`, include only the optional `<uses-native-library ... android:required="false" />` entries needed by the supported NPU/vision backends so installation is never restricted on devices without those libraries.
 
 ### 5.2 Engine Ownership & Concurrency (`GemmaPhotoAnalyzer`)
 
