@@ -120,6 +120,7 @@ import fyi.morsel.ui.common.FoodAutocompleteChipStrip
 import fyi.morsel.ui.common.FoodAutocompletePanel
 import fyi.morsel.ui.common.IncognitoTextInput
 import fyi.morsel.ui.common.MaxContentWidth
+import fyi.morsel.ui.common.MorselErrorBanner
 import fyi.morsel.ui.common.labelRes
 import fyi.morsel.ui.common.rememberSyncedTextFieldValue
 import fyi.morsel.ui.theme.MorselTheme
@@ -336,8 +337,8 @@ fun EditorScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 uiState.actionError?.let { error ->
-                    Text(
-                        text = stringResource(
+                    MorselErrorBanner(
+                        message = stringResource(
                             when (error) {
                                 EditorActionError.SaveFailed -> when {
                                     !isSingleEntry -> R.string.editor_save_error_entry
@@ -351,10 +352,7 @@ fun EditorScreen(
                                     else -> R.string.editor_delete_error
                                 }
                             }
-                        ),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                        )
                     )
                 }
 
@@ -710,6 +708,7 @@ private fun EditorItemFields(
                 OutlinedTextField(
                     value = descriptionValue,
                     onValueChange = onDescriptionValueChange,
+                    shape = MaterialTheme.shapes.medium,
                     label = {
                         Text(
                             text = stringResource(
