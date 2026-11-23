@@ -1,0 +1,331 @@
+# Routing & Navigation Specification
+
+## 1. Purpose, Scope, and Principles
+
+This specification defines the complete screen topology, type-safe route contracts, back-stack semantics, deep-link behavior, cross-screen state handoffs, modal surfaces, and privacy invariants for **Morsel** (`fyi.morsel`).
+
+It aligns with and preserves every encryption, privacy, device-support, UI, notification, planning, shopping, signals, and goals invariant in [`on-device-encryption.md`](./on-device-encryption.md), [`item-logging.md`](./item-logging.md), [`home-calendar-view.md`](./home-calendar-view.md), [`meal-planning.md`](./meal-planning.md), [`shopping-list.md`](./shopping-list.md), [`meal-notifications.md`](./meal-notifications.md), [`on-device-ai.md`](./on-device-ai.md), [`signals.md`](./signals.md), [`goals.md`](./goals.md), [`ui-style.md`](./ui-style.md), and [`device-support.md`](./device-support.md).
+
+The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHOULD**, **SHOULD NOT**, and **MAY** in this document are to be interpreted as described in RFC 2119.
+
+### Core Principles
+
+1. **Single-Activity, Type-Safe Navigation Compose:** Morsel uses a single `ComponentActivity` ([`MainActivity`](../app/src/main/java/fyi/morsel/MainActivity.kt), `android:launchMode="singleTop"`) and a single `NavHost` in [`MorselApp`](../app/src/main/java/fyi/morsel/MorselApp.kt) backed by `androidx.navigation:navigation-compose` with `@Serializable` Kotlin route types in [`MorselRoutes.kt`](../app/src/main/java/fyi/morsel/navigation/MorselRoutes.kt). String-based route templates and untyped `Bundle` keys MUST NOT be added.
+2. **Fail-Closed Storage Gate Before Navigation:** Encrypted storage initialization (`StorageStatus`) sits above `MorselApp`. No `NavHost` route, screen, or reminder deep link MAY render or execute while storage is `Checking` or `Failed`.
+3. **Zero Plaintext in Navigation Arguments or IPC Bundles:** Route parameters and `SavedStateHandle` entries MUST contain only opaque database IDs, enums, ISO dates, primitive flags/counts, or opaque random photo file names. Meal descriptions, notes, place names, and goal text MUST NEVER be serialized into route arguments or `SavedStateHandle` IPC `Bundle`s.
+4. **Thin Destination Glue, Pure Screen Composables:** Each route binds a `*Destination` composable (owning `ViewModel` creation, lifecycle/handoff collection, and navigation callbacks) to a stateless `*Screen` composable that has zero dependency on `NavController`.
+5. **Non-Disruptive Deep Links & Graceful Hardware Degradation:** Notification launches MUST never interrupt active capture, editing, or planning flows, and camera-first routes MUST seamlessly route to text-first [`EditorRoute`](../app/src/main/java/fyi/morsel/navigation/MorselRoutes.kt) on devices without camera hardware or photo storage.
+
+---
+
+## 2. Complete Route & Screen Map
+
+The diagram below captures every entry point, the pre-navigation encrypted storage gate, all 11 `NavHost` routes, back-stack policies, cross-screen handoffs, in-screen modal overlays, and external system exits.
+
+```mermaid
+flowchart TD
+    %% ── External Entry Points ────────────────────────────────────────────────
+    Launcher(["Launcher Icon<br/>ACTION_MAIN / LAUNCHER"])
+    Reminder(["Meal Reminder Notification<br/>ACTION_LOG_FOOD_REMINDER + EXTRA_SLOT_ID"])
+
+    Launcher --> MainActivity
+    Reminder --> MainActivity
+
+    %% ── Pre-Navigation Gate (MainActivity) ───────────────────────────────────
+    subgraph Gate["MainActivity — Pre-NavHost Encrypted Storage Gate"]
+        MainActivity{"StorageStatus"}
+        Checking["Blank Surface<br/>(StorageStatus.Checking)"]
+        Recovery["StorageRecoveryScreen<br/>(StorageStatus.Failed)<br/>Modal: Reset Confirm Dialog"]
+
+        MainActivity -- "Checking" --> Checking
+        MainActivity -- "Failed<br/>(clears pending reminder)" --> Recovery
+        Recovery -- "Retry / Reset" --> MainActivity
+    end
+
+    %% ── Main NavHost (MorselApp) ─────────────────────────────────────────────
+    subgraph NavHost["MorselApp — NavHost (startDestination = LogRoute)"]
+        %% Primary Surfaces
+        subgraph Primary["Primary Surfaces (MorselFloatingToolbar)"]
+            Log["LogRoute<br/>LogScreen (Day / Week / Month)<br/>Sheets: PlannedEntryActionSheet<br/>FAB Menu (BackHandler)"]
+            Shopping["ShoppingListRoute<br/>ShoppingListScreen<br/>Dialog: Clear All Confirm"]
+        end
+
+        %% Logging & Planning Flows
+        subgraph Flows["Logging & Meal Planning Flows"]
+            Capture["CaptureRoute<br/>CaptureScreen (CameraX)<br/>System: Photo Picker, CAMERA Perm, App Settings"]
+            Editor["EditorRoute<br/>EditorScreen<br/>Sheet: LocationPickerSheet<br/>Dialogs: Discard, Date/Time, Photo Lightbox<br/>System: Photo Picker, Location Perm"]
+            PlanMeal["PlanMealRoute<br/>PlanMealScreen<br/>Dialogs: Discard, Date Picker, Time Picker"]
+        end
+
+        %% Settings, Signals & SMART Goals
+        subgraph SettingsArea["Settings, Signals & SMART Goals"]
+            Settings["SettingsRoute<br/>SettingsScreen"]
+            Signals["SignalsRoute<br/>SignalsScreen<br/>Sheets: SignalInfo, SignalsSettings<br/>Dialog: Clear Actions Confirm"]
+            Goals["GoalsRoute<br/>GoalsScreen"]
+            GoalEditor["GoalEditorRoute<br/>GoalEditorScreen<br/>Dialog: End Date Picker"]
+            MealNotifs["MealNotificationsRoute<br/>MealNotificationsScreen<br/>Dialog: Time Picker<br/>System: POST_NOTIFICATIONS, OS Settings"]
+            AiSettings["AiSettingsRoute<br/>AiSettingsScreen<br/>Dialogs: Metered Network, Delete Model"]
+        end
+
+        %% Reminder Resolver (inside MorselApp)
+        Resolver{"ReminderDestinationResolver<br/>canOpenFrom(currentDest)?"}
+    end
+
+    MainActivity -- "Ready" --> Log
+    MainActivity -. "Ready + logFoodTrigger > 0" .-> Resolver
+
+    %% Reminder Resolution Edges
+    Resolver -- "hasPhotoStore && hasCamera<br/>(popUpTo LogRoute, inclusive=false)" --> Capture
+    Resolver -- "no camera / no photoStore<br/>(popUpTo LogRoute, inclusive=false)" --> Editor
+
+    %% Primary Navigation Edges
+    Log -- "Shopping tab<br/>(launchSingleTop)" --> Shopping
+    Shopping -- "Log tab / Back<br/>(popBackStack)" --> Log
+    Shopping -- "Plan a meal CTA" --> PlanMeal
+
+    %% Log -> Flows & Settings
+    Log -- "Add Food / Log Planned w/ Photo<br/>(hasPhotoStore && hasCamera)" --> Capture
+    Log -- "Add Drink / Edit Entry / + Item /<br/>Add Food (no camera)" --> Editor
+    Log -- "Plan Meal / Plan for Date /<br/>Edit Planned Entry" --> PlanMeal
+    Log -- "Pinned Goal Chip<br/>(goalId)" --> GoalEditor
+    Log -- "Settings icon<br/>(launchSingleTop)" --> Settings
+
+    %% Capture <-> Editor & Log
+    Capture -- "Next (returnToEditor=false)<br/>or Skip<br/>(popUpTo CaptureRoute, inclusive=true)" --> Editor
+    Capture -. "Next (returnToEditor=true)<br/>CapturedPhotosNavResult + popBackStack" .-> Editor
+    Capture -. "Log planned now<br/>LogHandoffViewModel + popBackStack" .-> Log
+    Editor -- "Add photo from camera<br/>(returnToEditor=true)" --> Capture
+    Editor -. "Save / Delete / SavedFromPlan<br/>LogHandoffViewModel + popBackStack" .-> Log
+    PlanMeal -. "BatchCreated / Updated / Deleted<br/>LogHandoffViewModel + popBackStack" .-> Log
+
+    %% Settings & Insights Tree
+    Settings -- "Goals<br/>(launchSingleTop)" --> Goals
+    Settings -- "Signals<br/>(launchSingleTop)" --> Signals
+    Settings -- "Meal reminders<br/>(launchSingleTop)" --> MealNotifs
+    Settings -- "On-device AI<br/>(launchSingleTop)" --> AiSettings
+    Signals -- "Goals summary card<br/>(launchSingleTop)" --> Goals
+    Goals -- "Create / Edit goal" --> GoalEditor
+    GoalEditor -. "Save / Archive / Delete<br/>LogHandoffViewModel + popBackStack" .-> Goals
+```
+
+> **Legend:** Solid arrows (`-->`) denote forward `navController.navigate(...)` transitions or state gates. Dashed arrows (`-.->`) denote pop/return transitions carrying in-memory (`LogHandoffViewModel`) or `SavedStateHandle` (`CapturedPhotosNavResult`) handoffs, or asynchronous reminder trigger routing.
+
+---
+
+## 3. Pre-Navigation Application Gate (`MainActivity`)
+
+Before [`MorselApp`](../app/src/main/java/fyi/morsel/MorselApp.kt) is composed, [`MainActivity`](../app/src/main/java/fyi/morsel/MainActivity.kt) observes `container.storage.status: StateFlow<StorageStatus>` and enforces a three-state gate:
+
+| `StorageStatus`          | Rendered Surface                                                                                | Navigation / Deep-Link Policy                                                                                                                                 |
+| ------------------------ | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `StorageStatus.Checking` | Blank full-screen `Surface`                                                                     | `NavHost` is not yet mounted. Any pending reminder trigger stays queued in `MainActivity` state until storage becomes `Ready` or `Failed`.                    |
+| `StorageStatus.Ready`    | [`MorselApp`](../app/src/main/java/fyi/morsel/MorselApp.kt) (`NavHost`)                         | Normal routing active. Queued reminder triggers are passed to `MorselApp` and consumed via `onLogFoodTriggerConsumed`.                                        |
+| `StorageStatus.Failed`   | [`StorageRecoveryScreen`](../app/src/main/java/fyi/morsel/ui/recovery/StorageRecoveryScreen.kt) | `NavHost` is unmounted. Any pending `logFoodReminderTrigger` and `logFoodReminderSlot` MUST be cleared immediately so a notification never bypasses recovery. |
+
+### Activity-Level Navigation & Security Configuration
+
+- `android:launchMode="singleTop"` in [`AndroidManifest.xml`](../app/src/main/AndroidManifest.xml): ensures tapping a meal reminder notification while Morsel is already open invokes `MainActivity.onNewIntent(...)` instead of creating a duplicate task/activity stack.
+- `android:enableOnBackInvokedCallback="true"`: enables Android 14+ Predictive Back animations across the `NavHost` and is verified at build time by `verifyReleaseManifestPrivacy` in [`app/build.gradle.kts`](../app/build.gradle.kts).
+- `setRecentsScreenshotEnabled(false)` and `IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS`: protect every routed screen from unencrypted recents snapshots and autofill leakage.
+
+---
+
+## 4. Route Catalog & Parameter Contracts
+
+All routes are defined in [`MorselRoutes.kt`](../app/src/main/java/fyi/morsel/navigation/MorselRoutes.kt) as `@Serializable` types.
+
+### 4.1 Route Table
+
+| Route Type               | Destination / Screen                                                                                                                                                                                                | Arguments & Defaults                                                                                                                                                                                                                                                                     | Dependency Guard                                                                                             |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `LogRoute`               | [`LogDestination`](../app/src/main/java/fyi/morsel/ui/log/LogDestination.kt) / [`LogScreen`](../app/src/main/java/fyi/morsel/ui/log/LogScreen.kt)                                                                   | None (`data object`). **Start destination.**                                                                                                                                                                                                                                             | Always available when `StorageStatus.Ready`.                                                                 |
+| `CaptureRoute`           | [`CaptureDestination`](../app/src/main/java/fyi/morsel/ui/capture/CaptureDestination.kt) / [`CaptureScreen`](../app/src/main/java/fyi/morsel/ui/capture/CaptureScreen.kt)                                           | `itemType: ItemType = FOOD`<br/>`initialSlot: EntrySlot? = null`<br/>`plannedEntryId: Long? = null`<br/>`maxPhotos: Int = MAX_PHOTOS_PER_ITEM`<br/>`returnToEditor: Boolean = false`<br/>`targetItemIndex: Int = 0`<br/>`entrySource: SignalEntrySource = CAMERA_FIRST`                  | If `photoStore == null`, immediately calls `onNavigateBack()`. Callers also gate on `hasCamera`.             |
+| `EditorRoute`            | [`EditorDestination`](../app/src/main/java/fyi/morsel/ui/editor/EditorDestination.kt) / [`EditorScreen`](../app/src/main/java/fyi/morsel/ui/editor/EditorScreen.kt)                                                 | `entryId: Long? = null`<br/>`initialItemType: ItemType = FOOD`<br/>`initialSlot: EntrySlot? = null`<br/>`plannedEntryId: Long? = null`<br/>`initialPhotoFileNames: List<String> = emptyList()`<br/>`startWithNewItem: Boolean = false`<br/>`entrySource: SignalEntrySource = TEXT_FIRST` | Always available. If `entryId` no longer exists in DB, emits `EditorEvent.NotFound` and pops back.           |
+| `PlanMealRoute`          | [`PlanMealDestination`](../app/src/main/java/fyi/morsel/ui/plan/PlanMealDestination.kt) / [`PlanMealScreen`](../app/src/main/java/fyi/morsel/ui/plan/PlanMealScreen.kt)                                             | `plannedEntryId: Long? = null`<br/>`initialDateIso: String? = null` (`YYYY-MM-DD`)<br/>`initialSlot: EntrySlot? = null`                                                                                                                                                                  | If `plannedEntryRepository == null`, immediately pops back. Emits `NotFound` if `plannedEntryId` is missing. |
+| `ShoppingListRoute`      | [`ShoppingListDestination`](../app/src/main/java/fyi/morsel/ui/shopping/ShoppingListDestination.kt) / [`ShoppingListScreen`](../app/src/main/java/fyi/morsel/ui/shopping/ShoppingListScreen.kt)                     | None (`data object`).                                                                                                                                                                                                                                                                    | If `shoppingListRepository == null`, immediately pops back.                                                  |
+| `SettingsRoute`          | [`SettingsDestination`](../app/src/main/java/fyi/morsel/ui/settings/SettingsDestination.kt) / [`SettingsScreen`](../app/src/main/java/fyi/morsel/ui/settings/SettingsScreen.kt)                                     | None (`data object`).                                                                                                                                                                                                                                                                    | Always available. Optional rows (`Goals`, `Built-in food suggestions`) hide when their repo is null.         |
+| `SignalsRoute`           | [`SignalsDestination`](../app/src/main/java/fyi/morsel/ui/signals/SignalsDestination.kt) / [`SignalsScreen`](../app/src/main/java/fyi/morsel/ui/signals/SignalsScreen.kt)                                           | None (`data object`).                                                                                                                                                                                                                                                                    | Always available. Goals summary CTA hides if `goalRepository == null`.                                       |
+| `GoalsRoute`             | [`GoalsDestination`](../app/src/main/java/fyi/morsel/ui/goals/GoalsDestination.kt) / [`GoalsScreen`](../app/src/main/java/fyi/morsel/ui/goals/GoalsScreen.kt)                                                       | None (`data object`).                                                                                                                                                                                                                                                                    | If `goalRepository == null`, immediately pops back.                                                          |
+| `GoalEditorRoute`        | [`GoalEditorDestination`](../app/src/main/java/fyi/morsel/ui/goals/GoalEditorDestination.kt) / [`GoalEditorScreen`](../app/src/main/java/fyi/morsel/ui/goals/GoalEditorScreen.kt)                                   | `goalId: Long? = null`                                                                                                                                                                                                                                                                   | If `goalRepository == null`, immediately pops back. Emits `NotFound` if `goalId` is missing.                 |
+| `MealNotificationsRoute` | [`MealNotificationsDestination`](../app/src/main/java/fyi/morsel/ui/settings/MealNotificationsDestination.kt) / [`MealNotificationsScreen`](../app/src/main/java/fyi/morsel/ui/settings/MealNotificationsScreen.kt) | None (`data object`).                                                                                                                                                                                                                                                                    | Always available.                                                                                            |
+| `AiSettingsRoute`        | [`AiSettingsDestination`](../app/src/main/java/fyi/morsel/ui/settings/AiSettingsDestination.kt) / [`AiSettingsScreen`](../app/src/main/java/fyi/morsel/ui/settings/AiSettingsScreen.kt)                             | None (`data object`).                                                                                                                                                                                                                                                                    | Always available; shows device NPU capability status natively.                                               |
+
+### 4.2 Parameter Safety Rules
+
+- Every route parameter MUST be non-sensitive: numeric primary keys (`Long?`), closed enums (`ItemType`, `EntrySlot`, `SignalEntrySource`), calendar date strings (`initialDateIso`), counts/indices (`Int`), booleans, or opaque random photo file names (`initialPhotoFileNames`).
+- Invalid or unparseable `initialDateIso` values MUST degrade gracefully (`runCatching { LocalDate.parse(it) }.getOrNull()`) rather than crashing the destination.
+- Any edit route (`EditorRoute(entryId = ...)`, `PlanMealRoute(plannedEntryId = ...)`, `GoalEditorRoute(goalId = ...)`) MUST handle missing records (e.g., deleted concurrently or after storage reset) by emitting a `NotFound` event and calling `onNavigateBack()`.
+
+---
+
+## 5. Back-Stack Policies & Flow Mechanics
+
+### 5.1 Primary Navigation (`MorselFloatingToolbar`)
+
+[`MorselFloatingToolbar`](../app/src/main/java/fyi/morsel/ui/common/MorselFloatingToolbar.kt) exposes two primary tabs: **Log** (`LogRoute`) and **Shopping** (`ShoppingListRoute`).
+
+- `LogRoute` is always the root of the back stack (`startDestination = LogRoute`).
+- Selecting **Shopping** from `LogScreen` navigates to `ShoppingListRoute` with `launchSingleTop = true` so repeated taps never duplicate `ShoppingListRoute`.
+- Selecting **Log** (or pressing Back) from `ShoppingListScreen` calls `navController.popBackStack()`, returning cleanly to the existing `LogRoute` instance with its Day/Week/Month zoom level, anchor date, and scroll position preserved.
+- From `ShoppingListScreen`, tapping **Plan a meal** pushes `PlanMealRoute()` onto the stack (`LogRoute -> ShoppingListRoute -> PlanMealRoute`); saving or backing out returns to `ShoppingListRoute`, whose list reactively updates from Room.
+
+### 5.2 Camera-First Logging Flow (`LogRoute -> CaptureRoute -> EditorRoute`)
+
+Morsel supports two distinct modes of `CaptureRoute`:
+
+1. **New-entry capture (`returnToEditor = false`):**
+   - Opened from `LogScreen` (**Log food** or **Log planned with photo**) or a meal reminder notification when `dependencies.photoStore != null && dependencies.hasCamera`.
+   - On devices where `!hasCamera` or `photoStore == null`, callers MUST skip `CaptureRoute` and navigate directly to `EditorRoute` with the same `itemType`, `initialSlot`, `plannedEntryId`, and `entrySource`.
+   - **Next (with photos):** Navigates to `EditorRoute(..., initialPhotoFileNames = fileNames)` using `popUpTo<CaptureRoute> { inclusive = true }`. `CaptureRoute` is removed from the back stack so pressing Back from `EditorScreen` returns directly to `LogRoute`, never back into the camera.
+   - **Skip (without photos):** Discards any captured temporary photos and replaces `CaptureRoute` with `EditorRoute` (`popUpTo<CaptureRoute> { inclusive = true }`), preserving `NOTIFICATION_DEEP_LINK` as `entrySource` if launched from a reminder or falling back to `TEXT_FIRST`.
+   - **Log planned now (no photo):** Logs the matched planned entry immediately, posts `PendingPlanHandoff.LoggedPlannedEntry` to `LogHandoffViewModel`, and pops back to `LogRoute`.
+   - **Cancel / System Back:** Discards any unattached temporary photos via `CaptureViewModel.discardCapturedPhotos()` and pops back.
+
+2. **Add-photo capture from an existing editor (`returnToEditor = true`):**
+   - Opened from `EditorScreen` when the user taps the camera action on item `targetItemIndex` (`maxPhotos = remainingPhotoSlots`).
+   - **Next:** Writes `targetItemIndex` and the opaque encrypted photo file names into `navController.previousBackStackEntry?.savedStateHandle` via [`CapturedPhotosNavResult.set`](../app/src/main/java/fyi/morsel/navigation/MorselRoutes.kt) and calls `popBackStack()`. `EditorDestination` observes `CapturedPhotosNavResult.photosFlow(savedStateHandle)`, appends the photos to `targetItemIndex`, and clears the result key immediately.
+   - **Cancel / System Back:** Discards newly captured temporary photos and pops back to `EditorRoute` with existing edits intact.
+
+```mermaid
+sequenceDiagram
+    participant Log as LogRoute
+    participant Cap as CaptureRoute
+    participant Ed as EditorRoute
+    participant Handoff as LogHandoffViewModel
+
+    Note over Log,Ed: Flow A — New Food Entry (Camera-First)
+    Log->>Cap: navigate(CaptureRoute(returnToEditor=false))
+    alt User takes photo(s) & taps Next
+        Cap->>Ed: navigate(EditorRoute(initialPhotoFileNames))<br/>popUpTo(CaptureRoute, inclusive=true)
+    else User taps Skip
+        Cap->>Ed: discard temp photos + navigate(EditorRoute)<br/>popUpTo(CaptureRoute, inclusive=true)
+    else User taps Cancel / Back
+        Cap-->>Log: discard temp photos + popBackStack()
+    end
+
+    Note over Ed,Cap: Flow B — Add More Photos From Editor
+    Ed->>Cap: navigate(CaptureRoute(returnToEditor=true, targetItemIndex))
+    Cap-->>Ed: CapturedPhotosNavResult.set(previousSavedStateHandle)<br/>+ popBackStack()
+
+    Note over Ed,Log: Flow C — Save or Delete Entry
+    Ed->>Handoff: setPendingDelete(entry) or setPendingPlan(LoggedPlannedEntry)
+    Ed-->>Log: popBackStack()
+    Log->>Handoff: consumeDelete() / consumePlan() → show Undo Snackbar
+```
+
+### 5.3 Settings, Signals & Goals Hierarchy
+
+- All hub-to-subpage transitions under Settings (`SettingsRoute`, `SignalsRoute`, `GoalsRoute`, `MealNotificationsRoute`, `AiSettingsRoute`) MUST use `launchSingleTop = true`.
+- `GoalsRoute` is reachable from two parents:
+  - `SettingsRoute -> GoalsRoute`
+  - `SettingsRoute -> SignalsRoute -> GoalsRoute` (via the Signals Goals summary card)
+- `GoalEditorRoute(goalId = ...)` is reachable from two parents:
+  - `GoalsRoute -> GoalEditorRoute(goalId = null | id)`
+  - `LogRoute -> GoalEditorRoute(goalId = id)` (tapping a pinned goal chip in `PinnedGoalsStrip`)
+- Pressing Back from `GoalEditorRoute` always returns to whichever parent pushed it (`GoalsRoute` or `LogRoute`).
+  - _Note on delete undo:_ When a goal is deleted from `GoalEditorRoute`, `GoalEditorDestination` posts `setPendingDeletedGoal(goal)` to `LogHandoffViewModel` and pops back. `GoalsDestination` consumes it and shows the Undo snackbar. (If opened directly from a `LogRoute` pinned chip and deleted, the goal disappears from `PinnedGoalsStrip`; `LogDestination` does not currently consume `pendingDeletedGoal` — see Section 10.)
+
+---
+
+## 6. External Entry Points & Meal Reminder Deep Links
+
+### 6.1 Supported Entry Points
+
+| Entry Point                          | Manifest / Trigger                                                                                                                                                                               | Behavior                                                                                                                                                                                                                      |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **App Launcher**                     | `ACTION_MAIN` + `CATEGORY_LAUNCHER` on `MainActivity`                                                                                                                                            | Cold-starts into `StorageStatus` gate → `LogRoute`.                                                                                                                                                                           |
+| **Local Meal Reminder Notification** | Explicit `Intent(context, MainActivity::class.java)` with `ACTION_LOG_FOOD_REMINDER` and `EXTRA_SLOT_ID` (`FLAG_ACTIVITY_SINGLE_TOP \| FLAG_ACTIVITY_CLEAR_TOP`, `PendingIntent.FLAG_IMMUTABLE`) | Triggers `MainActivity.consumeReminderIntent(...)` on cold start (`savedInstanceState == null`) or warm launch (`onNewIntent`), clearing `intent.action = null` immediately so configuration changes never replay the launch. |
+
+### 6.2 Deliberately Excluded External Deep Links
+
+Morsel MUST NOT expose:
+
+- Custom URI schemes (`morsel://...`) or HTTP(S) Android App Links (`autoVerify="true"`).
+- External `ACTION_SEND` / `ACTION_VIEW` intent filters.
+
+Keeping `MainActivity` limited to the launcher intent and internal explicit notification `PendingIntent`s eliminates external intent-injection vectors against encrypted data.
+
+### 6.3 Reminder Routing Rules (`ReminderDestinationResolver`)
+
+When `logFoodTrigger > 0` inside [`MorselApp`](../app/src/main/java/fyi/morsel/MorselApp.kt):
+
+1. **Signal recording:** If `logFoodSlot != null`, records `SignalEventDraft.reminderTapped(...)` (respecting the user's Signals toggle).
+2. **Non-interruption guard (`canOpenFrom`):** [`ReminderDestinationResolver.canOpenFrom`](../app/src/main/java/fyi/morsel/navigation/ReminderDestinationResolver.kt) is checked both _before_ and _after_ the suspending database lookup.
+   - **Allowed current destinations:** `null`, `LogRoute`, `SettingsRoute`, `SignalsRoute`, `GoalsRoute`, `ShoppingListRoute`, `MealNotificationsRoute`, `AiSettingsRoute`.
+   - **Blocked current destinations:** `CaptureRoute`, `EditorRoute`, `PlanMealRoute`, `GoalEditorRoute`. If the user is actively capturing photos, editing an entry, planning a meal, or editing a goal, the reminder trigger is consumed as a no-op so unsaved work is never disrupted.
+3. **Planned meal matching:** Queries `plannedEntryRepository.getNextPlannedForDateAndSlot(today, slot)` in the device's current `ZoneId` (ignoring non-cancellation exceptions gracefully).
+4. **Target resolution & stack normalization:**
+   - If `photoStore != null && hasCamera`: navigates to `CaptureRoute(itemType = FOOD, initialSlot = slot, plannedEntryId = matchedPlanId, returnToEditor = false, entrySource = NOTIFICATION_DEEP_LINK)`.
+   - Otherwise: navigates to `EditorRoute(entryId = null, initialItemType = FOOD, initialSlot = slot, plannedEntryId = matchedPlanId, entrySource = NOTIFICATION_DEEP_LINK)`.
+   - Both navigate with `popUpTo<LogRoute> { inclusive = false }`, collapsing any intermediate settings/shopping/signals routes so pressing Back after logging returns cleanly to `LogRoute`.
+
+---
+
+## 7. Cross-Route State Handoffs
+
+Morsel uses exactly two cross-route result mechanisms, chosen strictly by data sensitivity:
+
+| Mechanism                                                                                  | Scope & Persistence                                                                                           | Allowed Payload                                                                                                                                                                                   | Producers → Consumers                                                                                                              |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| [`LogHandoffViewModel`](../app/src/main/java/fyi/morsel/navigation/LogHandoffViewModel.kt) | Activity-scoped in-memory `ViewModel` (`MorselApp`); survives rotation, **never serialized to IPC `Bundle`**. | Plaintext in-memory domain objects needed for Undo Snackbars: `LogEntry` (delete undo), `PendingPlanHandoff` (`BatchCreated`, `LoggedPlannedEntry`, `DeletedPlannedEntry`), `Goal` (delete undo). | `EditorDestination`, `CaptureDestination`, `PlanMealDestination` → `LogDestination`; `GoalEditorDestination` → `GoalsDestination`. |
+| [`CapturedPhotosNavResult`](../app/src/main/java/fyi/morsel/navigation/MorselRoutes.kt)    | `previousBackStackEntry.savedStateHandle`; survives process death.                                            | Opaque encrypted photo file names (`ArrayList<String>`) and `targetItemIndex: Int`. Zero plaintext metadata.                                                                                      | `CaptureDestination` (`returnToEditor = true`) → `EditorDestination`.                                                              |
+
+- Every consumer MUST atomically clear its handoff slot upon consumption (`consumeDelete()`, `consumePlan()`, `consumeDeletedGoal()`, `consumeTargetItemIndex()`), preventing duplicate Undo snackbars or photo appends on recomposition or configuration change.
+
+---
+
+## 8. In-Screen Modal Surfaces & System Exits
+
+Modal bottom sheets, dialogs, lightboxes, and Android system activities are **not** `NavHost` routes; they are managed via `rememberSaveable` or `ViewModel` state inside their owning screen and dismissed cleanly by Back press or scrim tap.
+
+| Owning Screen             | In-Screen Overlays (Sheets / Dialogs)                                                                                                                                                                                                                                                | External System Activities / Contracts                                                                |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| `StorageRecoveryScreen`   | Reset-storage confirmation `AlertDialog` (only when `unrecoverable == true`).                                                                                                                                                                                                        | None.                                                                                                 |
+| `LogScreen`               | `PlannedEntryActionSheet` (`ModalBottomSheet`); expandable FAB menu overlay.                                                                                                                                                                                                         | None.                                                                                                 |
+| `CaptureScreen`           | Camera permission rationale/denied state inline.                                                                                                                                                                                                                                     | `RequestPermission(CAMERA)`, `PickVisualMedia` / `PickMultipleVisualMedia`, `openAppSettings()`.      |
+| `EditorScreen`            | `LocationPickerSheet` (`ModalBottomSheet`, with `LocationPickerViewModel` scoped to `EditorRoute`'s `NavBackStackEntry`), Discard changes `AlertDialog`, `DatePickerDialog`, Time picker `AlertDialog`, Full-screen encrypted photo lightbox (`Dialog` with `DarkSystemBarsEffect`). | `PickVisualMedia` / `PickMultipleVisualMedia`, `RequestMultiplePermissions(COARSE/FINE_LOCATION)`.    |
+| `PlanMealScreen`          | Discard changes `AlertDialog`, `DatePickerDialog`, Time picker `AlertDialog`.                                                                                                                                                                                                        | None.                                                                                                 |
+| `ShoppingListScreen`      | Clear-all confirmation `AlertDialog`, overflow `DropdownMenu`.                                                                                                                                                                                                                       | None.                                                                                                 |
+| `SignalsScreen`           | `SignalInfoBottomSheet` (`ModalBottomSheet`), `SignalsSettingsBottomSheet` (`ModalBottomSheet`), `ClearRecordedActionsDialog`.                                                                                                                                                       | None.                                                                                                 |
+| `GoalEditorScreen`        | Custom end-date `DatePickerDialog`.                                                                                                                                                                                                                                                  | None.                                                                                                 |
+| `MealNotificationsScreen` | Slot time picker `AlertDialog`.                                                                                                                                                                                                                                                      | `RequestPermission(POST_NOTIFICATIONS)`, `openAppNotificationSettings()`, `openExactAlarmSettings()`. |
+| `AiSettingsScreen`        | Metered-network download warning `AlertDialog`, Delete-model confirmation `AlertDialog`.                                                                                                                                                                                             | None (model download runs via system `DownloadManager` in background).                                |
+
+---
+
+## 9. Back Navigation, Predictive Back & Time-Change Reactivity
+
+### 9.1 Back Press & Predictive Back Contracts
+
+- With `android:enableOnBackInvokedCallback="true"`, `BackHandler` MUST only be `enabled = true` when there is an active local state to intercept; when disabled, Android's native Predictive Back animation handles popping the `NavHost` entry or exiting the app.
+- Active `BackHandler` guards:
+  - [`LogScreen`](../app/src/main/java/fyi/morsel/ui/log/LogScreen.kt): `BackHandler(enabled = fabMenuExpanded)` collapses the expandable FAB menu instead of exiting the app.
+  - [`CaptureScreen`](../app/src/main/java/fyi/morsel/ui/capture/CaptureScreen.kt): `BackHandler(onBack = onCancel)` cleans up unattached temporary encrypted photos before calling `popBackStack()`.
+  - [`EditorScreen`](../app/src/main/java/fyi/morsel/ui/editor/EditorScreen.kt): `BackHandler(enabled = uiState.hasUnsavedChanges)` opens the discard-changes confirmation `AlertDialog`.
+  - [`PlanMealScreen`](../app/src/main/java/fyi/morsel/ui/plan/PlanMealScreen.kt): `BackHandler(enabled = uiState.hasUnsavedChanges)` opens the discard-changes confirmation `AlertDialog`.
+- Every top app bar back arrow MUST mirror the same guard as the system Back button (e.g., `handleBack` in `EditorScreen` and `PlanMealScreen`).
+
+### 9.2 Live Time & Time-Zone Propagation
+
+[`MorselApp`](../app/src/main/java/fyi/morsel/MorselApp.kt) hosts a single [`SystemTimeChangedEffect`](../app/src/main/java/fyi/morsel/ui/common/SystemTime.kt) that tracks `zoneId` and increments `timeRevision` on `ACTION_TIME_CHANGED`, `ACTION_TIMEZONE_CHANGED`, and `ACTION_DATE_CHANGED`. Both values are passed down to time-sensitive routes (`LogRoute`, `SignalsRoute`, `GoalsRoute`, `ShoppingListRoute`, and `zoneId` to `CaptureRoute`, `EditorRoute`, `PlanMealRoute`, `GoalEditorRoute`) so date boundaries stay consistent across the entire back stack without recreating routes.
+
+---
+
+## 10. Known Gaps & Future Evolution
+
+1. **Goal deletion undo when opened directly from `LogScreen`:** Tapping a pinned goal chip on `LogScreen` opens `GoalEditorRoute(goalId)` directly on top of `LogRoute`. If the user deletes that goal, `GoalEditorDestination` writes `pendingDeletedGoal` to `LogHandoffViewModel`, which is currently consumed only by `GoalsDestination` (not `LogDestination`). Future work SHOULD either consume `pendingDeletedGoal` in `LogDestination` or clear stale handoffs when navigating back to `LogRoute`.
+2. **Unsaved-changes guard on `GoalEditorScreen`:** Unlike `EditorScreen` and `PlanMealScreen`, `GoalEditorScreen` currently pops immediately on Back without a discard confirmation dialog. Adding a `BackHandler(enabled = uiState.hasUnsavedChanges)` guard when editing a goal would bring all three editors to parity.
+3. **Adaptive multi-pane (Navigation 3 / List-Detail) future seam:** Today's `NavHost` uses full-screen routes centered at `MaxContentWidth` on wide displays (`specs/device-support.md`). Because every screen is already decoupled from `NavController` via `*Destination` wrappers and typed routes, adopting two-pane scenes (e.g., `LogRoute` + `EditorRoute` or `SettingsRoute` + detail pane on expanded tablets/desktops) can be introduced at the `MorselApp` layer without rewriting screen composables or ViewModels.
+
+---
+
+## 11. Verification Requirements
+
+Routing behavior is verified across unit tests, instrumented UI tests, and build-time manifest checks:
+
+| Layer                  | Test / Check                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Coverage                                                                                                                        |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| **JVM Unit Tests**     | [`ReminderDestinationResolverTest`](../app/src/test/java/fyi/morsel/navigation/ReminderDestinationResolverTest.kt)                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Reminder target resolution (`CaptureRoute` vs `EditorRoute`), planned-meal matching, and `canOpenFrom` non-interruption guards. |
+| **Instrumented UI**    | [`MealLoggingUiTest`](../app/src/androidTest/java/fyi/morsel/ui/MealLoggingUiTest.kt), [`PlanMealScreenTest`](../app/src/androidTest/java/fyi/morsel/ui/plan/PlanMealScreenTest.kt), [`ShoppingListScreenTest`](../app/src/androidTest/java/fyi/morsel/ui/shopping/ShoppingListScreenTest.kt), [`GoalsUiTest`](../app/src/androidTest/java/fyi/morsel/ui/goals/GoalsUiTest.kt), [`SignalsScreenTest`](../app/src/androidTest/java/fyi/morsel/ui/signals/SignalsScreenTest.kt), [`StorageRecoveryScreenTest`](../app/src/androidTest/java/fyi/morsel/ui/recovery/StorageRecoveryScreenTest.kt) | End-to-end navigation flows, storage-recovery gate, back-stack restoration, undo handoffs, and ATF accessibility checks.        |
+| **Security & Privacy** | [`EncryptedStorageAndroidTest`](../app/src/androidTest/java/fyi/morsel/data/EncryptedStorageAndroidTest.kt)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Verifies storage recovery/reset lifecycle and zero plaintext leakage outside encrypted storage.                                 |
+| **Build-Time Guard**   | `verifyReleaseManifestPrivacy` in [`app/build.gradle.kts`](../app/build.gradle.kts)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Verifies `enableOnBackInvokedCallback="true"`, `supportsRtl="true"`, no orientation locks, and no unexpected exported intents.  |
