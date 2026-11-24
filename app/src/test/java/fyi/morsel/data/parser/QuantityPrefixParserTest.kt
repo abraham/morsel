@@ -41,6 +41,12 @@ class QuantityPrefixParserTest {
         assertEquals("100% whole wheat toast", pctResult.foodSpan!!.slice(pct))
         assertNull(pctResult.quantityPrefix)
 
+        // Indivisible compounds starting with quantity words stay intact.
+        val halfAndHalf = "Half and half"
+        val halfResult = QuantityPrefixParser.extract(halfAndHalf, TextSpan(0, halfAndHalf.length))
+        assertEquals("Half and half", halfResult.foodSpan!!.slice(halfAndHalf))
+        assertNull(halfResult.quantityPrefix)
+
         // Full mode never empties a quantity-only clause.
         val qtyOnly = "2 cups "
         val fullRes = QuantityPrefixParser.extract(qtyOnly, TextSpan(0, qtyOnly.length), allowEmptyFood = false)

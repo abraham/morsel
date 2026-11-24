@@ -124,6 +124,15 @@ object QuantityPrefixParser {
     private data class PrefixStep(val length: Int, val amountText: String?, val unitText: String?)
 
     private fun matchSinglePrefix(text: String, allowEmptyRemainder: Boolean): PrefixStep? {
+        val lowerText = text.lowercase(Locale.ROOT)
+        if (ClauseSegmenter.INDIVISIBLE_COMPOUNDS.any { compound ->
+                lowerText == compound ||
+                    (lowerText.startsWith(compound) && !lowerText[compound.length].isLetterOrDigit())
+            }
+        ) {
+            return null
+        }
+
         val leadIn = LEAD_IN_PREFIX_REGEX.find(text)
         if (leadIn != null) {
             val len = leadIn.range.last + 1

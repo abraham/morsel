@@ -211,6 +211,39 @@ class ShoppingListOrganizerTest {
         assertEquals(ShoppingCategory.FROZEN, byName["frozen blueberries"]?.category)
     }
 
+    @Test
+    fun organize_deduplicatesPluralsDiacriticsQuantitiesAndSplitsDecomposablePairs() {
+        val plans = listOf(
+            plannedEntry(
+                date = today,
+                slot = EntrySlot.BREAKFAST,
+                items = listOf(ItemType.FOOD to "2 medium bananas, frozen blueberries, and açaí")
+            ),
+            plannedEntry(
+                date = today.plusDays(1),
+                slot = EntrySlot.BREAKFAST,
+                items = listOf(ItemType.FOOD to "1 banana, frozen blueberry, and acai")
+            ),
+            plannedEntry(
+                date = today.plusDays(2),
+                slot = EntrySlot.DINNER,
+                items = listOf(ItemType.FOOD to "Rice and beans")
+            )
+        )
+
+        val organized = ShoppingListOrganizer.organize(plans, today)
+        val byName = organized.items.associateBy { it.normalizedName }
+
+        assertEquals(5, organized.items.size)
+        assertEquals(2, byName["bananas"]?.mealCount)
+        assertEquals(ShoppingCategory.PRODUCE, byName["bananas"]?.category)
+        assertEquals(2, byName["frozen blueberries"]?.mealCount)
+        assertEquals(ShoppingCategory.FROZEN, byName["frozen blueberries"]?.category)
+        assertEquals(2, byName["acai"]?.mealCount)
+        assertEquals(ShoppingCategory.BAKERY_AND_GRAINS, byName["rice"]?.category)
+        assertEquals(ShoppingCategory.PANTRY, byName["beans"]?.category)
+    }
+
     private fun plannedEntry(
         date: LocalDate,
         slot: EntrySlot,
