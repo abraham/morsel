@@ -20,7 +20,8 @@ class PlannedEntryRepository(
     private val plannedEntryDao: PlannedEntryDao,
     private val entryRepository: EntryRepository,
     private val transactionRunner: TransactionRunner,
-    private val clock: Clock = Clock.systemUTC()
+    private val clock: Clock = Clock.systemUTC(),
+    private val onPlannedSlotLogged: (EntrySlot) -> Unit = {}
 ) {
     fun observeAllPlannedEntries(): Flow<List<PlannedEntry>> =
         plannedEntryDao.observeAllPlannedEntries().map { entries ->
@@ -185,6 +186,7 @@ class PlannedEntryRepository(
         val now = clock.instant()
         val nowMillis = now.toEpochMilli()
         val today = LocalDate.now(clock.withZone(zoneId))
+        var slotsToDismiss: Set<EntrySlot> = emptySet()
 
         return transactionRunner.runInTransaction {
             val existing = plannedEntryDao.getPlannedEntry(plannedEntryId)
@@ -198,6 +200,10 @@ class PlannedEntryRepository(
                 now
             } else {
                 plan.plannedDate.atTime(plan.effectiveTime).atZone(zoneId).toInstant()
+            }
+            val consumedDate = resolvedConsumedAt.atZone(zoneId).toLocalDate()
+            if (plan.plannedDate == today || consumedDate == today) {
+                slotsToDismiss = setOf(plan.slot)
             }
 
             val entryId = entryRepository.createEntry(
@@ -221,6 +227,8 @@ class PlannedEntryRepository(
                 plannedEntryId = plannedEntryId,
                 loggedAsPlanned = true
             )
+        }.also {
+            slotsToDismiss.forEach(onPlannedSlotLogged)
         }
     }
 
@@ -235,9 +243,12 @@ class PlannedEntryRepository(
         consumedAt: Instant,
         location: EntryLocation?,
         items: List<NewItemInput>,
-        discardDraftId: String? = null
+        discardDraftId: String? = null,
+        zoneId: ZoneId = clock.zone
     ): LogPlannedEntryResult {
         val nowMillis = clock.instant().toEpochMilli()
+        val today = LocalDate.now(clock.withZone(zoneId))
+        var slotsToDismiss: Set<EntrySlot> = emptySet()
 
         return transactionRunner.runInTransaction {
             val existing = plannedEntryDao.getPlannedEntry(plannedEntryId)
@@ -245,6 +256,12 @@ class PlannedEntryRepository(
             val plan = existing.toDomain()
             check(plan.status == PlannedEntryStatus.PLANNED) {
                 "Planned entry $plannedEntryId cannot be logged from status ${plan.status}"
+            }
+
+            val consumedDate = consumedAt.atZone(zoneId).toLocalDate()
+            slotsToDismiss = buildSet {
+                if (plan.plannedDate == today) add(plan.slot)
+                if (consumedDate == today && slot != null) add(slot)
             }
 
             val loggedAsPlanned = PlannedEntryScheduleCalculator.matchesPlannedItems(plan.items, items)
@@ -268,6 +285,8 @@ class PlannedEntryRepository(
                 plannedEntryId = plannedEntryId,
                 loggedAsPlanned = loggedAsPlanned
             )
+        }.also {
+            slotsToDismiss.forEach(onPlannedSlotLogged)
         }
     }
 

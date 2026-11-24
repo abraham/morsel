@@ -16,6 +16,7 @@ import fyi.morsel.ui.MainDispatcherRule
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
 import java.time.ZoneOffset
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -209,5 +210,41 @@ class EditorViewModelPlanningTest {
         val updated = plannedRepository.getPlannedEntry(planId)!!
         assertEquals(PlannedEntryStatus.LOGGED, updated.status)
         assertEquals(true, updated.loggedAsPlanned)
+    }
+
+    @Test
+    fun prefilledFromPlan_saveUsesLocalZoneIdForReminderDismissal() = runTest {
+        val chicago = ZoneId.of("America/Chicago")
+        // 19:00 local on Nov 22 is already 01:00 UTC on Nov 23.
+        val utcClock = MutableClock(Instant.parse("2026-11-23T01:00:00Z"), ZoneOffset.UTC)
+        val dismissedSlots = mutableListOf<EntrySlot>()
+        val repoWithCallback = PlannedEntryRepository(
+            plannedEntryDao = plannedDao,
+            entryRepository = entryRepository,
+            transactionRunner = txRunner,
+            clock = utcClock,
+            onPlannedSlotLogged = { dismissedSlots += it }
+        )
+        val planId = repoWithCallback.createPlannedEntries(
+            dates = listOf(LocalDate.of(2026, 11, 22)),
+            slot = EntrySlot.DINNER,
+            items = listOf(PlannedItemInput(ItemType.FOOD, "Tacos"))
+        ).plannedEntryIds.single()
+
+        val vm = EditorViewModel(
+            entryId = null,
+            entryRepository = entryRepository,
+            clock = utcClock,
+            savedStateHandle = SavedStateHandle(),
+            plannedEntryId = planId,
+            plannedEntryRepository = repoWithCallback,
+            zoneId = chicago
+        )
+        advanceUntilIdle()
+
+        vm.save()
+        advanceUntilIdle()
+
+        assertEquals(listOf(EntrySlot.DINNER), dismissedSlots)
     }
 }

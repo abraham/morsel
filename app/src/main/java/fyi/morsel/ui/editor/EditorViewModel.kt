@@ -722,7 +722,8 @@ class EditorViewModel(
                                     photoFileNames = item.photoFileNames
                                 )
                             },
-                            discardDraftId = draftId
+                            discardDraftId = draftId,
+                            zoneId = zoneId
                         )
                         loggedFromPlanId = planId
                         emptyList()
