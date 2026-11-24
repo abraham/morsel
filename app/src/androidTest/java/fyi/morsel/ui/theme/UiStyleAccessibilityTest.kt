@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -290,7 +291,9 @@ class UiStyleAccessibilityTest {
         }
 
         composeRule.onNodeWithText("Tonkotsu ramen").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Eaten at").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Change eaten time:", substring = true)
+            .performScrollTo()
+            .assertIsDisplayed()
         composeRule.onNodeWithText("Home").performScrollTo().assertIsDisplayed()
     }
 }
