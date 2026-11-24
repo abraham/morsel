@@ -1,10 +1,10 @@
 package fyi.morsel.data.balance
 
 import fyi.morsel.data.TransactionRunner
-import fyi.morsel.data.autocomplete.FoodTextNormalizer
 import fyi.morsel.data.db.ItemPlateOverrideEntity
 import fyi.morsel.data.db.MealBalanceDao
 import fyi.morsel.data.db.PhrasePlateOverrideEntity
+import fyi.morsel.data.parser.TextNormalizer
 import java.security.MessageDigest
 import java.time.Clock
 import java.time.Instant
@@ -252,7 +252,7 @@ class MealBalanceOverrideRepository(
 
     suspend fun savePhraseOverride(phrase: String, categories: List<PlateCategory>) {
         val display = phrase.trim()
-        val normalized = FoodTextNormalizer.normalize(display)
+        val normalized = TextNormalizer.normalize(display)
         require(normalized.isNotEmpty()) { "Phrase override must not be blank" }
         val nowMillis = clock.instant().toEpochMilli()
         mealBalanceDao.upsertPhraseOverride(

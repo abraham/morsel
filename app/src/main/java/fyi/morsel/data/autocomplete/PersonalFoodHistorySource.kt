@@ -4,6 +4,7 @@ import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.db.FoodHistoryDao
 import fyi.morsel.data.db.FoodHistoryRow
+import fyi.morsel.data.parser.TextNormalizer
 import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -55,7 +56,7 @@ class RoomPersonalFoodHistorySource(
             val merged = LinkedHashMap<Pair<String, ItemType>, PersonalFoodItem>()
             for (row in logged + planned) {
                 val parsed = row.toPersonalFoodItem() ?: continue
-                val key = FoodTextNormalizer.normalize(parsed.description) to parsed.type
+                val key = TextNormalizer.normalize(parsed.description) to parsed.type
                 if (key.first.isEmpty()) continue
                 val existing = merged[key]
                 merged[key] = if (existing == null) {

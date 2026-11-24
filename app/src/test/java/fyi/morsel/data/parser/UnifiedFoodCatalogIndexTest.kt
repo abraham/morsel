@@ -1,8 +1,13 @@
 package fyi.morsel.data.parser
 
 import fyi.morsel.data.ItemType
+import fyi.morsel.data.autocomplete.EmptyPersonalFoodHistorySource
+import fyi.morsel.data.autocomplete.FoodAutocompleteQueryContext
+import fyi.morsel.data.autocomplete.FoodAutocompleteRepository
 import fyi.morsel.data.autocomplete.FoodCatalogItem
 import fyi.morsel.data.autocomplete.FoodCatalogSource
+import fyi.morsel.data.balance.MealBalanceEngine
+import fyi.morsel.data.balance.ParseSource
 import fyi.morsel.data.balance.PlateCategory
 import fyi.morsel.data.shopping.ShoppingCategory
 import java.io.IOException
@@ -101,5 +106,44 @@ class UnifiedFoodCatalogIndexTest {
         assertThrows(CancellationException::class.java) {
             runTest { cancellingRegistry.warmUp() }
         }
+    }
+
+    @Test
+    fun autocompleteRepositoryAndMealBalanceEngine_shareSingleCatalogLoadViaRegistry() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        var loadCalls = 0
+        val sample = FoodCatalogItem(
+            id = "aloo_gobi",
+            name = "Aloo gobi",
+            type = ItemType.FOOD,
+            shoppingCategory = ShoppingCategory.PRODUCE,
+            plateCategories = listOf(PlateCategory.POTATOES, PlateCategory.VEGETABLES)
+        )
+        val registry = FoodCatalogRegistry(
+            catalogSource = object : FoodCatalogSource {
+                override suspend fun loadCatalog(): List<FoodCatalogItem> {
+                    loadCalls += 1
+                    return listOf(sample)
+                }
+            },
+            computationDispatcher = dispatcher
+        )
+        val autocompleteRepo = FoodAutocompleteRepository(
+            personalHistorySource = EmptyPersonalFoodHistorySource,
+            catalogRegistry = registry,
+            computationDispatcher = dispatcher
+        )
+        val balanceEngine = MealBalanceEngine(catalogRegistry = registry)
+
+        autocompleteRepo.warmUp()
+        balanceEngine.warmUp()
+        assertEquals(1, loadCalls)
+
+        val suggestions = autocompleteRepo.suggest("aloo", FoodAutocompleteQueryContext(itemType = ItemType.FOOD))
+        assertEquals(listOf("Aloo gobi"), suggestions.map { it.displayText })
+
+        val parsed = balanceEngine.parser.value.parseItem("Aloo gobi", ItemType.FOOD)
+        assertEquals(ParseSource.CATALOG_MATCH, parsed.spans.single().source)
+        assertEquals(listOf(PlateCategory.POTATOES, PlateCategory.VEGETABLES), parsed.spans.single().categories)
     }
 }

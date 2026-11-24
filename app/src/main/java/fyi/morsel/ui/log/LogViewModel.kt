@@ -12,7 +12,6 @@ import fyi.morsel.data.PlannedEntry
 import fyi.morsel.data.PlannedEntryRepository
 import fyi.morsel.data.ai.MealBalanceAiParser
 import fyi.morsel.data.ai.MealBalanceAiResult
-import fyi.morsel.data.autocomplete.FoodTextNormalizer
 import fyi.morsel.data.balance.InMemoryMealBalancePreferencesStore
 import fyi.morsel.data.balance.MealBalanceCalculator
 import fyi.morsel.data.balance.MealBalanceEngine
@@ -30,6 +29,7 @@ import fyi.morsel.data.goals.GoalRepository
 import fyi.morsel.data.goals.GoalsEvaluator
 import fyi.morsel.data.notifications.MealReminderSchedule
 import fyi.morsel.data.notifications.MealReminderStore
+import fyi.morsel.data.parser.TextNormalizer
 import fyi.morsel.data.shopping.ShoppingListRepository
 import fyi.morsel.data.signals.NoOpSignalEventCollector
 import fyi.morsel.data.signals.SignalEntrySource
@@ -640,7 +640,7 @@ class LogViewModel(
                             startIndex = safeStart,
                             endIndex = safeEnd,
                             text = actualText,
-                            normalizedPhrase = FoodTextNormalizer.normalize(actualText),
+                            normalizedPhrase = TextNormalizer.normalize(actualText),
                             categories = categories,
                             source = ParseSource.USER_OVERRIDE
                         )

@@ -1,47 +1,40 @@
 package fyi.morsel.data.balance
 
 import fyi.morsel.data.autocomplete.FoodCatalogSource
-import fyi.morsel.data.autocomplete.loadCatalogOrEmpty
+import fyi.morsel.data.parser.FoodCatalogRegistry
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 
 /**
- * Process-scoped provider for a catalog-backed [MealBalanceParser].
- *
- * Exposes an immediate deterministic parser right away (zero main-thread I/O) and upgrades it once
- * [FoodCatalogSource] finishes loading off the main thread.
+ * Process-scoped provider for a catalog-backed [MealBalanceParser], sharing [FoodCatalogRegistry]
+ * with Autocomplete so `food_catalog_v1.tsv` is loaded and indexed only once per process.
  */
 class MealBalanceEngine(
-    private val catalogSource: FoodCatalogSource? = null,
-    private val computationDispatcher: CoroutineDispatcher = Dispatchers.Default,
-    initialParser: MealBalanceParser = MealBalanceParser()
+    private val catalogRegistry: FoodCatalogRegistry,
+    initialParser: MealBalanceParser = MealBalanceParser(catalogRegistry.index.value)
 ) {
-    private val mutex = Mutex()
-    private var catalogLoaded = catalogSource == null
+    constructor(
+        catalogSource: FoodCatalogSource? = null,
+        computationDispatcher: CoroutineDispatcher = Dispatchers.Default,
+        initialParser: MealBalanceParser = MealBalanceParser()
+    ) : this(
+        catalogRegistry = FoodCatalogRegistry(
+            catalogSource = catalogSource,
+            computationDispatcher = computationDispatcher
+        ),
+        initialParser = initialParser
+    )
 
     private val _parser = MutableStateFlow(initialParser)
     val parser: StateFlow<MealBalanceParser> = _parser.asStateFlow()
 
     suspend fun warmUp() {
-        val source = catalogSource ?: return
-        if (catalogLoaded) return
-        mutex.withLock {
-            if (catalogLoaded) return
-            val items = withContext(computationDispatcher) {
-                source.loadCatalogOrEmpty()
-            }
-            if (items.isNotEmpty()) {
-                _parser.value = withContext(computationDispatcher) {
-                    MealBalanceParser(items)
-                }
-            }
-            catalogLoaded = true
+        val loadedIndex = catalogRegistry.warmUp()
+        if (!loadedIndex.isEmpty) {
+            _parser.value = MealBalanceParser(loadedIndex)
         }
     }
 }

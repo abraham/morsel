@@ -2,6 +2,8 @@ package fyi.morsel.data.autocomplete
 
 import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.ItemType
+import fyi.morsel.data.parser.TextNormalizer
+import fyi.morsel.data.parser.UnifiedFoodCatalogIndex
 import fyi.morsel.data.shopping.ShoppingCategory
 import java.time.Instant
 import org.junit.Assert.assertEquals
@@ -180,17 +182,17 @@ class FoodAutocompleteEngineTest {
         )
     )
 
-    private val index = FoodCatalogIndex(sampleCatalog)
+    private val index = UnifiedFoodCatalogIndex(sampleCatalog)
 
     @Test
     fun normalizationDiacriticsAndPluralStemming_handleEdgeCasesCleanly() {
-        assertEquals(listOf("banana"), FoodTextNormalizer.stems("bananas"))
-        assertEquals(listOf("berry", "berrie"), FoodTextNormalizer.stems("berries"))
-        assertEquals(listOf("tomato"), FoodTextNormalizer.stems("tomatoes"))
-        assertEquals(listOf("hummus"), FoodTextNormalizer.stems("hummus"))
-        assertEquals(listOf("swiss"), FoodTextNormalizer.stems("swiss"))
-        assertEquals(listOf("couscous"), FoodTextNormalizer.stems("couscous"))
-        assertEquals(FoodTextNormalizer.dedupKey("Blueberries"), FoodTextNormalizer.dedupKey("Blueberry"))
+        assertEquals(listOf("banana"), TextNormalizer.stems("bananas"))
+        assertEquals(listOf("berry", "berrie"), TextNormalizer.stems("berries"))
+        assertEquals(listOf("tomato"), TextNormalizer.stems("tomatoes"))
+        assertEquals(listOf("hummus"), TextNormalizer.stems("hummus"))
+        assertEquals(listOf("swiss"), TextNormalizer.stems("swiss"))
+        assertEquals(listOf("couscous"), TextNormalizer.stems("couscous"))
+        assertEquals(TextNormalizer.dedupKey("Blueberries"), TextNormalizer.dedupKey("Blueberry"))
 
         val jalapenoHits = FoodAutocompleteEngine.suggest(
             rawInput = "jalap",
@@ -292,6 +294,22 @@ class FoodAutocompleteEngineTest {
             now = now
         )
         assertEquals("1 bowl of Greek yogurt", properNoun.first().insertText)
+
+        // Fraction prefix ("1/2 avo") strips "1/2 " cleanly and inserts "1/2 avocado".
+        val fraction = FoodAutocompleteEngine.suggest(
+            rawInput = "1/2 avo",
+            personalHistory = emptyList(),
+            catalogIndex = index,
+            context = FoodAutocompleteQueryContext(itemType = ItemType.FOOD),
+            now = now
+        )
+        assertEquals("Avocado", fraction.first().displayText)
+        assertEquals("1/2 avocado", fraction.first().insertText)
+
+        // Indivisible compound ("mac and ch") does not split on "and".
+        val parsedMac = ActiveClauseParser.parse("mac and ch")
+        assertEquals("", parsedMac.preservedPrefix)
+        assertEquals("mac and ch", parsedMac.query)
     }
 
     @Test

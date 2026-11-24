@@ -1,10 +1,10 @@
 package fyi.morsel.data.ai
 
 import fyi.morsel.data.ItemType
-import fyi.morsel.data.autocomplete.FoodTextNormalizer
 import fyi.morsel.data.balance.ParseSource
 import fyi.morsel.data.balance.ParsedFoodSpan
 import fyi.morsel.data.balance.PlateCategory
+import fyi.morsel.data.parser.TextNormalizer
 import java.util.Locale
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -80,7 +80,7 @@ object MealBalanceAiResponseParser {
             if (matchRange != null) {
                 for (i in matchRange) occupied[i] = true
                 val actualText = description.substring(matchRange.first, matchRange.last + 1)
-                val normalized = FoodTextNormalizer.normalize(actualText)
+                val normalized = TextNormalizer.normalize(actualText)
                 if (normalized.isNotEmpty()) {
                     aligned += ParsedFoodSpan(
                         startIndex = matchRange.first,
@@ -103,7 +103,7 @@ object MealBalanceAiResponseParser {
             val trimmedEndInclusive = description.indexOfLast { !it.isWhitespace() }
             if (trimmedStart in 0..trimmedEndInclusive) {
                 val slice = description.substring(trimmedStart, trimmedEndInclusive + 1)
-                val normalized = FoodTextNormalizer.normalize(slice)
+                val normalized = TextNormalizer.normalize(slice)
                 if (normalized.isNotEmpty()) {
                     aligned += ParsedFoodSpan(
                         startIndex = trimmedStart,

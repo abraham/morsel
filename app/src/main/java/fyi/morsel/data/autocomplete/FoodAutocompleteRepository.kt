@@ -1,5 +1,7 @@
 package fyi.morsel.data.autocomplete
 
+import fyi.morsel.data.parser.FoodCatalogRegistry
+import fyi.morsel.data.parser.UnifiedFoodCatalogIndex
 import fyi.morsel.data.shopping.ShoppingCategory
 import java.time.Clock
 import kotlinx.coroutines.CancellationException
@@ -16,8 +18,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -26,41 +26,55 @@ import kotlinx.coroutines.withContext
 data class FoodAutocompleteRequest(val query: String, val context: FoodAutocompleteQueryContext)
 
 /**
- * Coordinates encrypted personal food history, Morsel's lazy bundled offline catalog index, and
+ * Coordinates encrypted personal food history, Morsel's shared [FoodCatalogRegistry], and
  * autocomplete display preferences. All ranking runs off the main thread on [computationDispatcher].
  */
 class FoodAutocompleteRepository(
     private val personalHistorySource: PersonalFoodHistorySource,
-    private val catalogSource: FoodCatalogSource,
+    private val catalogRegistry: FoodCatalogRegistry,
     private val preferencesStore: AutocompletePreferencesStore = InMemoryAutocompletePreferencesStore(),
     private val clock: Clock = Clock.systemUTC(),
     private val computationDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val debounceMillis: Long = DEFAULT_DEBOUNCE_MILLIS
 ) {
-    private val indexMutex = Mutex()
-
-    @Volatile
-    private var cachedIndex: FoodCatalogIndex? = null
+    constructor(
+        personalHistorySource: PersonalFoodHistorySource,
+        catalogSource: FoodCatalogSource,
+        preferencesStore: AutocompletePreferencesStore = InMemoryAutocompletePreferencesStore(),
+        clock: Clock = Clock.systemUTC(),
+        computationDispatcher: CoroutineDispatcher = Dispatchers.Default,
+        debounceMillis: Long = DEFAULT_DEBOUNCE_MILLIS
+    ) : this(
+        personalHistorySource = personalHistorySource,
+        catalogRegistry = FoodCatalogRegistry(
+            catalogSource = catalogSource,
+            computationDispatcher = computationDispatcher
+        ),
+        preferencesStore = preferencesStore,
+        clock = clock,
+        computationDispatcher = computationDispatcher,
+        debounceMillis = debounceMillis
+    )
 
     /**
-     * Preloads the bundled catalog index and non-sensitive preferences off the main thread so the
-     * first keystroke has zero cold-load latency.
+     * Preloads the shared bundled catalog index and non-sensitive preferences off the main thread
+     * so the first keystroke has zero cold-load latency.
      */
     suspend fun warmUp() {
         preferencesStore.getPreferences()
-        getOrLoadCatalogIndex()
+        catalogRegistry.warmUp()
     }
 
-    /** Returns a pure lookup function over the cached catalog index for synchronous categorization. */
+    /** Returns a pure lookup function over the shared catalog index for synchronous categorization. */
     suspend fun getCatalogCategoryLookup(): (String) -> ShoppingCategory? {
-        val index = getOrLoadCatalogIndex()
+        val index = catalogRegistry.warmUp()
         return index::lookupShoppingCategory
     }
 
     /** Returns the bundled catalog's grocery aisle for an exact match, or `null` if unknown. */
     suspend fun lookupShoppingCategory(name: String): ShoppingCategory? {
         if (name.isBlank()) return null
-        val index = getOrLoadCatalogIndex()
+        val index = catalogRegistry.warmUp()
         return withContext(computationDispatcher) {
             index.lookupShoppingCategory(name)
         }
@@ -70,7 +84,11 @@ class FoodAutocompleteRepository(
     suspend fun suggest(rawInput: String, context: FoodAutocompleteQueryContext): List<FoodAutocompleteSuggestion> {
         val prefs = preferencesStore.getPreferences()
         val effectiveContext = context.copy(includeCatalog = context.includeCatalog && prefs.bundledCatalogEnabled)
-        val index = if (effectiveContext.includeCatalog) getOrLoadCatalogIndex() else EMPTY_INDEX
+        val index = if (effectiveContext.includeCatalog) {
+            catalogRegistry.warmUp()
+        } else {
+            UnifiedFoodCatalogIndex.EMPTY
+        }
         val personal = try {
             personalHistorySource.observePersonalHistory().first()
         } catch (e: CancellationException) {
@@ -112,7 +130,7 @@ class FoodAutocompleteRepository(
 
         val catalogIndexFlow = flow {
             preferencesStore.getPreferences()
-            emit(getOrLoadCatalogIndex())
+            emit(catalogRegistry.warmUp())
         }
 
         return combine(
@@ -163,7 +181,7 @@ class FoodAutocompleteRepository(
 
         val catalogIndexFlow = flow {
             preferencesStore.getPreferences()
-            emit(getOrLoadCatalogIndex())
+            emit(catalogRegistry.warmUp())
         }
 
         return combine(
@@ -196,34 +214,22 @@ class FoodAutocompleteRepository(
         }.flowOn(computationDispatcher)
     }
 
-    private suspend fun getOrLoadCatalogIndex(): FoodCatalogIndex {
-        cachedIndex?.let { return it }
-        return indexMutex.withLock {
-            cachedIndex?.let { return@withLock it }
-            val items = catalogSource.loadCatalogOrEmpty()
-            val built = withContext(computationDispatcher) { FoodCatalogIndex(items) }
-            cachedIndex = built
-            built
-        }
-    }
-
     private data class RankingInput(
         val query: String,
         val context: FoodAutocompleteQueryContext,
         val personal: List<PersonalFoodItem>,
         val prefs: AutocompletePreferences,
-        val index: FoodCatalogIndex
+        val index: UnifiedFoodCatalogIndex
     )
 
     private data class OptionalRankingInput(
         val request: FoodAutocompleteRequest?,
         val personal: List<PersonalFoodItem>,
         val prefs: AutocompletePreferences,
-        val index: FoodCatalogIndex
+        val index: UnifiedFoodCatalogIndex
     )
 
     companion object {
         const val DEFAULT_DEBOUNCE_MILLIS = 75L
-        private val EMPTY_INDEX = FoodCatalogIndex(emptyList())
     }
 }

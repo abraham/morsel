@@ -1,5 +1,6 @@
 package fyi.morsel.data.autocomplete
 
+import fyi.morsel.data.parser.ItemTextPipeline
 import java.util.Locale
 
 /**
@@ -79,50 +80,13 @@ data class ParsedAutocompleteInput(
 }
 
 /**
- * Extracts the active trailing clause (for compound descriptions like `"Granola, frozen bl"`) and
- * optional casual quantity/unit prefixes (`"2 medium ban"`, `"a cup of cof"`) so autocomplete
- * matches cleanly without wiping the user's prefix.
+ * Adapter over [ItemTextPipeline] (`ParseMode.ACTIVE_CLAUSE_ONLY`) extracting the active trailing
+ * clause and optional casual quantity/unit prefix for keystroke autocomplete.
  */
 object ActiveClauseParser {
-    private val CLAUSE_SEPARATOR_REGEX = Regex("(?:[,;+]\\s*|\\s+(?:and|with|&)\\s+)", RegexOption.IGNORE_CASE)
-    private val QUANTITY_WORD_REGEX = Regex(
-        """^(?:(?:\d+(?:[.,]\d+)?|\d+/\d+|½|¼|¾)|a|an|one|two|three|four|five|six|half)\b""",
-        RegexOption.IGNORE_CASE
-    )
-    private val UNIT_WORDS = setOf(
-        "small",
-        "medium",
-        "large",
-        "cup",
-        "cups",
-        "slice",
-        "slices",
-        "tbsp",
-        "tsp",
-        "piece",
-        "pieces",
-        "bowl",
-        "bowls",
-        "glass",
-        "glasses",
-        "bottle",
-        "bottles",
-        "can",
-        "cans",
-        "serving",
-        "servings",
-        "oz",
-        "g",
-        "gram",
-        "grams",
-        "handful",
-        "scoop",
-        "scoops",
-        "mug",
-        "plate"
-    )
+    private val activePipeline = ItemTextPipeline()
 
-    fun parse(rawInput: String): ParsedAutocompleteInput {
+    fun parse(rawInput: String, cursorOffset: Int? = null): ParsedAutocompleteInput {
         if (rawInput.isBlank()) {
             return ParsedAutocompleteInput(
                 preservedPrefix = "",
@@ -131,79 +95,12 @@ object ActiveClauseParser {
                 hasQuantityPrefix = false
             )
         }
-
-        // 1. Find the last clause separator (if any).
-        val lastSep = CLAUSE_SEPARATOR_REGEX.findAll(rawInput).lastOrNull()
-        val clauseStart = if (lastSep != null) lastSep.range.last + 1 else 0
-        val outerPrefix = rawInput.substring(0, clauseStart)
-        val rawClause = rawInput.substring(clauseStart)
-        val isContinuation = outerPrefix.isNotEmpty()
-
-        // 2. Check for an optional casual leading quantity + unit (+ "of") inside the active clause.
-        val trimmedLeading = rawClause.trimStart()
-        val leadingSpaces = rawClause.substring(0, rawClause.length - trimmedLeading.length)
-        val quantitySplit = extractLeadingQuantityPrefix(trimmedLeading)
-        return if (quantitySplit != null) {
-            ParsedAutocompleteInput(
-                preservedPrefix = outerPrefix + leadingSpaces + quantitySplit.first,
-                query = quantitySplit.second,
-                isContinuationClause = isContinuation,
-                hasQuantityPrefix = true
-            )
-        } else {
-            ParsedAutocompleteInput(
-                preservedPrefix = outerPrefix + leadingSpaces,
-                query = trimmedLeading,
-                isContinuationClause = isContinuation,
-                hasQuantityPrefix = false
-            )
-        }
-    }
-
-    private fun extractLeadingQuantityPrefix(clause: String): Pair<String, String>? {
-        val qtyMatch = QUANTITY_WORD_REGEX.find(clause) ?: return null
-        val afterQtyIdx = qtyMatch.range.last + 1
-        if (afterQtyIdx >= clause.length || !clause[afterQtyIdx].isWhitespace()) return null
-
-        var cursor = skipSpaces(clause, afterQtyIdx)
-        if (cursor >= clause.length) return null
-
-        // Optional unit/size word (e.g., "medium", "cup", "slices").
-        val unitEnd = nextWordEnd(clause, cursor)
-        val candidateUnit = clause.substring(cursor, unitEnd).lowercase(Locale.ROOT)
-        if (candidateUnit in UNIT_WORDS && unitEnd < clause.length && clause[unitEnd].isWhitespace()) {
-            val afterUnit = skipSpaces(clause, unitEnd)
-            if (afterUnit < clause.length) {
-                cursor = afterUnit
-            }
-        }
-
-        // Optional connecting "of" (e.g., "a cup of cof", "half of a").
-        val ofEnd = nextWordEnd(clause, cursor)
-        if (clause.substring(cursor, ofEnd).equals("of", ignoreCase = true) &&
-            ofEnd < clause.length &&
-            clause[ofEnd].isWhitespace()
-        ) {
-            val afterOf = skipSpaces(clause, ofEnd)
-            if (afterOf < clause.length) {
-                cursor = afterOf
-            }
-        }
-
-        val remainder = clause.substring(cursor)
-        if (remainder.isBlank()) return null
-        return clause.substring(0, cursor) to remainder
-    }
-
-    private fun skipSpaces(text: String, start: Int): Int {
-        var i = start
-        while (i < text.length && text[i].isWhitespace()) i++
-        return i
-    }
-
-    private fun nextWordEnd(text: String, start: Int): Int {
-        var i = start
-        while (i < text.length && !text[i].isWhitespace()) i++
-        return i
+        val parsed = activePipeline.parseActiveClause(rawText = rawInput, cursorOffset = cursorOffset)
+        return ParsedAutocompleteInput(
+            preservedPrefix = parsed.activeClausePrefix,
+            query = parsed.activeClauseQuery,
+            isContinuationClause = parsed.activeClauseIsContinuation,
+            hasQuantityPrefix = parsed.activeClauseHasQuantityPrefix
+        )
     }
 }
