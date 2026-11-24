@@ -27,6 +27,8 @@ internal fun SignalsDestination(
             signalsPreferencesStore = dependencies.signalsPreferencesStore,
             goalRepository = dependencies.goalRepository,
             plannedEntryRepository = dependencies.plannedEntryRepository,
+            mealBalanceEngine = dependencies.mealBalanceEngine,
+            mealBalanceOverrideRepository = dependencies.mealBalanceOverrideRepository,
             clock = dependencies.clock,
             zoneId = zoneId,
             locale = locale

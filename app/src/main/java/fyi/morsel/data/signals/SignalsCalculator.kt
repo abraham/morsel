@@ -2,6 +2,8 @@ package fyi.morsel.data.signals
 
 import fyi.morsel.data.LogEntry
 import fyi.morsel.data.SavedPlace
+import fyi.morsel.data.balance.MealBalanceOverrides
+import fyi.morsel.data.balance.MealBalanceParser
 import fyi.morsel.data.notifications.MealReminderSchedule
 import java.time.Instant
 import java.time.ZoneId
@@ -39,7 +41,9 @@ object SignalsCalculator {
         savedPlaces: List<SavedPlace>,
         preferences: SignalsPreferences,
         zoneId: ZoneId,
-        now: Instant
+        now: Instant,
+        balanceParser: MealBalanceParser = MealBalanceParser(),
+        balanceOverrides: MealBalanceOverrides = MealBalanceOverrides()
     ): SignalsSnapshot {
         val normalizedPrefs = preferences.normalized()
         val today = now.atZone(zoneId).toLocalDate()
@@ -77,6 +81,11 @@ object SignalsCalculator {
             eventsInWindow = eventsInWindow,
             reminderSchedule = reminderSchedule
         )
+        val mealBalance = MealBalanceSignalCalculator.calculate(
+            calendarEntries = calendarWindowEntries,
+            parser = balanceParser,
+            overrides = balanceOverrides
+        )
 
         val hasAnyLoggedEntries = calendarWindowEntries.isNotEmpty() || logicalWindowEntries.isNotEmpty()
         return SignalsSnapshot(
@@ -91,7 +100,8 @@ object SignalsCalculator {
             loggingRhythm = loggingRhythm,
             foodDrinkCadence = foodDrinkCadence,
             placesHabits = placesHabits,
-            loggingHabits = loggingHabits
+            loggingHabits = loggingHabits,
+            mealBalance = mealBalance
         )
     }
 }

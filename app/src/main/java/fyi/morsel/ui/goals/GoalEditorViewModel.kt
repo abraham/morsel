@@ -18,6 +18,11 @@ import fyi.morsel.data.autocomplete.FoodAutocompleteRepository
 import fyi.morsel.data.autocomplete.FoodAutocompleteRequest
 import fyi.morsel.data.autocomplete.FoodAutocompleteSuggestion
 import fyi.morsel.data.autocomplete.FoodAutocompleteSurface
+import fyi.morsel.data.balance.MealBalanceEngine
+import fyi.morsel.data.balance.MealBalanceOverrideRepository
+import fyi.morsel.data.balance.MealBalanceOverrides
+import fyi.morsel.data.balance.MealBalanceParser
+import fyi.morsel.data.balance.PlateCategory
 import fyi.morsel.data.goals.Goal
 import fyi.morsel.data.goals.GoalBaseline
 import fyi.morsel.data.goals.GoalCategory
@@ -30,6 +35,8 @@ import fyi.morsel.data.goals.GoalTargetUnit
 import fyi.morsel.data.goals.GoalTextParser
 import fyi.morsel.data.goals.GoalTitleGenerator
 import fyi.morsel.data.goals.GoalsEvaluator
+import fyi.morsel.data.goals.PlateBalanceGoalRuleType
+import fyi.morsel.data.goals.PlateBalanceGoalSpec
 import fyi.morsel.data.notifications.MealReminderStore
 import fyi.morsel.data.signals.GoalCreationSource
 import fyi.morsel.data.signals.GoalStatusChangeAction
@@ -111,6 +118,9 @@ data class GoalEditorUiState(
     val keywordSuggestions: List<FoodAutocompleteSuggestion> = emptyList(),
     val itemTypeFilter: ItemType? = null,
     val requireFlag: Boolean = false,
+    val plateBalanceRuleType: PlateBalanceGoalRuleType = PlateBalanceGoalRuleType.BALANCED_MEALS,
+    val plateBalanceCategory: PlateCategory = PlateCategory.VEGETABLES,
+    val plateBalanceSlot: EntrySlot? = null,
     val durationPreset: GoalDurationPreset = GoalDurationPreset.ONGOING,
     val startDate: LocalDate = LocalDate.EPOCH,
     val endDate: LocalDate? = null,
@@ -145,7 +155,16 @@ data class GoalEditorUiState(
 
                 GoalCategory.LOGGING_HABIT,
                 GoalCategory.PLAN_ADHERENCE -> true
+
+                GoalCategory.PLATE_BALANCE -> targetUnit in plateBalanceRuleType.allowedUnits()
             }
+        }
+
+    val effectiveAllowedUnits: List<GoalTargetUnit>
+        get() = if (category == GoalCategory.PLATE_BALANCE) {
+            plateBalanceRuleType.allowedUnits()
+        } else {
+            category.allowedUnits()
         }
 }
 
@@ -157,6 +176,8 @@ class GoalEditorViewModel(
     private val mealReminderStore: MealReminderStore,
     private val goalAiParser: GoalAiParser? = null,
     private val foodAutocompleteRepository: FoodAutocompleteRepository? = null,
+    private val mealBalanceEngine: MealBalanceEngine? = null,
+    private val mealBalanceOverrideRepository: MealBalanceOverrideRepository? = null,
     private val signalEventCollector: SignalEventCollector = NoOpSignalEventCollector,
     private val clock: Clock = Clock.systemUTC(),
     private val zoneId: ZoneId = ZoneId.systemDefault(),
@@ -218,6 +239,11 @@ class GoalEditorViewModel(
                     return@launch
                 }
                 val durationPreset = resolveDurationPreset(loaded.startDate, loaded.endDate)
+                val parsedPlateSpec = if (loaded.category == GoalCategory.PLATE_BALANCE) {
+                    PlateBalanceGoalSpec.parse(loaded.keyword)
+                } else {
+                    null
+                }
                 val loadedState = GoalEditorUiState(
                     isEditMode = true,
                     isLoading = false,
@@ -237,9 +263,12 @@ class GoalEditorViewModel(
                     },
                     cutoffMinute = loaded.cutoffMinute ?: (21 * 60),
                     maxWindowMinutes = loaded.maxWindowMinutes ?: (10 * 60),
-                    keyword = loaded.keyword.orEmpty(),
+                    keyword = if (loaded.category == GoalCategory.KEYWORD_FREQUENCY) loaded.keyword.orEmpty() else "",
                     itemTypeFilter = loaded.itemTypeFilter,
                     requireFlag = loaded.requireFlag,
+                    plateBalanceRuleType = parsedPlateSpec?.ruleType ?: PlateBalanceGoalRuleType.BALANCED_MEALS,
+                    plateBalanceCategory = parsedPlateSpec?.category ?: PlateCategory.VEGETABLES,
+                    plateBalanceSlot = if (loaded.category == GoalCategory.PLATE_BALANCE) loaded.slot else null,
                     durationPreset = durationPreset,
                     startDate = loaded.startDate,
                     endDate = loaded.endDate,
@@ -325,8 +354,12 @@ class GoalEditorViewModel(
 
     fun onCategoryChange(category: GoalCategory) {
         updateRuleState { state ->
-            val allowedUnits = category.allowedUnits()
-            val nextUnit = if (state.targetUnit in allowedUnits) state.targetUnit else category.defaultUnit()
+            val allowedUnits = if (category == GoalCategory.PLATE_BALANCE) {
+                state.plateBalanceRuleType.allowedUnits()
+            } else {
+                category.allowedUnits()
+            }
+            val nextUnit = if (state.targetUnit in allowedUnits) state.targetUnit else allowedUnits.first()
             val nextOperator = when (category) {
                 GoalCategory.ORIGIN -> if (Origin.HOMEMADE in state.origins) {
                     GoalOperator.AT_LEAST
@@ -340,6 +373,8 @@ class GoalEditorViewModel(
                 GoalCategory.PLAN_ADHERENCE -> GoalOperator.AT_LEAST
 
                 GoalCategory.KEYWORD_FREQUENCY -> state.operator
+
+                GoalCategory.PLATE_BALANCE -> state.plateBalanceRuleType.defaultOperator()
             }
             val nextCount = when (category) {
                 GoalCategory.ORIGIN -> 2
@@ -351,6 +386,13 @@ class GoalEditorViewModel(
 
                 GoalCategory.LOGGING_HABIT,
                 GoalCategory.PLAN_ADHERENCE -> 5
+
+                GoalCategory.PLATE_BALANCE -> when (state.plateBalanceRuleType) {
+                    PlateBalanceGoalRuleType.BALANCED_MEALS -> if (state.period == GoalPeriod.DAILY) 2 else 10
+                    PlateBalanceGoalRuleType.BALANCED_DAYS -> if (state.period == GoalPeriod.DAILY) 1 else 5
+                    PlateBalanceGoalRuleType.INCLUDE_CATEGORY -> if (state.period == GoalPeriod.DAILY) 1 else 5
+                    PlateBalanceGoalRuleType.LIMIT_CATEGORY -> 1
+                }
             }
             state.copy(
                 category = category,
@@ -361,6 +403,48 @@ class GoalEditorViewModel(
         }
     }
 
+    fun onPlateBalanceRuleTypeChange(ruleType: PlateBalanceGoalRuleType) {
+        updateRuleState { state ->
+            val allowedUnits = ruleType.allowedUnits()
+            val nextUnit = if (state.targetUnit in allowedUnits) state.targetUnit else allowedUnits.first()
+            val nextCategory = when (ruleType) {
+                PlateBalanceGoalRuleType.INCLUDE_CATEGORY ->
+                    if (state.plateBalanceCategory.isModeration) {
+                        PlateCategory.VEGETABLES
+                    } else {
+                        state.plateBalanceCategory
+                    }
+
+                PlateBalanceGoalRuleType.LIMIT_CATEGORY ->
+                    if (!state.plateBalanceCategory.isModeration) {
+                        PlateCategory.SUGARY_DRINK
+                    } else {
+                        state.plateBalanceCategory
+                    }
+
+                else -> state.plateBalanceCategory
+            }
+            val nextCount = when (ruleType) {
+                PlateBalanceGoalRuleType.BALANCED_MEALS -> if (state.period == GoalPeriod.DAILY) 2 else 10
+                PlateBalanceGoalRuleType.BALANCED_DAYS -> if (state.period == GoalPeriod.DAILY) 1 else 5
+                PlateBalanceGoalRuleType.INCLUDE_CATEGORY -> if (state.period == GoalPeriod.DAILY) 1 else 5
+                PlateBalanceGoalRuleType.LIMIT_CATEGORY -> 1
+            }
+            state.copy(
+                plateBalanceRuleType = ruleType,
+                plateBalanceCategory = nextCategory,
+                operator = ruleType.defaultOperator(),
+                targetUnit = nextUnit,
+                targetCount = nextCount
+            )
+        }
+    }
+
+    fun onPlateBalanceCategoryChange(category: PlateCategory) =
+        updateRuleState { it.copy(plateBalanceCategory = category) }
+
+    fun onPlateBalanceSlotChange(slot: EntrySlot?) = updateRuleState { it.copy(plateBalanceSlot = slot) }
+
     fun onOperatorChange(operator: GoalOperator) = updateRuleState { it.copy(operator = operator) }
 
     fun onTargetCountChange(count: Int) = updateRuleState {
@@ -368,7 +452,7 @@ class GoalEditorViewModel(
     }
 
     fun onTargetUnitChange(unit: GoalTargetUnit) = updateRuleState { state ->
-        if (unit in state.category.allowedUnits()) state.copy(targetUnit = unit) else state
+        if (unit in state.effectiveAllowedUnits) state.copy(targetUnit = unit) else state
     }
 
     fun onPeriodChange(period: GoalPeriod) = updateRuleState { it.copy(period = period) }
@@ -651,7 +735,7 @@ class GoalEditorViewModel(
         targetUnit = state.targetUnit,
         period = state.period,
         origins = state.origins,
-        slot = state.slot,
+        slot = if (state.category == GoalCategory.PLATE_BALANCE) state.plateBalanceSlot else state.slot,
         cutoffMinute = if (state.eatingWindowRuleType == EatingWindowRuleType.BEFORE_CUTOFF) {
             state.cutoffMinute
         } else {
@@ -662,7 +746,11 @@ class GoalEditorViewModel(
         } else {
             null
         },
-        keyword = state.keyword,
+        keyword = if (state.category == GoalCategory.PLATE_BALANCE) {
+            PlateBalanceGoalSpec(state.plateBalanceRuleType, state.plateBalanceCategory).encode()
+        } else {
+            state.keyword
+        },
         requireFlag = state.requireFlag
     )
 
@@ -679,6 +767,11 @@ class GoalEditorViewModel(
                 val entries = entryRepository.observeEntriesBetween(startInstant, endInstant).first()
                 val plans = plannedEntryRepository?.observeAllPlannedEntries()?.first().orEmpty()
                 val schedule = mealReminderStore.getSchedule()
+                mealBalanceEngine?.warmUp()
+                val balanceParser = mealBalanceEngine?.parser?.value ?: MealBalanceParser()
+                val balanceOverrides = mealBalanceOverrideRepository?.observeOverrides()?.first()
+                    ?.forLoggedItems(entries.flatMap { it.items }.associate { it.id to it.description })
+                    ?: MealBalanceOverrides()
                 withContext(computationDispatcher) {
                     GoalsEvaluator.computeBaseline(
                         input = candidateInput,
@@ -686,7 +779,9 @@ class GoalEditorViewModel(
                         plannedEntries = plans,
                         reminderSchedule = schedule,
                         zoneId = zoneId,
-                        now = now
+                        now = now,
+                        balanceParser = balanceParser,
+                        balanceOverrides = balanceOverrides
                     )
                 }
             } catch (e: CancellationException) {
@@ -707,7 +802,14 @@ class GoalEditorViewModel(
         targetUnit = targetUnit,
         period = period,
         origins = if (category == GoalCategory.ORIGIN) origins else emptySet(),
-        slot = if (category == GoalCategory.MEAL_SLOT_CONSISTENCY) slot else null,
+        slot = when (category) {
+            GoalCategory.MEAL_SLOT_CONSISTENCY -> slot
+
+            GoalCategory.PLATE_BALANCE ->
+                if (plateBalanceRuleType.requiresCategory()) plateBalanceSlot else null
+
+            else -> null
+        },
         maxDriftMinutes = if (category == GoalCategory.MEAL_SLOT_CONSISTENCY) maxDriftMinutes else null,
         cutoffMinute = if (category == GoalCategory.EATING_WINDOW &&
             eatingWindowRuleType == EatingWindowRuleType.BEFORE_CUTOFF
@@ -723,7 +825,11 @@ class GoalEditorViewModel(
         } else {
             null
         },
-        keyword = if (category == GoalCategory.KEYWORD_FREQUENCY) keyword.trim() else null,
+        keyword = when (category) {
+            GoalCategory.KEYWORD_FREQUENCY -> keyword.trim()
+            GoalCategory.PLATE_BALANCE -> PlateBalanceGoalSpec(plateBalanceRuleType, plateBalanceCategory).encode()
+            else -> null
+        },
         itemTypeFilter = if (category == GoalCategory.ORIGIN || category == GoalCategory.KEYWORD_FREQUENCY) {
             itemTypeFilter
         } else {
@@ -759,6 +865,8 @@ class GoalEditorViewModel(
             mealReminderStore: MealReminderStore,
             goalAiParser: GoalAiParser?,
             foodAutocompleteRepository: FoodAutocompleteRepository? = null,
+            mealBalanceEngine: MealBalanceEngine? = null,
+            mealBalanceOverrideRepository: MealBalanceOverrideRepository? = null,
             signalEventCollector: SignalEventCollector,
             clock: Clock = Clock.systemUTC(),
             zoneId: ZoneId = ZoneId.systemDefault()
@@ -772,6 +880,8 @@ class GoalEditorViewModel(
                     mealReminderStore = mealReminderStore,
                     goalAiParser = goalAiParser,
                     foodAutocompleteRepository = foodAutocompleteRepository,
+                    mealBalanceEngine = mealBalanceEngine,
+                    mealBalanceOverrideRepository = mealBalanceOverrideRepository,
                     signalEventCollector = signalEventCollector,
                     clock = clock,
                     zoneId = zoneId

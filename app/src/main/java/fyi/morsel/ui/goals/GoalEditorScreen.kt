@@ -77,12 +77,15 @@ import fyi.morsel.data.ItemType
 import fyi.morsel.data.Origin
 import fyi.morsel.data.ParseConfidence
 import fyi.morsel.data.autocomplete.FoodAutocompleteSuggestion
+import fyi.morsel.data.balance.PlateCategory
 import fyi.morsel.data.goals.GoalCategory
 import fyi.morsel.data.goals.GoalOperator
 import fyi.morsel.data.goals.GoalPeriod
 import fyi.morsel.data.goals.GoalRepository
 import fyi.morsel.data.goals.GoalStatus
 import fyi.morsel.data.goals.GoalTargetUnit
+import fyi.morsel.data.goals.PlateBalanceGoalRuleType
+import fyi.morsel.ui.balance.labelRes
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.FoodAutocompletePanel
 import fyi.morsel.ui.common.IncognitoTextInput
@@ -119,6 +122,9 @@ data class GoalEditorCallbacks(
     val onSelectKeywordSuggestion: (FoodAutocompleteSuggestion) -> Unit = {},
     val onItemTypeFilterChange: (ItemType?) -> Unit = {},
     val onRequireFlagChange: (Boolean) -> Unit = {},
+    val onPlateBalanceRuleTypeChange: (PlateBalanceGoalRuleType) -> Unit = {},
+    val onPlateBalanceCategoryChange: (PlateCategory) -> Unit = {},
+    val onPlateBalanceSlotChange: (EntrySlot?) -> Unit = {},
     val onDurationPresetChange: (GoalDurationPreset) -> Unit = {},
     val onCustomEndDateSelected: (LocalDate) -> Unit = {},
     val onTitleChange: (String) -> Unit = {},
@@ -547,6 +553,130 @@ private fun SpecificCategorySection(uiState: GoalEditorUiState, callbacks: GoalE
                     onCheckedChange = callbacks.onRequireFlagChange
                 )
             }
+
+            GoalCategory.PLATE_BALANCE -> {
+                PlateBalanceRuleControls(
+                    uiState = uiState,
+                    onRuleTypeChange = callbacks.onPlateBalanceRuleTypeChange,
+                    onCategoryChange = callbacks.onPlateBalanceCategoryChange,
+                    onSlotChange = callbacks.onPlateBalanceSlotChange
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PlateBalanceRuleControls(
+    uiState: GoalEditorUiState,
+    onRuleTypeChange: (PlateBalanceGoalRuleType) -> Unit,
+    onCategoryChange: (PlateCategory) -> Unit,
+    onSlotChange: (EntrySlot?) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            text = stringResource(R.string.goal_editor_plate_rule_label),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            PlateBalanceGoalRuleType.entries.forEach { ruleType ->
+                FilterChip(
+                    selected = uiState.plateBalanceRuleType == ruleType,
+                    onClick = { onRuleTypeChange(ruleType) },
+                    label = {
+                        Text(
+                            text = stringResource(
+                                when (ruleType) {
+                                    PlateBalanceGoalRuleType.BALANCED_MEALS ->
+                                        R.string.goal_editor_plate_rule_balanced_meals
+
+                                    PlateBalanceGoalRuleType.BALANCED_DAYS ->
+                                        R.string.goal_editor_plate_rule_balanced_days
+
+                                    PlateBalanceGoalRuleType.INCLUDE_CATEGORY ->
+                                        R.string.goal_editor_plate_rule_include_category
+
+                                    PlateBalanceGoalRuleType.LIMIT_CATEGORY ->
+                                        R.string.goal_editor_plate_rule_limit_category
+                                }
+                            )
+                        )
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                )
+            }
+        }
+
+        if (uiState.plateBalanceRuleType.requiresCategory()) {
+            val categoryOptions = if (uiState.plateBalanceRuleType == PlateBalanceGoalRuleType.INCLUDE_CATEGORY) {
+                listOf(
+                    PlateCategory.VEGETABLES,
+                    PlateCategory.FRUITS,
+                    PlateCategory.WHOLE_GRAINS,
+                    PlateCategory.HEALTHY_PROTEIN,
+                    PlateCategory.HEALTHY_OILS,
+                    PlateCategory.HEALTHY_DRINK
+                )
+            } else {
+                listOf(
+                    PlateCategory.SUGARY_DRINK,
+                    PlateCategory.RED_OR_PROCESSED_MEAT,
+                    PlateCategory.REFINED_GRAINS,
+                    PlateCategory.POTATOES,
+                    PlateCategory.SWEETS_OR_TREATS,
+                    PlateCategory.ALCOHOL,
+                    PlateCategory.DAIRY,
+                    PlateCategory.FRUIT_JUICE
+                )
+            }
+            Text(
+                text = stringResource(R.string.goal_editor_plate_category_label),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                categoryOptions.forEach { category ->
+                    FilterChip(
+                        selected = uiState.plateBalanceCategory == category,
+                        onClick = { onCategoryChange(category) },
+                        label = { Text(text = stringResource(category.labelRes())) },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    )
+                }
+            }
+
+            Text(
+                text = stringResource(R.string.goal_editor_plate_slot_optional_label),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = uiState.plateBalanceSlot == null,
+                    onClick = { onSlotChange(null) },
+                    label = { Text(text = stringResource(R.string.goal_editor_plate_slot_any)) },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                )
+                EntrySlot.entries.forEach { slot ->
+                    FilterChip(
+                        selected = uiState.plateBalanceSlot == slot,
+                        onClick = { onSlotChange(slot) },
+                        label = { Text(text = stringResource(slot.labelRes())) },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    )
+                }
+            }
         }
     }
 }
@@ -677,7 +807,7 @@ private fun MeasurableTargetSection(uiState: GoalEditorUiState, callbacks: GoalE
             onIncrement = { callbacks.onTargetCountChange(uiState.targetCount + 1) }
         )
 
-        val allowedUnits = uiState.category.allowedUnits()
+        val allowedUnits = uiState.effectiveAllowedUnits
         if (allowedUnits.size > 1) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1043,6 +1173,7 @@ private fun GoalCategory.labelRes(): Int = when (this) {
     GoalCategory.KEYWORD_FREQUENCY -> R.string.goal_category_keyword
     GoalCategory.LOGGING_HABIT -> R.string.goal_category_logging
     GoalCategory.PLAN_ADHERENCE -> R.string.goal_category_plans
+    GoalCategory.PLATE_BALANCE -> R.string.goal_category_plate_balance
 }
 
 private fun GoalTargetUnit.labelRes(): Int = when (this) {

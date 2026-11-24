@@ -864,4 +864,25 @@
     <string name="settings_meal_balance_rules_ignored">Ignored</string>
     <string name="settings_meal_balance_rules_delete_cd">Delete rule for %1$s</string>
     <string name="meal_balance_slot_unslotted_meal">Meal</string>
+    <string name="signals_meal_balance_title">Meal balance</string>
+    <string name="signals_meal_balance_empty">Log at least 3 days of meals to see meal balance</string>
+    <string name="signals_meal_balance_meals_share">%1$d%% of main meals covered all 3 plate sections (%2$d of %3$d)</string>
+    <plurals name="signals_meal_balance_days_ratio">
+        <item quantity="one">%1$d of %2$d day roughly balanced</item>
+        <item quantity="other">%1$d of %2$d days roughly balanced</item>
+    </plurals>
+    <string name="signals_meal_balance_mix_legend">Veg %1$d%% · Fruit %2$d%% · Whole grains %3$d%% · Protein %4$d%%</string>
+    <string name="signals_meal_balance_missing_at_slot">%1$s were most often missing at %2$s</string>
+    <string name="signals_meal_balance_missing_overall">%1$s were most often missing across main meals</string>
+    <string name="signals_meal_balance_strongest_slot">%1$s was your most balanced slot (%2$d%%)</string>
+    <string name="signals_info_meal_balance_method">Evaluates each logged meal and day against the Healthy Eating Plate (½ vegetables and fruits, ¼ whole grains, ¼ healthy protein) using slot-capped daily weighting (at most 2 items per core category and 3 combined vegetables and fruit per meal slot). Inspired by Harvard T.H. Chan School of Public Health’s Healthy Eating Plate.</string>
+    <string name="goal_category_plate_balance">Meal balance</string>
+    <string name="goal_editor_plate_rule_label">Balance target</string>
+    <string name="goal_editor_plate_rule_balanced_meals">Balanced meals</string>
+    <string name="goal_editor_plate_rule_balanced_days">Balanced days</string>
+    <string name="goal_editor_plate_rule_include_category">Include category</string>
+    <string name="goal_editor_plate_rule_limit_category">Limit category</string>
+    <string name="goal_editor_plate_category_label">Which plate category?</string>
+    <string name="goal_editor_plate_slot_optional_label">Meal slot (optional)</string>
+    <string name="goal_editor_plate_slot_any">Any slot</string>
 </resources>

@@ -92,6 +92,10 @@ object GoalAiResponseParser {
 
             GoalCategory.LOGGING_HABIT,
             GoalCategory.PLAN_ADHERENCE -> Unit
+
+            GoalCategory.PLATE_BALANCE -> if (fyi.morsel.data.goals.PlateBalanceGoalSpec.parse(keyword) == null) {
+                return GoalAiParseResult.Failed
+            }
         }
 
         val title = obj.stringOrNull("title")

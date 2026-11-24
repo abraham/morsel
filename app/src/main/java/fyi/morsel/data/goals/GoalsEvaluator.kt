@@ -5,6 +5,10 @@ import fyi.morsel.data.ItemType
 import fyi.morsel.data.LogEntry
 import fyi.morsel.data.PlannedEntry
 import fyi.morsel.data.PlannedEntryStatus
+import fyi.morsel.data.balance.DayBalanceTier
+import fyi.morsel.data.balance.MealBalanceCalculator
+import fyi.morsel.data.balance.MealBalanceOverrides
+import fyi.morsel.data.balance.MealBalanceParser
 import fyi.morsel.data.notifications.MealReminderSchedule
 import fyi.morsel.data.notifications.MealReminderSlot
 import java.time.Instant
@@ -54,7 +58,9 @@ object GoalsEvaluator {
         reminderSchedule: MealReminderSchedule,
         zoneId: ZoneId,
         locale: Locale,
-        now: Instant
+        now: Instant,
+        balanceParser: MealBalanceParser = MealBalanceParser(),
+        balanceOverrides: MealBalanceOverrides = MealBalanceOverrides()
     ): GoalEvaluation {
         val today = now.atZone(zoneId).toLocalDate()
         val isCompleted = goal.isCompletedOn(today)
@@ -85,7 +91,9 @@ object GoalsEvaluator {
                 isCurrentPeriod = isCurrent,
                 projectedEntries = projectedEntries,
                 plannedEntries = plannedEntries,
-                reminderSchedule = reminderSchedule
+                reminderSchedule = reminderSchedule,
+                balanceParser = balanceParser,
+                balanceOverrides = balanceOverrides
             )
         }
 
@@ -114,7 +122,9 @@ object GoalsEvaluator {
         plannedEntries: List<PlannedEntry>,
         reminderSchedule: MealReminderSchedule,
         zoneId: ZoneId,
-        now: Instant
+        now: Instant,
+        balanceParser: MealBalanceParser = MealBalanceParser(),
+        balanceOverrides: MealBalanceOverrides = MealBalanceOverrides()
     ): GoalBaseline? {
         val today = now.atZone(zoneId).toLocalDate()
         val start = today.minusDays(BASELINE_DAYS.toLong() - 1L)
@@ -165,7 +175,9 @@ object GoalsEvaluator {
             rangeEnd = today,
             projectedEntries = projectedEntries,
             plannedEntries = plannedEntries,
-            reminderSchedule = reminderSchedule
+            reminderSchedule = reminderSchedule,
+            balanceParser = balanceParser,
+            balanceOverrides = balanceOverrides
         ).first
 
         val divisor = if (input.period == GoalPeriod.WEEKLY) 4f else BASELINE_DAYS.toFloat()
@@ -186,7 +198,9 @@ object GoalsEvaluator {
         zoneId: ZoneId,
         locale: Locale,
         now: Instant,
-        windowStartDate: LocalDate
+        windowStartDate: LocalDate,
+        balanceParser: MealBalanceParser = MealBalanceParser(),
+        balanceOverrides: MealBalanceOverrides = MealBalanceOverrides()
     ): GoalsSummarySnapshot? {
         val today = now.atZone(zoneId).toLocalDate()
         val eligible = activeGoals.filter { it.status == GoalStatus.ACTIVE && !it.isCompletedOn(today) }
@@ -200,7 +214,9 @@ object GoalsEvaluator {
                 reminderSchedule = reminderSchedule,
                 zoneId = zoneId,
                 locale = locale,
-                now = now
+                now = now,
+                balanceParser = balanceParser,
+                balanceOverrides = balanceOverrides
             )
         }
 
@@ -239,7 +255,9 @@ object GoalsEvaluator {
                     isCurrentPeriod = false,
                     projectedEntries = projectedEntries,
                     plannedEntries = plannedEntries,
-                    reminderSchedule = reminderSchedule
+                    reminderSchedule = reminderSchedule,
+                    balanceParser = balanceParser,
+                    balanceOverrides = balanceOverrides
                 )
                 when (periodEval.status) {
                     GoalPeriodStatus.MET -> {
@@ -290,7 +308,9 @@ object GoalsEvaluator {
         isCurrentPeriod: Boolean,
         projectedEntries: List<ProjectedGoalEntry>,
         plannedEntries: List<PlannedEntry>,
-        reminderSchedule: MealReminderSchedule
+        reminderSchedule: MealReminderSchedule,
+        balanceParser: MealBalanceParser,
+        balanceOverrides: MealBalanceOverrides
     ): GoalPeriodEvaluation {
         // Periods wholly before goal.startDate or after goal.endDate carry NO_DATA.
         if (periodEnd.isBefore(goal.startDate) || (goal.endDate != null && periodStart.isAfter(goal.endDate))) {
@@ -314,7 +334,9 @@ object GoalsEvaluator {
             rangeEnd = effectiveEnd,
             projectedEntries = projectedEntries,
             plannedEntries = plannedEntries,
-            reminderSchedule = reminderSchedule
+            reminderSchedule = reminderSchedule,
+            balanceParser = balanceParser,
+            balanceOverrides = balanceOverrides
         )
 
         val remainingDays = if (isCurrentPeriod && !effectiveEnd.isBefore(today)) {
@@ -332,7 +354,9 @@ object GoalsEvaluator {
                     rangeEnd = today,
                     projectedEntries = projectedEntries,
                     plannedEntries = plannedEntries,
-                    reminderSchedule = reminderSchedule
+                    reminderSchedule = reminderSchedule,
+                    balanceParser = balanceParser,
+                    balanceOverrides = balanceOverrides
                 ).first > 0
             } else {
                 false
@@ -400,7 +424,9 @@ object GoalsEvaluator {
         rangeEnd: LocalDate,
         projectedEntries: List<ProjectedGoalEntry>,
         plannedEntries: List<PlannedEntry>,
-        reminderSchedule: MealReminderSchedule
+        reminderSchedule: MealReminderSchedule,
+        balanceParser: MealBalanceParser,
+        balanceOverrides: MealBalanceOverrides
     ): Pair<Int, Int> {
         val range = rangeStart..rangeEnd
         return when (goal.category) {
@@ -421,6 +447,88 @@ object GoalsEvaluator {
 
             GoalCategory.PLAN_ADHERENCE ->
                 countPlanAdherence(goal, plannedEntries.filter { it.plannedDate in range }) to 0
+
+            GoalCategory.PLATE_BALANCE ->
+                countPlateBalance(
+                    goal = goal,
+                    entries = projectedEntries.filter { it.calendarDate in range },
+                    balanceParser = balanceParser,
+                    balanceOverrides = balanceOverrides
+                ) to 0
+        }
+    }
+
+    private fun countPlateBalance(
+        goal: Goal,
+        entries: List<ProjectedGoalEntry>,
+        balanceParser: MealBalanceParser,
+        balanceOverrides: MealBalanceOverrides
+    ): Int {
+        val spec = PlateBalanceGoalSpec.parse(goal.keyword) ?: return 0
+        if (entries.isEmpty()) return 0
+
+        return when (spec.ruleType) {
+            PlateBalanceGoalRuleType.BALANCED_MEALS -> {
+                val byDate = entries.groupBy { it.calendarDate }
+                var totalBalancedMeals = 0
+                var daysWithBalancedMeal = 0
+                for ((date, dayList) in byDate) {
+                    val dayBalance = MealBalanceCalculator.evaluateDayEntries(
+                        date = date,
+                        dayEntries = dayList.map { it.entry },
+                        parser = balanceParser,
+                        overrides = balanceOverrides
+                    )
+                    totalBalancedMeals += dayBalance.balancedMainMeals
+                    if (dayBalance.balancedMainMeals > 0) daysWithBalancedMeal += 1
+                }
+                when (goal.targetUnit) {
+                    GoalTargetUnit.DAYS -> daysWithBalancedMeal
+
+                    GoalTargetUnit.ENTRIES,
+                    GoalTargetUnit.ITEMS -> totalBalancedMeals
+                }
+            }
+
+            PlateBalanceGoalRuleType.BALANCED_DAYS -> {
+                entries.groupBy { it.calendarDate }.count { (date, dayList) ->
+                    MealBalanceCalculator.evaluateDayEntries(
+                        date = date,
+                        dayEntries = dayList.map { it.entry },
+                        parser = balanceParser,
+                        overrides = balanceOverrides
+                    ).tier == DayBalanceTier.BALANCED
+                }
+            }
+
+            PlateBalanceGoalRuleType.INCLUDE_CATEGORY,
+            PlateBalanceGoalRuleType.LIMIT_CATEGORY -> {
+                val targetCategory = spec.category ?: return 0
+                val targetSlot = goal.slot
+                var matchingItems = 0
+                val matchingEntries = ArrayList<ProjectedGoalEntry>()
+                for (projected in entries) {
+                    if (targetSlot != null && projected.entry.slot != targetSlot) continue
+                    val matchedInEntry = projected.entry.items.count { item ->
+                        val parsed = balanceParser.parseItem(
+                            description = item.description,
+                            itemType = item.type,
+                            itemId = item.id,
+                            overrides = balanceOverrides
+                        )
+                        parsed.spans.any { targetCategory in it.categories }
+                    }
+                    if (matchedInEntry > 0) {
+                        matchingItems += matchedInEntry
+                        matchingEntries += projected
+                    }
+                }
+                when (goal.targetUnit) {
+                    GoalTargetUnit.ITEMS -> matchingItems
+                    GoalTargetUnit.ENTRIES -> matchingEntries.size
+                    GoalTargetUnit.DAYS -> matchingEntries.map { it.calendarDate }.distinct().size
+                }
+            }
         }
     }
 

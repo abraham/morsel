@@ -3,6 +3,7 @@ package fyi.morsel.data.signals
 import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.Origin
 import fyi.morsel.data.PlaceKey
+import fyi.morsel.data.balance.PlateSection
 import java.time.Instant
 import java.time.LocalDate
 
@@ -35,7 +36,24 @@ data class SignalsSnapshot(
     val loggingRhythm: LoggingRhythmSignal?,
     val foodDrinkCadence: FoodDrinkCadenceSignal?,
     val placesHabits: PlacesHabitsSignal?,
-    val loggingHabits: LoggingHabitsSignal?
+    val loggingHabits: LoggingHabitsSignal?,
+    val mealBalance: MealBalanceSignal? = null
+)
+
+data class MealBalanceSignal(
+    val activeFoodDays: Int,
+    val balancedDays: Int,
+    val mainMealsEvaluated: Int,
+    val balancedMainMeals: Int,
+    val balancedMealsPercent: Int?,
+    val avgVegShare: Float,
+    val avgFruitShare: Float,
+    val avgWholeGrainShare: Float,
+    val avgProteinShare: Float,
+    val mostOftenMissingSection: PlateSection?,
+    val mostOftenMissingSlot: EntrySlot?,
+    val strongestSlot: EntrySlot?,
+    val strongestSlotPercent: Int?
 )
 
 enum class ConsistencyBand {

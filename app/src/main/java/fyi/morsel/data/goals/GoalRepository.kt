@@ -172,7 +172,13 @@ class GoalRepository(
         }
 
         val origins = if (input.category == GoalCategory.ORIGIN) input.origins else emptySet()
-        val slot = if (input.category == GoalCategory.MEAL_SLOT_CONSISTENCY) input.slot else null
+        val slot = if (input.category == GoalCategory.MEAL_SLOT_CONSISTENCY ||
+            input.category == GoalCategory.PLATE_BALANCE
+        ) {
+            input.slot
+        } else {
+            null
+        }
         val maxDrift = if (input.category == GoalCategory.MEAL_SLOT_CONSISTENCY) {
             input.maxDriftMinutes?.also { require(it in 5..180) { "maxDriftMinutes must be in 5..180" } }
         } else {
@@ -188,7 +194,9 @@ class GoalRepository(
         } else {
             null
         }
-        val keyword = if (input.category == GoalCategory.KEYWORD_FREQUENCY) {
+        val keyword = if (input.category == GoalCategory.KEYWORD_FREQUENCY ||
+            input.category == GoalCategory.PLATE_BALANCE
+        ) {
             input.keyword?.trim()
         } else {
             null
@@ -221,6 +229,14 @@ class GoalRepository(
                 keyword != null && keyword.length in MIN_KEYWORD_LENGTH..MAX_KEYWORD_LENGTH
             ) {
                 "KEYWORD_FREQUENCY requires a keyword of $MIN_KEYWORD_LENGTH..$MAX_KEYWORD_LENGTH characters"
+            }
+
+            GoalCategory.PLATE_BALANCE -> {
+                val spec = PlateBalanceGoalSpec.parse(keyword)
+                require(spec != null) { "PLATE_BALANCE requires a valid PlateBalanceGoalSpec in keyword" }
+                require(input.targetUnit in spec.ruleType.allowedUnits()) {
+                    "Unit ${input.targetUnit} is not allowed for plate balance rule ${spec.ruleType}"
+                }
             }
 
             GoalCategory.LOGGING_HABIT,

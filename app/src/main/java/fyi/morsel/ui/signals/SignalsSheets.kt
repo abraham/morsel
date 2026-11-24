@@ -46,6 +46,7 @@ import java.util.Locale
 @Composable
 internal fun SignalInfoBottomSheet(topic: SignalCardTopic, onDismiss: () -> Unit) {
     val titleRes = when (topic) {
+        SignalCardTopic.MEAL_BALANCE -> R.string.signals_meal_balance_title
         SignalCardTopic.MEAL_TIMING -> R.string.signals_meal_timing_title
         SignalCardTopic.EATING_WINDOW -> R.string.signals_eating_window_title
         SignalCardTopic.LOGGING_RHYTHM -> R.string.signals_rhythm_title
@@ -59,6 +60,7 @@ internal fun SignalInfoBottomSheet(topic: SignalCardTopic, onDismiss: () -> Unit
         R.string.signals_info_source_derived
     }
     val methodRes = when (topic) {
+        SignalCardTopic.MEAL_BALANCE -> R.string.signals_info_meal_balance_method
         SignalCardTopic.MEAL_TIMING -> R.string.signals_info_meal_timing_method
         SignalCardTopic.EATING_WINDOW -> R.string.signals_info_eating_window_method
         SignalCardTopic.LOGGING_RHYTHM -> R.string.signals_info_rhythm_method

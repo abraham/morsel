@@ -245,6 +245,9 @@ class LogViewModel(
         val now = clock.instant()
         val today = now.atZone(time.zoneId).toLocalDate()
         val firstDayOfWeek = WeekFields.of(time.locale).firstDayOfWeek
+        val balanceParserForGoals = inputs.balance.parser ?: MealBalanceParser()
+        val loggedDescriptionsForGoals = entries.flatMap { it.items }.associate { it.id to it.description }
+        val loggedOverridesForGoals = inputs.balance.overrides.forLoggedItems(loggedDescriptionsForGoals)
         val evaluatedPinnedGoals = if (pinnedGoals.isEmpty()) {
             emptyList()
         } else {
@@ -256,7 +259,9 @@ class LogViewModel(
                     reminderSchedule = reminderSchedule,
                     zoneId = time.zoneId,
                     locale = time.locale,
-                    now = now
+                    now = now,
+                    balanceParser = balanceParserForGoals,
+                    balanceOverrides = loggedOverridesForGoals
                 )
             }
         }
