@@ -2,11 +2,13 @@ package fyi.morsel.ui.balance
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -30,6 +32,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -346,16 +349,30 @@ fun MiniPlateIndicator(
  * Compact calm summary text shown inside meal/planned cards when Meal Balance highlights are on.
  */
 @Composable
-fun SlotBalanceHintRow(summary: SlotBalanceSummary, modifier: Modifier = Modifier) {
+fun SlotBalanceHintRow(summary: SlotBalanceSummary, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
     val text = formatSlotBalanceHint(summary) ?: return
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
-        modifier = modifier
-    )
+    val openCd = stringResource(R.string.meal_balance_open_slot_breakdown_cd)
+    val rowModifier = if (onClick != null) {
+        modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "$text. $openCd" }
+    } else {
+        modifier
+    }
+    Row(
+        modifier = rowModifier,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
 }
 
 @Composable
@@ -383,7 +400,7 @@ internal fun formatSlotBalanceHint(summary: SlotBalanceSummary): String? = when 
  * Compact daily Healthy Eating Plate balance card shown at the top of a logged day in Day view.
  */
 @Composable
-fun DayBalanceStrip(summary: DayBalanceSummary, modifier: Modifier = Modifier) {
+fun DayBalanceStrip(summary: DayBalanceSummary, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
     val plateColors = LocalMorselPlateColors.current
     val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
     val tickColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
@@ -410,12 +427,26 @@ fun DayBalanceStrip(summary: DayBalanceSummary, modifier: Modifier = Modifier) {
         grainPct,
         proteinPct
     )
+    val openDayBreakdownLabel = stringResource(R.string.meal_balance_open_day_breakdown_cd)
 
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = modifier
             .fillMaxWidth()
+            .then(
+                if (onClick != null) {
+                    Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clickable(
+                            onClickLabel = openDayBreakdownLabel,
+                            role = Role.Button,
+                            onClick = onClick
+                        )
+                } else {
+                    Modifier
+                }
+            )
             .semantics(mergeDescendants = true) { contentDescription = accessibilityText }
     ) {
         Row(
@@ -499,7 +530,7 @@ fun DayBalanceStrip(summary: DayBalanceSummary, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun formatDayBalanceStatus(summary: DayBalanceSummary): String = when (summary.tier) {
+internal fun formatDayBalanceStatus(summary: DayBalanceSummary): String = when (summary.tier) {
     DayBalanceTier.BALANCED -> stringResource(R.string.meal_balance_day_balanced)
 
     DayBalanceTier.NEARLY_BALANCED -> {

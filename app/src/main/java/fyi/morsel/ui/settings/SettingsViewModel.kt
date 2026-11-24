@@ -17,7 +17,9 @@ import fyi.morsel.data.ai.NpuCapabilityDetector
 import fyi.morsel.data.autocomplete.AutocompletePreferencesStore
 import fyi.morsel.data.autocomplete.InMemoryAutocompletePreferencesStore
 import fyi.morsel.data.balance.InMemoryMealBalancePreferencesStore
+import fyi.morsel.data.balance.MealBalanceOverrideRepository
 import fyi.morsel.data.balance.MealBalancePreferencesStore
+import fyi.morsel.data.balance.PersonalPhraseOverride
 import fyi.morsel.data.goals.GoalRepository
 import fyi.morsel.data.location.InMemoryLocationPreferencesStore
 import fyi.morsel.data.location.LocationPreferencesStore
@@ -41,6 +43,7 @@ data class SettingsUiState(
     val activeGoalCount: Int = 0,
     val bundledFoodSuggestionsEnabled: Boolean = true,
     val mealBalanceHighlightsEnabled: Boolean = true,
+    val personalPlateRules: List<PersonalPhraseOverride> = emptyList(),
     val savedPlaceCount: Int = 0,
     val locationsOfflineOnly: Boolean = false
 )
@@ -55,6 +58,7 @@ class SettingsViewModel(
     private val goalRepository: GoalRepository? = null,
     private val autocompletePreferencesStore: AutocompletePreferencesStore = InMemoryAutocompletePreferencesStore(),
     private val mealBalancePreferencesStore: MealBalancePreferencesStore = InMemoryMealBalancePreferencesStore(),
+    private val mealBalanceOverrideRepository: MealBalanceOverrideRepository? = null,
     private val savedPlaceRepository: SavedPlaceRepository? = null,
     private val locationPreferencesStore: LocationPreferencesStore = InMemoryLocationPreferencesStore(),
     private val artifactResolver: (NpuCapability.Supported) -> GemmaModelArtifact? = AiModelCatalog::findForCapability
@@ -81,14 +85,15 @@ class SettingsViewModel(
         },
         combine(
             goalRepository?.observeActiveGoalCount() ?: flowOf(0),
-            savedPlaceRepository?.observeSavedPlaces()?.map { it.size } ?: flowOf(0)
-        ) { activeGoals, savedPlaces -> activeGoals to savedPlaces }
+            savedPlaceRepository?.observeSavedPlaces()?.map { it.size } ?: flowOf(0),
+            mealBalanceOverrideRepository?.observeOverrides()?.map { it.phraseOverrides } ?: flowOf(emptyList())
+        ) { activeGoals, savedPlaces, personalRules -> Triple(activeGoals, savedPlaces, personalRules) }
     ) {
             (schedule, allowed, aiPrefs),
             downloadState,
             capability,
             prefsBundle,
-            (activeGoalCount, savedPlaceCount)
+            (activeGoalCount, savedPlaceCount, personalPlateRules)
         ->
         SettingsUiState(
             enabledReminderCount = schedule.enabledCount,
@@ -102,6 +107,7 @@ class SettingsViewModel(
             activeGoalCount = activeGoalCount,
             bundledFoodSuggestionsEnabled = prefsBundle.autocomplete.bundledCatalogEnabled,
             mealBalanceHighlightsEnabled = prefsBundle.mealBalance.highlightsEnabled,
+            personalPlateRules = personalPlateRules,
             savedPlaceCount = savedPlaceCount,
             locationsOfflineOnly = prefsBundle.osm.offlineOnly
         )
@@ -155,6 +161,13 @@ class SettingsViewModel(
         }
     }
 
+    fun onDeletePersonalPlateRule(rule: PersonalPhraseOverride) {
+        val repo = mealBalanceOverrideRepository ?: return
+        viewModelScope.launch {
+            repo.deletePhraseOverride(rule.normalizedPhrase)
+        }
+    }
+
     companion object {
         private const val STOP_TIMEOUT_MILLIS = 5_000L
 
@@ -195,6 +208,7 @@ class SettingsViewModel(
             goalRepository: GoalRepository? = null,
             autocompletePreferencesStore: AutocompletePreferencesStore = InMemoryAutocompletePreferencesStore(),
             mealBalancePreferencesStore: MealBalancePreferencesStore = InMemoryMealBalancePreferencesStore(),
+            mealBalanceOverrideRepository: MealBalanceOverrideRepository? = null,
             savedPlaceRepository: SavedPlaceRepository? = null,
             locationPreferencesStore: LocationPreferencesStore = InMemoryLocationPreferencesStore()
         ): ViewModelProvider.Factory = viewModelFactory {
@@ -209,6 +223,7 @@ class SettingsViewModel(
                     goalRepository = goalRepository,
                     autocompletePreferencesStore = autocompletePreferencesStore,
                     mealBalancePreferencesStore = mealBalancePreferencesStore,
+                    mealBalanceOverrideRepository = mealBalanceOverrideRepository,
                     savedPlaceRepository = savedPlaceRepository,
                     locationPreferencesStore = locationPreferencesStore
                 )

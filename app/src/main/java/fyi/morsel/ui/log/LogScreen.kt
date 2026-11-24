@@ -108,8 +108,13 @@ import fyi.morsel.data.LogEntry
 import fyi.morsel.data.LogItem
 import fyi.morsel.data.Origin
 import fyi.morsel.data.PlannedEntry
+import fyi.morsel.data.balance.ParsedItemBalance
+import fyi.morsel.data.balance.PlateCategory
 import fyi.morsel.data.goals.GoalEvaluation
 import fyi.morsel.data.goals.GoalPeriodStatus
+import fyi.morsel.ui.balance.DayBalanceBottomSheet
+import fyi.morsel.ui.balance.HealthyEatingPlateAboutSheet
+import fyi.morsel.ui.balance.SlotBalanceBottomSheet
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.MaxContentWidth
 import fyi.morsel.ui.common.MorselFloatingTab
@@ -156,7 +161,20 @@ data class LogCallbacks(
     val onUndoPlanAction: () -> Unit = {},
     val onDismissPlanUndo: (Long) -> Unit = {},
     val onUndoGoalDelete: () -> Unit = {},
-    val onDismissGoalUndo: (Long) -> Unit = {}
+    val onDismissGoalUndo: (Long) -> Unit = {},
+    val onApplyBalanceSpanOverride: (
+        isPlanned: Boolean,
+        item: ParsedItemBalance,
+        startIndex: Int,
+        endIndex: Int,
+        phrase: String,
+        categories: List<PlateCategory>,
+        rememberForPhrase: Boolean
+    ) -> Unit = { _, _, _, _, _, _, _ -> },
+    val onResetBalanceItemOverride: (isPlanned: Boolean, itemId: Long) -> Unit = { _, _ -> },
+    val onAnalyzeSlotBalanceWithGemma: (isPlanned: Boolean, items: List<ParsedItemBalance>) -> Unit = { _, _ -> },
+    val onCancelGemmaBalanceAnalysis: () -> Unit = {},
+    val onClearGemmaBalanceError: () -> Unit = {}
 )
 
 @OptIn(
@@ -187,6 +205,10 @@ fun LogScreen(
     val closeLogMenuCd = stringResource(R.string.action_log_menu_close_cd)
     var fabMenuExpanded by rememberSaveable { mutableStateOf(false) }
     var actionSheetPlanId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var balanceSheetDayIso by rememberSaveable { mutableStateOf<String?>(null) }
+    var balanceSheetEntryId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var balanceSheetPlanId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var showHealthyPlateAbout by rememberSaveable { mutableStateOf(false) }
 
     val dayListState = rememberLazyListState()
     val weekListState = rememberLazyListState()
@@ -571,6 +593,15 @@ fun LogScreen(
                                                 onSkipPlannedEntry = callbacks.onSkipPlannedEntry,
                                                 onDeletePlannedEntry = callbacks.onDeletePlannedEntry,
                                                 onPlanForDate = callbacks.onPlanMealForDate,
+                                                onOpenDayBalance = { date -> balanceSheetDayIso = date.toString() },
+                                                onOpenEntryBalance = { entryId ->
+                                                    callbacks.onClearGemmaBalanceError()
+                                                    balanceSheetEntryId = entryId
+                                                },
+                                                onOpenPlannedBalance = { planId ->
+                                                    callbacks.onClearGemmaBalanceError()
+                                                    balanceSheetPlanId = planId
+                                                },
                                                 modifier = Modifier.fillMaxSize()
                                             )
 
@@ -718,6 +749,92 @@ fun LogScreen(
             },
             onDismiss = { actionSheetPlanId = null }
         )
+    }
+
+    val activeDayBalance = remember(balanceSheetDayIso, uiState.daySections) {
+        val iso = balanceSheetDayIso ?: return@remember null
+        uiState.daySections.firstOrNull { it.date.toString() == iso }?.dayBalance
+    }
+    if (activeDayBalance != null) {
+        DayBalanceBottomSheet(
+            summary = activeDayBalance,
+            onOpenAbout = { showHealthyPlateAbout = true },
+            onDismiss = { balanceSheetDayIso = null }
+        )
+    }
+
+    val activeEntryBalance = remember(balanceSheetEntryId, uiState.daySections) {
+        val targetId = balanceSheetEntryId ?: return@remember null
+        uiState.daySections.firstNotNullOfOrNull { section -> section.entryBalances[targetId] }
+    }
+    if (activeEntryBalance != null) {
+        val slotTitle = activeEntryBalance.slot?.let { stringResource(it.labelRes()) }
+            ?: stringResource(R.string.meal_balance_slot_unslotted_meal)
+        SlotBalanceBottomSheet(
+            title = slotTitle,
+            summary = activeEntryBalance,
+            canAnalyzeWithGemma = uiState.canAnalyzeBalanceWithGemma,
+            isAnalyzingWithGemma = uiState.isAnalyzingBalanceWithGemma,
+            gemmaError = uiState.gemmaBalanceError,
+            onApplySpanOverride = { item, start, end, phrase, categories, rememberForPhrase ->
+                callbacks.onApplyBalanceSpanOverride(
+                    false,
+                    item,
+                    start,
+                    end,
+                    phrase,
+                    categories,
+                    rememberForPhrase
+                )
+            },
+            onResetItemOverride = { itemId -> callbacks.onResetBalanceItemOverride(false, itemId) },
+            onAnalyzeWithGemma = { callbacks.onAnalyzeSlotBalanceWithGemma(false, activeEntryBalance.parsedItems) },
+            onCancelGemmaAnalysis = callbacks.onCancelGemmaBalanceAnalysis,
+            onOpenAbout = { showHealthyPlateAbout = true },
+            onDismiss = {
+                callbacks.onCancelGemmaBalanceAnalysis()
+                balanceSheetEntryId = null
+            }
+        )
+    }
+
+    val activePlannedBalance = remember(balanceSheetPlanId, uiState.daySections) {
+        val targetId = balanceSheetPlanId ?: return@remember null
+        uiState.daySections.firstNotNullOfOrNull { section -> section.plannedBalances[targetId] }
+    }
+    if (activePlannedBalance != null) {
+        val slotTitle = activePlannedBalance.slot?.let { stringResource(it.labelRes()) }
+            ?: stringResource(R.string.meal_balance_slot_unslotted_meal)
+        SlotBalanceBottomSheet(
+            title = slotTitle,
+            summary = activePlannedBalance,
+            canAnalyzeWithGemma = uiState.canAnalyzeBalanceWithGemma,
+            isAnalyzingWithGemma = uiState.isAnalyzingBalanceWithGemma,
+            gemmaError = uiState.gemmaBalanceError,
+            onApplySpanOverride = { item, start, end, phrase, categories, rememberForPhrase ->
+                callbacks.onApplyBalanceSpanOverride(
+                    true,
+                    item,
+                    start,
+                    end,
+                    phrase,
+                    categories,
+                    rememberForPhrase
+                )
+            },
+            onResetItemOverride = { itemId -> callbacks.onResetBalanceItemOverride(true, itemId) },
+            onAnalyzeWithGemma = { callbacks.onAnalyzeSlotBalanceWithGemma(true, activePlannedBalance.parsedItems) },
+            onCancelGemmaAnalysis = callbacks.onCancelGemmaBalanceAnalysis,
+            onOpenAbout = { showHealthyPlateAbout = true },
+            onDismiss = {
+                callbacks.onCancelGemmaBalanceAnalysis()
+                balanceSheetPlanId = null
+            }
+        )
+    }
+
+    if (showHealthyPlateAbout) {
+        HealthyEatingPlateAboutSheet(onDismiss = { showHealthyPlateAbout = false })
     }
 }
 

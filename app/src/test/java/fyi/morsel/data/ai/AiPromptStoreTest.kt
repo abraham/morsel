@@ -4,6 +4,7 @@ import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.PlannedEntry
 import fyi.morsel.data.PlannedEntryItem
+import fyi.morsel.data.balance.PlateCategory
 import fyi.morsel.data.shopping.ShoppingCategory
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -75,7 +76,9 @@ class AiPromptStoreTest {
             ShoppingListAiPrompt.systemInstruction(store),
             ShoppingListAiPrompt.userPrompt(store, plans),
             GoalAiPrompt.systemInstruction(store, today),
-            GoalAiPrompt.userPrompt(store, "cook dinner 4 times a week")
+            GoalAiPrompt.userPrompt(store, "cook dinner 4 times a week"),
+            MealBalanceAiPrompt.systemInstruction(store),
+            MealBalanceAiPrompt.userPrompt(store, "Bibimbap", ItemType.FOOD)
         )
 
         for (prompt in rendered) {
@@ -90,6 +93,10 @@ class AiPromptStoreTest {
         val shoppingSystem = ShoppingListAiPrompt.systemInstruction(store)
         for (category in ShoppingCategory.entries) {
             assertTrue("Missing shopping category ${category.name}", shoppingSystem.contains(category.name))
+        }
+        val balanceSystem = MealBalanceAiPrompt.systemInstruction(store)
+        for (category in PlateCategory.entries) {
+            assertTrue("Missing plate category ${category.name}", balanceSystem.contains(category.name))
         }
         assertTrue(GoalAiPrompt.systemInstruction(store, today).contains("2026-11-22"))
         assertTrue(GoalAiPrompt.userPrompt(store, "no takeout").contains("no takeout"))

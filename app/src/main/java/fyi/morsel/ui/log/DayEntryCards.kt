@@ -106,7 +106,8 @@ internal fun PlannedDayEntryCard(
     onSkip: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
-    slotBalance: SlotBalanceSummary? = null
+    slotBalance: SlotBalanceSummary? = null,
+    onInspectBalance: (() -> Unit)? = null
 ) {
     val slotLabel = stringResource(plan.slot.labelRes())
     val formattedTime = DateTimeFormatting.formatLocalTime(plan.effectiveTime, is24Hour = is24Hour, locale = locale)
@@ -250,7 +251,7 @@ internal fun PlannedDayEntryCard(
                         }
                     }
                     if (slotBalance != null) {
-                        SlotBalanceHintRow(summary = slotBalance)
+                        SlotBalanceHintRow(summary = slotBalance, onClick = onInspectBalance)
                     }
                 }
 
@@ -369,7 +370,8 @@ internal fun SwipeableDayEntryCard(
     onAddItem: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
-    slotBalance: SlotBalanceSummary? = null
+    slotBalance: SlotBalanceSummary? = null,
+    onInspectBalance: (() -> Unit)? = null
 ) {
     val dismissState = rememberSwipeToDismissBoxState()
     val singleItem = entry.items.singleOrNull()
@@ -425,6 +427,7 @@ internal fun SwipeableDayEntryCard(
                 addItemLabel = addItemLabel,
                 imageLoader = imageLoader,
                 slotBalance = slotBalance,
+                onInspectBalance = onInspectBalance,
                 onClick = onClick,
                 onAddItem = onAddItem,
                 onDelete = onDelete
@@ -442,6 +445,7 @@ private fun LoggedEntryCardContent(
     addItemLabel: String,
     imageLoader: ImageLoader?,
     slotBalance: SlotBalanceSummary?,
+    onInspectBalance: (() -> Unit)?,
     onClick: () -> Unit,
     onAddItem: () -> Unit,
     onDelete: () -> Unit
@@ -514,7 +518,7 @@ private fun LoggedEntryCardContent(
         }
 
         if (slotBalance != null) {
-            SlotBalanceHintRow(summary = slotBalance)
+            SlotBalanceHintRow(summary = slotBalance, onClick = onInspectBalance)
         }
 
         if (hasFooter) {

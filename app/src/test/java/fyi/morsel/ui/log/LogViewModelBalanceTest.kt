@@ -11,9 +11,16 @@ import fyi.morsel.data.NewItemInput
 import fyi.morsel.data.PlannedEntryRepository
 import fyi.morsel.data.PlannedItemInput
 import fyi.morsel.data.RecordingTransactionRunner
+import fyi.morsel.data.ai.MealBalanceAiParser
+import fyi.morsel.data.ai.MealBalanceAiResult
 import fyi.morsel.data.balance.DayBalanceTier
+import fyi.morsel.data.balance.FakeMealBalanceDao
 import fyi.morsel.data.balance.InMemoryMealBalancePreferencesStore
 import fyi.morsel.data.balance.MealBalanceEngine
+import fyi.morsel.data.balance.MealBalanceOverrideRepository
+import fyi.morsel.data.balance.ParseSource
+import fyi.morsel.data.balance.ParsedFoodSpan
+import fyi.morsel.data.balance.PlateCategory
 import fyi.morsel.data.balance.PlateSection
 import fyi.morsel.data.balance.SlotBalanceStatus
 import fyi.morsel.ui.MainDispatcherRule
@@ -155,5 +162,91 @@ class LogViewModelBalanceTest {
         advanceUntilIdle()
         assertNull(editorVm.uiState.value.liveBalanceSummary)
         assertNull(planVm.uiState.value.liveBalanceSummary)
+    }
+
+    @Test
+    fun logViewModel_appliesManualPhraseOverridesResetsAndRunsGemmaAnalysis() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val clock = MutableClock(Instant.parse("2026-11-23T12:30:00Z"), ZoneOffset.UTC)
+        val today = LocalDate.of(2026, 11, 23)
+        val entryDao = FakeEntryDao()
+        val txRunner = RecordingTransactionRunner()
+        val entryRepo = EntryRepository(entryDao, txRunner, clock)
+        val overrideRepo = MealBalanceOverrideRepository(FakeMealBalanceDao(), txRunner, clock)
+        val engine = MealBalanceEngine(computationDispatcher = dispatcher)
+        val fakeAi = object : MealBalanceAiParser {
+            override suspend fun isAvailable(): Boolean = true
+            override suspend fun parse(description: String, itemType: ItemType): MealBalanceAiResult =
+                MealBalanceAiResult.Success(
+                    listOf(
+                        ParsedFoodSpan(
+                            startIndex = 0,
+                            endIndex = description.length,
+                            text = description,
+                            normalizedPhrase = description.lowercase(),
+                            categories = listOf(PlateCategory.VEGETABLES, PlateCategory.HEALTHY_PROTEIN),
+                            source = ParseSource.ON_DEVICE_AI
+                        )
+                    )
+                )
+        }
+
+        val lunchId = entryRepo.createEntry(
+            slot = EntrySlot.LUNCH,
+            consumedAt = Instant.parse("2026-11-23T12:00:00Z"),
+            items = listOf(NewItemInput(ItemType.FOOD, description = "Toast, spinach, and chicken"))
+        )
+        val dinnerId = entryRepo.createEntry(
+            slot = EntrySlot.DINNER,
+            consumedAt = Instant.parse("2026-11-23T18:00:00Z"),
+            items = listOf(NewItemInput(ItemType.FOOD, description = "Grandma's mystery stew"))
+        )
+
+        val vm = LogViewModel(
+            entryRepository = entryRepo,
+            mealBalanceEngine = engine,
+            mealBalanceOverrideRepository = overrideRepo,
+            mealBalanceAiParser = fakeAi,
+            clock = clock,
+            zoneId = ZoneOffset.UTC,
+            locale = Locale.US,
+            computationDispatcher = dispatcher
+        )
+        val collectJob = backgroundScope.launch { vm.uiState.collect() }
+        advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.canAnalyzeBalanceWithGemma)
+        val initialLunch = vm.uiState.value.daySections.single().entryBalances.getValue(lunchId)
+        assertEquals(SlotBalanceStatus.PARTIAL, initialLunch.status)
+
+        // Personal phrase override turns "Toast" into WHOLE_GRAINS -> Lunch becomes BALANCED.
+        val lunchItem = initialLunch.parsedItems.single()
+        val toastSpan = lunchItem.spans.first { it.text == "Toast" }
+        vm.applyBalanceSpanOverride(
+            isPlanned = false,
+            item = lunchItem,
+            startIndex = toastSpan.startIndex,
+            endIndex = toastSpan.endIndex,
+            phrase = toastSpan.text,
+            categories = listOf(PlateCategory.WHOLE_GRAINS),
+            rememberForPhrase = true
+        )
+        advanceUntilIdle()
+        val updatedLunch = vm.uiState.value.daySections.single().entryBalances.getValue(lunchId)
+        assertEquals(SlotBalanceStatus.BALANCED, updatedLunch.status)
+
+        // Running Gemma analysis classifies the mystery stew and persists ON_DEVICE_AI override.
+        val initialDinner = vm.uiState.value.daySections.single().entryBalances.getValue(dinnerId)
+        assertEquals(SlotBalanceStatus.UNCLASSIFIED, initialDinner.status)
+        vm.analyzeSlotBalanceWithGemma(isPlanned = false, items = initialDinner.parsedItems)
+        advanceUntilIdle()
+        val analyzedDinner = vm.uiState.value.daySections.single().entryBalances.getValue(dinnerId)
+        assertEquals(SlotBalanceStatus.PARTIAL, analyzedDinner.status)
+        assertEquals(
+            setOf(PlateSection.VEGETABLES_AND_FRUITS, PlateSection.HEALTHY_PROTEIN),
+            analyzedDinner.coveredSections
+        )
+
+        collectJob.cancel()
     }
 }

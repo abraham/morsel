@@ -30,8 +30,10 @@ import fyi.morsel.data.autocomplete.FoodAutocompleteSurface
 import fyi.morsel.data.balance.InMemoryMealBalancePreferencesStore
 import fyi.morsel.data.balance.MealBalanceCalculator
 import fyi.morsel.data.balance.MealBalanceEngine
+import fyi.morsel.data.balance.MealBalanceOverrideRepository
 import fyi.morsel.data.balance.MealBalancePreferencesStore
 import fyi.morsel.data.balance.SlotBalanceSummary
+import fyi.morsel.data.balance.StoredMealBalanceOverrides
 import fyi.morsel.data.photo.PhotoStore
 import fyi.morsel.data.photo.fitPhotos
 import fyi.morsel.data.signals.AiPrefillOutcome
@@ -173,6 +175,7 @@ class EditorViewModel(
     private val foodAutocompleteRepository: FoodAutocompleteRepository? = null,
     private val mealBalanceEngine: MealBalanceEngine? = null,
     private val mealBalancePreferencesStore: MealBalancePreferencesStore = InMemoryMealBalancePreferencesStore(),
+    private val mealBalanceOverrideRepository: MealBalanceOverrideRepository? = null,
     private val computationDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) : ViewModel() {
     private val draftController = EditorDraftController(
@@ -296,15 +299,17 @@ class EditorViewModel(
                     )
                 }.distinctUntilChanged().debounce(LIVE_BALANCE_DEBOUNCE_MS),
                 mealBalancePreferencesStore.preferences,
-                engine.parser
-            ) { (slot, items, isLoading), prefs, parser ->
+                engine.parser,
+                mealBalanceOverrideRepository?.observeOverrides() ?: flowOf(StoredMealBalanceOverrides())
+            ) { (slot, items, isLoading), prefs, parser, storedOverrides ->
                 if (!prefs.highlightsEnabled || isLoading || items.all { it.second.isBlank() }) {
                     null
                 } else {
+                    val overrides = storedOverrides.phraseOnly()
                     val parsed = items
                         .filter { it.second.isNotBlank() }
                         .map { (type, description) ->
-                            parser.parseItem(description = description, itemType = type)
+                            parser.parseItem(description = description, itemType = type, overrides = overrides)
                         }
                     MealBalanceCalculator.evaluateSlot(slot = slot, parsedItems = parsed)
                 }
@@ -1275,7 +1280,8 @@ class EditorViewModel(
             signalEventCollector: SignalEventCollector = NoOpSignalEventCollector,
             foodAutocompleteRepository: FoodAutocompleteRepository? = null,
             mealBalanceEngine: MealBalanceEngine? = null,
-            mealBalancePreferencesStore: MealBalancePreferencesStore = InMemoryMealBalancePreferencesStore()
+            mealBalancePreferencesStore: MealBalancePreferencesStore = InMemoryMealBalancePreferencesStore(),
+            mealBalanceOverrideRepository: MealBalanceOverrideRepository? = null
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 EditorViewModel(
@@ -1299,7 +1305,8 @@ class EditorViewModel(
                     signalEventCollector = signalEventCollector,
                     foodAutocompleteRepository = foodAutocompleteRepository,
                     mealBalanceEngine = mealBalanceEngine,
-                    mealBalancePreferencesStore = mealBalancePreferencesStore
+                    mealBalancePreferencesStore = mealBalancePreferencesStore,
+                    mealBalanceOverrideRepository = mealBalanceOverrideRepository
                 )
             }
         }

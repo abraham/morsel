@@ -20,7 +20,9 @@ enum class AiPromptAsset(val fileName: String) {
     SHOPPING_LIST_SYSTEM("shopping_list_system.txt"),
     SHOPPING_LIST_USER("shopping_list_user.txt"),
     GOAL_SYSTEM("goal_system.txt"),
-    GOAL_USER("goal_user.txt");
+    GOAL_USER("goal_user.txt"),
+    MEAL_BALANCE_SYSTEM("meal_balance_system.txt"),
+    MEAL_BALANCE_USER("meal_balance_user.txt");
 
     val assetPath: String
         get() = "$PROMPTS_ASSET_DIR/$fileName"

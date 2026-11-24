@@ -21,12 +21,14 @@ import fyi.morsel.data.ai.AssetAiPromptStore
 import fyi.morsel.data.ai.DefaultNpuCapabilityDetector
 import fyi.morsel.data.ai.GemmaEngineSession
 import fyi.morsel.data.ai.GemmaGoalParser
+import fyi.morsel.data.ai.GemmaMealBalanceParser
 import fyi.morsel.data.ai.GemmaMealPlanParser
 import fyi.morsel.data.ai.GemmaModelDownloader
 import fyi.morsel.data.ai.GemmaPhotoAnalyzer
 import fyi.morsel.data.ai.GemmaShoppingListOrganizer
 import fyi.morsel.data.ai.GoalAiParser
 import fyi.morsel.data.ai.LiteRtLmPhotoInferenceBackend
+import fyi.morsel.data.ai.MealBalanceAiParser
 import fyi.morsel.data.ai.MealPlanAiParser
 import fyi.morsel.data.ai.NpuCapabilityDetector
 import fyi.morsel.data.ai.NpuRuntimeLibraryDirectory
@@ -40,6 +42,7 @@ import fyi.morsel.data.autocomplete.FoodCatalogSource
 import fyi.morsel.data.autocomplete.RoomPersonalFoodHistorySource
 import fyi.morsel.data.autocomplete.SharedPreferencesAutocompletePreferencesStore
 import fyi.morsel.data.balance.MealBalanceEngine
+import fyi.morsel.data.balance.MealBalanceOverrideRepository
 import fyi.morsel.data.balance.MealBalancePreferencesStore
 import fyi.morsel.data.balance.SharedPreferencesMealBalancePreferencesStore
 import fyi.morsel.data.db.DatabaseKeyProvider
@@ -104,7 +107,8 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
         val signalEventRepository: SignalEventRepository,
         val shoppingListRepository: ShoppingListRepository,
         val goalRepository: GoalRepository,
-        val foodAutocompleteRepository: FoodAutocompleteRepository
+        val foodAutocompleteRepository: FoodAutocompleteRepository,
+        val mealBalanceOverrideRepository: MealBalanceOverrideRepository
     )
 
     private val databaseLock = Any()
@@ -190,6 +194,11 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             preferencesStore = autocompletePreferencesStore,
             clock = clock
         )
+        val mealBalanceOverrides = MealBalanceOverrideRepository(
+            mealBalanceDao = db.mealBalanceDao(),
+            transactionRunner = transactionRunner,
+            clock = clock
+        )
         return DatabaseGraph(
             database = db,
             entryRepository = entries,
@@ -199,7 +208,8 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             signalEventRepository = signalEvents,
             shoppingListRepository = shoppingList,
             goalRepository = goals,
-            foodAutocompleteRepository = foodAutocomplete
+            foodAutocompleteRepository = foodAutocomplete,
+            mealBalanceOverrideRepository = mealBalanceOverrides
         )
     }
 
@@ -229,6 +239,9 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
 
     val foodAutocompleteRepository: FoodAutocompleteRepository
         get() = getOrCreateDatabaseGraph().foodAutocompleteRepository
+
+    val mealBalanceOverrideRepository: MealBalanceOverrideRepository
+        get() = getOrCreateDatabaseGraph().mealBalanceOverrideRepository
 
     val foodCatalogSource: FoodCatalogSource by lazy {
         BundledAssetFoodCatalogSource(appContext)
@@ -399,6 +412,10 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
         GemmaGoalParser(session = gemmaEngineSession, promptStore = aiPromptStore)
     }
 
+    val mealBalanceAiParser: MealBalanceAiParser by lazy {
+        GemmaMealBalanceParser(session = gemmaEngineSession, promptStore = aiPromptStore)
+    }
+
     val storage = EncryptedStorage(
         openDatabase = { database.openHelper.writableDatabase },
         loadPhotoKeys = { photoCipher.warmUp() },
@@ -459,6 +476,7 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             autocompletePreferencesStore = autocompletePreferencesStore,
             mealBalanceEngine = mealBalanceEngine,
             mealBalancePreferencesStore = mealBalancePreferencesStore,
+            mealBalanceOverrideRepository = dbGraph.mealBalanceOverrideRepository,
             signalsPreferencesStore = signalsPreferencesStore,
             signalEventCollector = signalEventCollector,
             photoStore = photoStore,
@@ -476,6 +494,7 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             mealPlanAiParser = mealPlanAiParser,
             shoppingListAiOrganizer = shoppingListAiOrganizer,
             goalAiParser = goalAiParser,
+            mealBalanceAiParser = mealBalanceAiParser,
             aiDownloadScope = applicationScope,
             clock = clock
         )
