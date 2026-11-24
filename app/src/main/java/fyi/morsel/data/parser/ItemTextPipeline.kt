@@ -104,6 +104,36 @@ class ItemTextPipeline(private val catalogIndexProvider: () -> UnifiedFoodCatalo
         )
     )
 
+    /**
+     * Infers [ItemType.DRINK] when every parsed clause in [rawText] resolves to a drink via the
+     * unified catalog index or deterministic rules; otherwise defaults to [ItemType.FOOD].
+     */
+    fun inferItemType(rawText: String): ItemType {
+        val parsed = parseFull(rawText, itemType = ItemType.FOOD)
+        val nonEmptyClauses = parsed.clauses.filter { it.normalizedFood.isNotEmpty() }
+        if (nonEmptyClauses.isEmpty()) return ItemType.FOOD
+        val catalog = catalogIndexProvider()
+        val allDrink = nonEmptyClauses.all { clause ->
+            val clauseSpans = parsed.resolvedSpans.filter { span ->
+                span.span.startIndex >= clause.foodSpan.startIndex &&
+                    span.span.endIndex <= clause.foodSpan.endIndex
+            }
+            if (clauseSpans.isNotEmpty()) {
+                clauseSpans.all { it.inferredType == ItemType.DRINK }
+            } else {
+                val catalogMatch = catalog.lookupItem(
+                    normalized = clause.normalizedFood,
+                    dedupKey = clause.dedupKey,
+                    preferredType = null
+                )
+                val inferred = catalogMatch?.type
+                    ?: FoodRuleClassifier.classifyPhrase(clause.normalizedFood, ItemType.FOOD)?.inferredType
+                inferred == ItemType.DRINK
+            }
+        }
+        return if (allDrink) ItemType.DRINK else ItemType.FOOD
+    }
+
     private fun parseActiveClauseMode(raw: String, itemType: ItemType, cursorOffset: Int?): ParsedItemText {
         val active = computeActiveSliceFields(raw, cursorOffset)
         return ParsedItemText(

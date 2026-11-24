@@ -4,6 +4,9 @@ import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.Origin
 import fyi.morsel.data.ParseConfidence
+import fyi.morsel.data.ai.AiJsonResponseParser.booleanOrNull
+import fyi.morsel.data.ai.AiJsonResponseParser.intOrNull
+import fyi.morsel.data.ai.AiJsonResponseParser.stringOrNull
 import fyi.morsel.data.goals.GoalCategory
 import fyi.morsel.data.goals.GoalInput
 import fyi.morsel.data.goals.GoalOperator
@@ -14,14 +17,9 @@ import fyi.morsel.data.goals.GoalTitleGenerator
 import fyi.morsel.data.goals.ParsedGoalDraft
 import java.time.LocalDate
 import java.util.Locale
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.intOrNull
 
 sealed interface GoalAiParseResult {
     data class Success(val draft: ParsedGoalDraft) : GoalAiParseResult
@@ -50,10 +48,8 @@ object GoalAiPrompt {
 }
 
 object GoalAiResponseParser {
-    private val json = Json { isLenient = true }
-
     fun parse(rawOutput: String, today: LocalDate): GoalAiParseResult {
-        val obj = extractJsonObject(rawOutput) ?: return GoalAiParseResult.Failed
+        val obj = AiJsonResponseParser.extractJsonObject(rawOutput) ?: return GoalAiParseResult.Failed
         val category = obj.stringOrNull("category")?.let { enumOrNull<GoalCategory>(it) }
             ?: return GoalAiParseResult.Failed
         val operator = obj.stringOrNull("operator")?.let { enumOrNull<GoalOperator>(it) } ?: GoalOperator.AT_LEAST
@@ -162,30 +158,6 @@ object GoalAiResponseParser {
         }
     }
 
-    private fun extractJsonObject(rawOutput: String): JsonObject? {
-        val trimmed = stripCodeFence(rawOutput.trim())
-        tryParseObject(trimmed)?.let { return it }
-        val start = trimmed.indexOf('{')
-        val end = trimmed.lastIndexOf('}')
-        if (start < 0 || end <= start) return null
-        return tryParseObject(trimmed.substring(start, end + 1))
-    }
-
-    private fun tryParseObject(text: String): JsonObject? = try {
-        json.parseToJsonElement(text) as? JsonObject
-    } catch (_: Exception) {
-        null
-    }
-
-    private fun stripCodeFence(text: String): String {
-        if (!text.startsWith("```")) return text
-        val firstNewline = text.indexOf('\n')
-        if (firstNewline < 0) return text
-        val withoutOpening = text.substring(firstNewline + 1)
-        val closing = withoutOpening.lastIndexOf("```")
-        return if (closing >= 0) withoutOpening.substring(0, closing).trim() else withoutOpening.trim()
-    }
-
     private fun parseDateOrNull(raw: String): LocalDate? = try {
         LocalDate.parse(raw.trim())
     } catch (_: Exception) {
@@ -195,23 +167,5 @@ object GoalAiResponseParser {
     private inline fun <reified T : Enum<T>> enumOrNull(raw: String): T? {
         val normalized = raw.trim().uppercase(Locale.ROOT).replace(' ', '_').replace('-', '_')
         return enumValues<T>().firstOrNull { it.name == normalized }
-    }
-
-    private fun JsonObject.stringOrNull(key: String): String? {
-        val element = this[key] ?: return null
-        if (element is JsonNull) return null
-        return (element as? JsonPrimitive)?.contentOrNull?.takeUnless { it.equals("null", ignoreCase = true) }
-    }
-
-    private fun JsonObject.intOrNull(key: String): Int? {
-        val element = this[key] ?: return null
-        if (element is JsonNull) return null
-        return (element as? JsonPrimitive)?.intOrNull
-    }
-
-    private fun JsonObject.booleanOrNull(key: String): Boolean? {
-        val element = this[key] ?: return null
-        if (element is JsonNull) return null
-        return (element as? JsonPrimitive)?.booleanOrNull
     }
 }

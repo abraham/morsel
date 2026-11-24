@@ -2,6 +2,7 @@ package fyi.morsel.data.balance
 
 import fyi.morsel.data.autocomplete.FoodCatalogSource
 import fyi.morsel.data.parser.FoodCatalogRegistry
+import fyi.morsel.data.parser.ItemTextPipeline
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,6 +28,8 @@ class MealBalanceEngine(
         ),
         initialParser = initialParser
     )
+
+    val pipeline: ItemTextPipeline = ItemTextPipeline(catalogRegistry)
 
     private val _parser = MutableStateFlow(initialParser)
     val parser: StateFlow<MealBalanceParser> = _parser.asStateFlow()

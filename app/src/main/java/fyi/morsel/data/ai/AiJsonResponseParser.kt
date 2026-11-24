@@ -5,7 +5,12 @@ import fyi.morsel.data.parser.TextSpan
 import java.util.Locale
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 
 /**
  * Shared lenient JSON extraction utilities for Tier 2 on-device Gemma response parsers.
@@ -64,6 +69,37 @@ object AiJsonResponseParser {
     } catch (_: Exception) {
         null
     }
+
+    /** Removes matching surrounding straight or curly quotes from an AI-returned string field. */
+    fun stripMatchingQuotes(raw: String): String {
+        var cleaned = raw.trim()
+        while (cleaned.length >= 2 && isMatchingQuotePair(cleaned.first(), cleaned.last())) {
+            cleaned = cleaned.substring(1, cleaned.length - 1).trim()
+        }
+        return cleaned
+    }
+
+    fun JsonObject.stringOrNull(key: String): String? {
+        val element = this[key] ?: return null
+        if (element is JsonNull) return null
+        return (element as? JsonPrimitive)?.contentOrNull?.takeUnless { it.equals("null", ignoreCase = true) }
+    }
+
+    fun JsonObject.intOrNull(key: String): Int? {
+        val element = this[key] ?: return null
+        if (element is JsonNull) return null
+        return (element as? JsonPrimitive)?.intOrNull
+    }
+
+    fun JsonObject.booleanOrNull(key: String): Boolean? {
+        val element = this[key] ?: return null
+        if (element is JsonNull) return null
+        return (element as? JsonPrimitive)?.booleanOrNull
+    }
+
+    private fun isMatchingQuotePair(first: Char, last: Char): Boolean = (first == '"' && last == '"') ||
+        (first == '\'' && last == '\'') ||
+        (first == '\u201C' && last == '\u201D')
 
     private val DEFAULT_ARRAY_WRAPPER_KEYS = listOf("items", "spans")
 }

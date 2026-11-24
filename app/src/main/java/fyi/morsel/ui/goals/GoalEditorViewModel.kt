@@ -38,6 +38,7 @@ import fyi.morsel.data.goals.GoalsEvaluator
 import fyi.morsel.data.goals.PlateBalanceGoalRuleType
 import fyi.morsel.data.goals.PlateBalanceGoalSpec
 import fyi.morsel.data.notifications.MealReminderStore
+import fyi.morsel.data.parser.ItemTextPipeline
 import fyi.morsel.data.signals.GoalCreationSource
 import fyi.morsel.data.signals.GoalStatusChangeAction
 import fyi.morsel.data.signals.NoOpSignalEventCollector
@@ -304,7 +305,11 @@ class GoalEditorViewModel(
         val today = clock.instant().atZone(zoneId).toLocalDate()
         viewModelScope.launch {
             val parsed = withContext(computationDispatcher) {
-                GoalTextParser.parse(phrase, today)
+                GoalTextParser.parse(
+                    rawInput = phrase,
+                    today = today,
+                    pipeline = mealBalanceEngine?.pipeline ?: ItemTextPipeline()
+                )
             }
             if (parsed.confidence == ParseConfidence.LOW) {
                 _uiState.update { it.copy(quickInputConfidence = ParseConfidence.LOW) }

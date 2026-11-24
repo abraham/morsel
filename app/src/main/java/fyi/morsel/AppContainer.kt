@@ -65,6 +65,7 @@ import fyi.morsel.data.osm.OsmPolicy
 import fyi.morsel.data.osm.OsmSettings
 import fyi.morsel.data.osm.UrlConnectionOsmTransport
 import fyi.morsel.data.parser.FoodCatalogRegistry
+import fyi.morsel.data.parser.ItemTextPipeline
 import fyi.morsel.data.photo.MorselImageLoader
 import fyi.morsel.data.photo.PhotoStore
 import fyi.morsel.data.photo.TinkStreamingPhotoCipher
@@ -250,6 +251,10 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
 
     val foodCatalogRegistry: FoodCatalogRegistry by lazy {
         FoodCatalogRegistry(catalogSource = foodCatalogSource)
+    }
+
+    val itemTextPipeline: ItemTextPipeline by lazy {
+        ItemTextPipeline(foodCatalogRegistry)
     }
 
     val autocompletePreferencesStore: AutocompletePreferencesStore by lazy {

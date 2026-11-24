@@ -62,6 +62,30 @@ class GoalTextParserTest {
     }
 
     @Test
+    fun infersDrinkFilterFromUnifiedPipelineForMultiWordAndSpecialtyDrinks() {
+        val drinkPhrases = listOf(
+            "cold brew at most once a day",
+            "oat milk latte max 2 times a week",
+            "sparkling water at least 3 times a day",
+            "kombucha at most twice a week",
+            "caffeine at most once a day"
+        )
+        for (phrase in drinkPhrases) {
+            val parsed = GoalTextParser.parse(phrase, today)
+            assertEquals(
+                "Expected KEYWORD_FREQUENCY for '$phrase'",
+                GoalCategory.KEYWORD_FREQUENCY,
+                parsed.input.category
+            )
+            assertEquals("Expected DRINK filter for '$phrase'", ItemType.DRINK, parsed.input.itemTypeFilter)
+        }
+
+        val food = GoalTextParser.parse("avocado at least 3 times a week", today)
+        assertEquals(GoalCategory.KEYWORD_FREQUENCY, food.input.category)
+        assertNull(food.input.itemTypeFilter)
+    }
+
+    @Test
     fun returnsLowConfidenceWithoutHallucinatingOnAmbiguousPhrases() {
         val ambiguous = GoalTextParser.parse("eat healthier", today)
         assertEquals(ParseConfidence.LOW, ambiguous.confidence)

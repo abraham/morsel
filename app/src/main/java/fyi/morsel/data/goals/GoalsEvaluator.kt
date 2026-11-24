@@ -11,6 +11,7 @@ import fyi.morsel.data.balance.MealBalanceOverrides
 import fyi.morsel.data.balance.MealBalanceParser
 import fyi.morsel.data.notifications.MealReminderSchedule
 import fyi.morsel.data.notifications.MealReminderSlot
+import fyi.morsel.data.parser.TextNormalizer
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -662,7 +663,6 @@ object GoalsEvaluator {
 
     private fun countKeywordFrequency(goal: Goal, entries: List<ProjectedGoalEntry>): Int {
         val keyword = goal.keyword?.trim()?.takeIf { it.isNotEmpty() } ?: return 0
-        val regex = Regex("(?i)(?<![\\p{L}\\p{Nd}])${Regex.escape(keyword)}(?![\\p{L}\\p{Nd}])")
         val typeFilter = goal.itemTypeFilter
 
         val matchingEntries = ArrayList<ProjectedGoalEntry>()
@@ -673,7 +673,7 @@ object GoalsEvaluator {
             } else {
                 projected.entry.items.filter { it.type == typeFilter }
             }
-            val matched = items.count { regex.containsMatchIn(it.description) }
+            val matched = items.count { TextNormalizer.containsPhraseMatch(it.description, keyword) }
             if (matched > 0) {
                 matchingEntries += projected
                 matchingItems += matched

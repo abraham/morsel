@@ -1,11 +1,8 @@
 package fyi.morsel.data.ai
 
 import fyi.morsel.data.ItemType
+import fyi.morsel.data.ai.AiJsonResponseParser.stringOrNull
 import java.util.Locale
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 
 object PhotoAnalysisPrompt {
     suspend fun systemInstruction(promptStore: AiPromptStore, locale: Locale): String {
@@ -27,14 +24,13 @@ object PhotoAnalysisPrompt {
 object PhotoAnalysisParser {
     const val MAX_DESCRIPTION_LENGTH = 160
     private val WHITESPACE_REGEX = Regex("\\s+")
-    private val json = Json { isLenient = true }
 
     fun parse(rawOutput: String): PhotoAnalysisResult {
-        val jsonObject = extractJsonObject(rawOutput) ?: return PhotoAnalysisResult.Failed
-        val rawDescription = (jsonObject["description"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        val jsonObject = AiJsonResponseParser.extractJsonObject(rawOutput) ?: return PhotoAnalysisResult.Failed
+        val rawDescription = jsonObject.stringOrNull("description").orEmpty()
         val description = sanitizeDescription(rawDescription)
-        val itemType = parseItemType((jsonObject["itemType"] as? JsonPrimitive)?.contentOrNull)
-        val confidence = parseConfidence((jsonObject["confidence"] as? JsonPrimitive)?.contentOrNull)
+        val itemType = parseItemType(jsonObject.stringOrNull("itemType"))
+        val confidence = parseConfidence(jsonObject.stringOrNull("confidence"))
 
         if (description.isEmpty()) {
             return PhotoAnalysisResult.NoFoodDetected
@@ -49,51 +45,14 @@ object PhotoAnalysisParser {
         )
     }
 
-    private fun extractJsonObject(rawOutput: String): JsonObject? {
-        val trimmed = stripCodeFence(rawOutput.trim())
-        val direct = tryParseObject(trimmed)
-        if (direct != null) return direct
-
-        val start = trimmed.indexOf('{')
-        val end = trimmed.lastIndexOf('}')
-        if (start < 0 || end <= start) return null
-        return tryParseObject(trimmed.substring(start, end + 1))
-    }
-
-    private fun tryParseObject(text: String): JsonObject? = try {
-        json.parseToJsonElement(text) as? JsonObject
-    } catch (_: Exception) {
-        null
-    }
-
-    private fun stripCodeFence(text: String): String {
-        if (!text.startsWith("```")) return text
-        val firstNewline = text.indexOf('\n')
-        if (firstNewline < 0) return text
-        val withoutOpening = text.substring(firstNewline + 1)
-        val closingIndex = withoutOpening.lastIndexOf("```")
-        return if (closingIndex >= 0) {
-            withoutOpening.substring(0, closingIndex).trim()
-        } else {
-            withoutOpening.trim()
-        }
-    }
-
     private fun sanitizeDescription(raw: String): String {
-        var cleaned = raw.trim()
-        while (cleaned.length >= 2 && isMatchingQuotePair(cleaned.first(), cleaned.last())) {
-            cleaned = cleaned.substring(1, cleaned.length - 1).trim()
-        }
+        var cleaned = AiJsonResponseParser.stripMatchingQuotes(raw)
         cleaned = cleaned.replace(WHITESPACE_REGEX, " ").trim()
         if (cleaned.length > MAX_DESCRIPTION_LENGTH) {
             cleaned = cleaned.take(MAX_DESCRIPTION_LENGTH).trimEnd()
         }
         return cleaned
     }
-
-    private fun isMatchingQuotePair(first: Char, last: Char): Boolean = (first == '"' && last == '"') ||
-        (first == '\'' && last == '\'') ||
-        (first == '\u201C' && last == '\u201D')
 
     private fun parseItemType(raw: String?): ItemType? = when (raw?.trim()?.uppercase(Locale.ROOT)) {
         "FOOD" -> ItemType.FOOD

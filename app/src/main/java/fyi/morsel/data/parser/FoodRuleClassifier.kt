@@ -128,9 +128,10 @@ object FoodRuleClassifier {
     )
 
     private val BEVERAGES_WORDS = setOf(
-        "americano", "beer", "beverage", "cappuccino", "chai", "cider", "coffee", "cola", "drink",
-        "espresso", "juice", "kombucha", "latte", "lemonade", "matcha", "mocha", "seltzer",
-        "smoothie", "soda", "tea", "water", "wine"
+        "alcohol", "americano", "beer", "beverage", "caffeine", "cappuccino", "chai", "cider",
+        "cocktail", "cocktails", "coffee", "cola", "drink", "espresso", "juice", "kombucha",
+        "latte", "lemonade", "matcha", "mocha", "seltzer", "smoothie", "soda", "tea", "water",
+        "wine"
     )
 
     /**
