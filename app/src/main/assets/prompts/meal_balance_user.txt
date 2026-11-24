@@ -1,0 +1,2 @@
+Type: {{itemType}}
+Description: {{description}}

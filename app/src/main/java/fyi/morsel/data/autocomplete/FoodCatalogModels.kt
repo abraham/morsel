@@ -2,6 +2,7 @@ package fyi.morsel.data.autocomplete
 
 import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.ItemType
+import fyi.morsel.data.balance.PlateCategory
 import fyi.morsel.data.shopping.ShoppingCategory
 import java.time.Instant
 import kotlinx.coroutines.CancellationException
@@ -18,7 +19,8 @@ data class FoodCatalogItem(
     val shoppingCategory: ShoppingCategory,
     val typicalSlots: Set<EntrySlot> = emptySet(),
     val isIngredient: Boolean = false,
-    val popularityTier: Int = 2
+    val popularityTier: Int = 2,
+    val plateCategories: List<PlateCategory> = emptyList()
 )
 
 /**

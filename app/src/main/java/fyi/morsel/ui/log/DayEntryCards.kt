@@ -72,7 +72,14 @@ import fyi.morsel.data.Origin
 import fyi.morsel.data.PlannedEntry
 import fyi.morsel.data.PlannedEntryItem
 import fyi.morsel.data.PlannedEntryStatus
+import fyi.morsel.data.balance.ParsedItemBalance
+import fyi.morsel.data.balance.PlateCategory
+import fyi.morsel.data.balance.SlotBalanceStatus
+import fyi.morsel.data.balance.SlotBalanceSummary
 import fyi.morsel.data.photo.EncryptedPhotoRequest
+import fyi.morsel.ui.balance.HighlightedFoodText
+import fyi.morsel.ui.balance.MiniPlateIndicator
+import fyi.morsel.ui.balance.SlotBalanceHintRow
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.labelRes
 import fyi.morsel.ui.theme.MorselTheme
@@ -98,7 +105,9 @@ internal fun PlannedDayEntryCard(
     onEdit: () -> Unit,
     onSkip: () -> Unit,
     onDelete: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    slotBalance: SlotBalanceSummary? = null,
+    onInspectBalance: (() -> Unit)? = null
 ) {
     val slotLabel = stringResource(plan.slot.labelRes())
     val formattedTime = DateTimeFormatting.formatLocalTime(plan.effectiveTime, is24Hour = is24Hour, locale = locale)
@@ -194,6 +203,18 @@ internal fun PlannedDayEntryCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
+                    if (slotBalance != null &&
+                        slotBalance.status != SlotBalanceStatus.SNACK_OR_DRINK &&
+                        slotBalance.status != SlotBalanceStatus.UNCLASSIFIED
+                    ) {
+                        MiniPlateIndicator(
+                            coveredSections = slotBalance.coveredSections,
+                            hasVegetables = PlateCategory.VEGETABLES in slotBalance.coveredCategories,
+                            hasFruits = PlateCategory.FRUITS in slotBalance.coveredCategories,
+                            size = 18.dp,
+                            includeSemantics = false
+                        )
+                    }
                     Text(
                         text = formattedTime,
                         style = MaterialTheme.typography.labelMedium.tabularNumbers(),
@@ -204,7 +225,9 @@ internal fun PlannedDayEntryCard(
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    plan.items.forEach { item ->
+                    val parsedByItemId = slotBalance?.parsedItems?.associateBy { it.itemId }.orEmpty()
+                    plan.items.forEachIndexed { idx, item ->
+                        val parsedItem = parsedByItemId[item.id] ?: slotBalance?.parsedItems?.getOrNull(idx)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -216,8 +239,9 @@ internal fun PlannedDayEntryCard(
                                 iconSize = 14.dp,
                                 modifier = Modifier.padding(top = 1.dp)
                             )
-                            Text(
-                                text = item.description,
+                            HighlightedFoodText(
+                                description = item.description,
+                                parsedItem = parsedItem,
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 3,
@@ -225,6 +249,9 @@ internal fun PlannedDayEntryCard(
                                 modifier = Modifier.weight(1f)
                             )
                         }
+                    }
+                    if (slotBalance != null) {
+                        SlotBalanceHintRow(summary = slotBalance, onClick = onInspectBalance)
                     }
                 }
 
@@ -342,7 +369,9 @@ internal fun SwipeableDayEntryCard(
     onClick: () -> Unit,
     onAddItem: () -> Unit,
     onDelete: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    slotBalance: SlotBalanceSummary? = null,
+    onInspectBalance: (() -> Unit)? = null
 ) {
     val dismissState = rememberSwipeToDismissBoxState()
     val singleItem = entry.items.singleOrNull()
@@ -397,6 +426,8 @@ internal fun SwipeableDayEntryCard(
                 deleteLabel = deleteLabel,
                 addItemLabel = addItemLabel,
                 imageLoader = imageLoader,
+                slotBalance = slotBalance,
+                onInspectBalance = onInspectBalance,
                 onClick = onClick,
                 onAddItem = onAddItem,
                 onDelete = onDelete
@@ -413,6 +444,8 @@ private fun LoggedEntryCardContent(
     deleteLabel: String,
     addItemLabel: String,
     imageLoader: ImageLoader?,
+    slotBalance: SlotBalanceSummary?,
+    onInspectBalance: (() -> Unit)?,
     onClick: () -> Unit,
     onAddItem: () -> Unit,
     onDelete: () -> Unit
@@ -421,6 +454,7 @@ private fun LoggedEntryCardContent(
     val isStructured = entry.slot != null || entry.items.size > 1
     val showAddItem = isToday && isStructured
     val hasFooter = entry.location != null || showAddItem
+    val parsedByItemId = slotBalance?.parsedItems?.associateBy { it.itemId }.orEmpty()
 
     Column(
         modifier = Modifier
@@ -455,11 +489,16 @@ private fun LoggedEntryCardContent(
         EntryTopRail(
             entry = entry,
             singleItem = singleItem,
-            formattedTime = formattedTime
+            formattedTime = formattedTime,
+            slotBalance = slotBalance
         )
 
         if (singleItem != null) {
-            SingleItemBody(item = singleItem, imageLoader = imageLoader)
+            SingleItemBody(
+                item = singleItem,
+                parsedItem = parsedByItemId[singleItem.id] ?: slotBalance?.parsedItems?.firstOrNull(),
+                imageLoader = imageLoader
+            )
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 entry.items.forEachIndexed { index, item ->
@@ -469,9 +508,17 @@ private fun LoggedEntryCardContent(
                             modifier = Modifier.padding(start = 34.dp)
                         )
                     }
-                    MultiItemChildRow(item = item, imageLoader = imageLoader)
+                    MultiItemChildRow(
+                        item = item,
+                        parsedItem = parsedByItemId[item.id] ?: slotBalance?.parsedItems?.getOrNull(index),
+                        imageLoader = imageLoader
+                    )
                 }
             }
+        }
+
+        if (slotBalance != null) {
+            SlotBalanceHintRow(summary = slotBalance, onClick = onInspectBalance)
         }
 
         if (hasFooter) {
@@ -486,7 +533,12 @@ private fun LoggedEntryCardContent(
 }
 
 @Composable
-private fun EntryTopRail(entry: LogEntry, singleItem: LogItem?, formattedTime: String) {
+private fun EntryTopRail(
+    entry: LogEntry,
+    singleItem: LogItem?,
+    formattedTime: String,
+    slotBalance: SlotBalanceSummary?
+) {
     val slotLabel = entry.slot?.let { stringResource(it.labelRes()) }
 
     Row(
@@ -558,6 +610,18 @@ private fun EntryTopRail(entry: LogEntry, singleItem: LogItem?, formattedTime: S
             }
         }
 
+        if (slotBalance != null &&
+            slotBalance.status != SlotBalanceStatus.SNACK_OR_DRINK &&
+            slotBalance.status != SlotBalanceStatus.UNCLASSIFIED
+        ) {
+            MiniPlateIndicator(
+                coveredSections = slotBalance.coveredSections,
+                hasVegetables = PlateCategory.VEGETABLES in slotBalance.coveredCategories,
+                hasFruits = PlateCategory.FRUITS in slotBalance.coveredCategories,
+                size = 18.dp
+            )
+        }
+
         Text(
             text = formattedTime,
             style = MaterialTheme.typography.labelMedium.tabularNumbers(),
@@ -569,7 +633,7 @@ private fun EntryTopRail(entry: LogEntry, singleItem: LogItem?, formattedTime: S
 }
 
 @Composable
-private fun SingleItemBody(item: LogItem, imageLoader: ImageLoader?) {
+private fun SingleItemBody(item: LogItem, parsedItem: ParsedItemBalance?, imageLoader: ImageLoader?) {
     val originLabel = item.origin?.let { stringResource(it.labelRes()) }
     val firstPhoto = item.photos.firstOrNull()
 
@@ -582,8 +646,9 @@ private fun SingleItemBody(item: LogItem, imageLoader: ImageLoader?) {
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text(
-                text = item.description,
+            HighlightedFoodText(
+                description = item.description,
+                parsedItem = parsedItem,
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 3,
@@ -608,7 +673,7 @@ private fun SingleItemBody(item: LogItem, imageLoader: ImageLoader?) {
 }
 
 @Composable
-private fun MultiItemChildRow(item: LogItem, imageLoader: ImageLoader?) {
+private fun MultiItemChildRow(item: LogItem, parsedItem: ParsedItemBalance?, imageLoader: ImageLoader?) {
     val originLabel = item.origin?.let { stringResource(it.labelRes()) }
     val firstPhoto = item.photos.firstOrNull()
 
@@ -628,8 +693,9 @@ private fun MultiItemChildRow(item: LogItem, imageLoader: ImageLoader?) {
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text(
-                text = item.description,
+            HighlightedFoodText(
+                description = item.description,
+                parsedItem = parsedItem,
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 3,

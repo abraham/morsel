@@ -5,6 +5,7 @@ import java.time.LocalTime
 import java.util.Locale
 
 internal enum class SignalCardTopic {
+    MEAL_BALANCE,
     MEAL_TIMING,
     EATING_WINDOW,
     LOGGING_RHYTHM,

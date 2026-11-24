@@ -118,6 +118,7 @@ import fyi.morsel.data.ItemType
 import fyi.morsel.data.Origin
 import fyi.morsel.data.autocomplete.FoodAutocompleteSuggestion
 import fyi.morsel.data.photo.EncryptedPhotoRequest
+import fyi.morsel.ui.balance.LiveMealBalancePreview
 import fyi.morsel.ui.common.DarkSystemBarsEffect
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.DayHeaderLabel
@@ -432,6 +433,10 @@ fun EditorScreen(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(text = stringResource(R.string.action_add_another_item))
+                }
+
+                uiState.liveBalanceSummary?.let { summary ->
+                    LiveMealBalancePreview(summary = summary)
                 }
 
                 EditorOccasionDetailsCard(

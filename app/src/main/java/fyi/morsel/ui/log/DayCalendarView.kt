@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import fyi.morsel.R
 import fyi.morsel.data.PlannedEntry
+import fyi.morsel.ui.balance.DayBalanceStrip
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.DayHeaderLabel
 import java.time.LocalDate
@@ -72,7 +73,10 @@ internal fun DayCalendarList(
     onEditPlannedEntry: (Long) -> Unit = {},
     onSkipPlannedEntry: (Long) -> Unit = {},
     onDeletePlannedEntry: (Long) -> Unit = {},
-    onPlanForDate: ((LocalDate) -> Unit)? = null
+    onPlanForDate: ((LocalDate) -> Unit)? = null,
+    onOpenDayBalance: ((LocalDate) -> Unit)? = null,
+    onOpenEntryBalance: ((Long) -> Unit)? = null,
+    onOpenPlannedBalance: ((Long) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val locale = LocalLocale.current.platformLocale
@@ -106,6 +110,9 @@ internal fun DayCalendarList(
                 onSkipPlannedEntry = onSkipPlannedEntry,
                 onDeletePlannedEntry = onDeletePlannedEntry,
                 onPlanForDate = onPlanForDate,
+                onOpenDayBalance = onOpenDayBalance,
+                onOpenEntryBalance = onOpenEntryBalance,
+                onOpenPlannedBalance = onOpenPlannedBalance,
                 modifier = Modifier.animateItem()
             )
         }
@@ -132,6 +139,9 @@ private fun DayScheduleBlock(
     onSkipPlannedEntry: (Long) -> Unit,
     onDeletePlannedEntry: (Long) -> Unit,
     onPlanForDate: ((LocalDate) -> Unit)?,
+    onOpenDayBalance: ((LocalDate) -> Unit)?,
+    onOpenEntryBalance: ((Long) -> Unit)?,
+    onOpenPlannedBalance: ((Long) -> Unit)?,
     modifier: Modifier = Modifier
 ) {
     var monthHeaderHeightPx by remember { mutableIntStateOf(0) }
@@ -190,6 +200,14 @@ private fun DayScheduleBlock(
                         )
                     }
                 } else {
+                    val dayBalance = section.dayBalance
+                    if (dayBalance != null && section.entries.isNotEmpty()) {
+                        DayBalanceStrip(
+                            summary = dayBalance,
+                            onClick = onOpenDayBalance?.let { open -> { open(section.date) } }
+                        )
+                    }
+
                     section.plannedEntries.forEach { plan ->
                         PlannedDayEntryCard(
                             plan = plan,
@@ -197,6 +215,8 @@ private fun DayScheduleBlock(
                             is24Hour = is24Hour,
                             locale = locale,
                             swipeEnabled = !isPinching,
+                            slotBalance = section.plannedBalances[plan.id],
+                            onInspectBalance = onOpenPlannedBalance?.let { open -> { open(plan.id) } },
                             onLogNow = { onLogPlannedEntry(plan.id) },
                             onLogWithPhoto = { onLogPlannedWithPhoto(plan) },
                             onOpenActions = { onOpenPlannedActions(plan) },
@@ -213,6 +233,8 @@ private fun DayScheduleBlock(
                             zoneId = zoneId,
                             imageLoader = imageLoader,
                             swipeEnabled = !isPinching,
+                            slotBalance = section.entryBalances[entry.id],
+                            onInspectBalance = onOpenEntryBalance?.let { open -> { open(entry.id) } },
                             onClick = { onEntryClick(entry.id) },
                             onAddItem = { onAddItemToEntry(entry.id) },
                             onDelete = { onDeleteEntry(entry.id) }

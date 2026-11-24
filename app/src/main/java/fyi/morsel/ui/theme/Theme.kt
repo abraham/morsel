@@ -9,6 +9,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalContext
 
 internal val MorselLightColorScheme = lightColorScheme(
@@ -93,11 +94,15 @@ fun MorselTheme(
         else -> MorselLightColorScheme
     }
 
-    MaterialExpressiveTheme(
-        colorScheme = colorScheme,
-        motionScheme = MotionScheme.expressive(),
-        shapes = MorselShapes,
-        typography = MorselTypography,
-        content = content
-    )
+    val plateColors = if (darkTheme) MorselDarkPlateColors else MorselLightPlateColors
+
+    CompositionLocalProvider(LocalMorselPlateColors provides plateColors) {
+        MaterialExpressiveTheme(
+            colorScheme = colorScheme,
+            motionScheme = MotionScheme.expressive(),
+            shapes = MorselShapes,
+            typography = MorselTypography,
+            content = content
+        )
+    }
 }

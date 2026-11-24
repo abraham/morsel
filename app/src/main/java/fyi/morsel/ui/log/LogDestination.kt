@@ -38,6 +38,10 @@ internal fun LogDestination(
             shoppingListRepository = dependencies.shoppingListRepository,
             goalRepository = dependencies.goalRepository,
             mealReminderStore = dependencies.mealReminderStore,
+            mealBalanceEngine = dependencies.mealBalanceEngine,
+            mealBalancePreferencesStore = dependencies.mealBalancePreferencesStore,
+            mealBalanceOverrideRepository = dependencies.mealBalanceOverrideRepository,
+            mealBalanceAiParser = dependencies.mealBalanceAiParser,
             clock = dependencies.clock,
             zoneId = zoneId,
             locale = locale,
@@ -169,7 +173,12 @@ internal fun LogDestination(
             onUndoPlanAction = viewModel::undoPlanAction,
             onDismissPlanUndo = viewModel::dismissPlanUndo,
             onUndoGoalDelete = viewModel::undoGoalDelete,
-            onDismissGoalUndo = viewModel::dismissGoalUndo
+            onDismissGoalUndo = viewModel::dismissGoalUndo,
+            onApplyBalanceSpanOverride = viewModel::applyBalanceSpanOverride,
+            onResetBalanceItemOverride = viewModel::resetBalanceItemOverride,
+            onAnalyzeSlotBalanceWithGemma = viewModel::analyzeSlotBalanceWithGemma,
+            onCancelGemmaBalanceAnalysis = viewModel::cancelGemmaBalanceAnalysis,
+            onClearGemmaBalanceError = viewModel::clearGemmaBalanceError
         )
     )
 }

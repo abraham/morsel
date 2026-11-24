@@ -8,6 +8,10 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import fyi.morsel.data.EntryRepository
 import fyi.morsel.data.PlannedEntryRepository
 import fyi.morsel.data.SavedPlaceRepository
+import fyi.morsel.data.balance.MealBalanceEngine
+import fyi.morsel.data.balance.MealBalanceOverrideRepository
+import fyi.morsel.data.balance.MealBalanceParser
+import fyi.morsel.data.balance.StoredMealBalanceOverrides
 import fyi.morsel.data.goals.GoalRepository
 import fyi.morsel.data.goals.GoalsEvaluator
 import fyi.morsel.data.goals.GoalsSummarySnapshot
@@ -57,6 +61,8 @@ class SignalsViewModel(
     private val signalsPreferencesStore: SignalsPreferencesStore,
     private val goalRepository: GoalRepository? = null,
     private val plannedEntryRepository: PlannedEntryRepository? = null,
+    private val mealBalanceEngine: MealBalanceEngine? = null,
+    private val mealBalanceOverrideRepository: MealBalanceOverrideRepository? = null,
     private val clock: Clock = Clock.systemUTC(),
     initialZoneId: ZoneId = ZoneId.systemDefault(),
     initialLocale: Locale = Locale.getDefault(),
@@ -95,16 +101,30 @@ class SignalsViewModel(
         val savedPlacesFlow = savedPlaceRepository?.observeSavedPlaces() ?: flowOf(emptyList())
         val activeGoalsFlow = goalRepository?.observeActiveGoals() ?: flowOf(emptyList())
         val plannedEntriesFlow = plannedEntryRepository?.observeAllPlannedEntries() ?: flowOf(emptyList())
+        val balanceFlow = combine(
+            mealBalanceEngine?.parser ?: flowOf(MealBalanceParser()),
+            mealBalanceOverrideRepository?.observeOverrides() ?: flowOf(StoredMealBalanceOverrides())
+        ) { parser, storedOverrides -> parser to storedOverrides }
 
         combine(
             combine(entriesFlow, hasAnyEntriesEverFlow) { entries, hasAnyEver -> entries to hasAnyEver },
             combine(eventsFlow, activeGoalsFlow, plannedEntriesFlow) { events, goals, plans ->
                 Triple(events, goals, plans)
             },
-            savedPlacesFlow,
+            combine(savedPlacesFlow, balanceFlow) { places, balance -> places to balance },
             mealReminderStore.schedule,
             isClearingActions
-        ) { (entries, hasAnyEver), (events, activeGoals, plannedEntries), savedPlaces, reminderSchedule, clearing ->
+        ) {
+                (entries, hasAnyEver),
+                (events, activeGoals, plannedEntries),
+                (savedPlaces, balancePair),
+                reminderSchedule,
+                clearing
+            ->
+            val (balanceParser, storedOverrides) = balancePair
+            val loggedOverrides = storedOverrides.forLoggedItems(
+                entries.flatMap { it.items }.associate { it.id to it.description }
+            )
             val currentNow = clock.instant()
             val snapshot = SignalsCalculator.calculate(
                 entries = entries,
@@ -113,7 +133,9 @@ class SignalsViewModel(
                 savedPlaces = savedPlaces,
                 preferences = prefs,
                 zoneId = time.zoneId,
-                now = currentNow
+                now = currentNow,
+                balanceParser = balanceParser,
+                balanceOverrides = loggedOverrides
             )
             val goalsSummary = GoalsEvaluator.summarizeForSignals(
                 activeGoals = activeGoals,
@@ -123,7 +145,9 @@ class SignalsViewModel(
                 zoneId = time.zoneId,
                 locale = time.locale,
                 now = currentNow,
-                windowStartDate = snapshot.windowStartDate
+                windowStartDate = snapshot.windowStartDate,
+                balanceParser = balanceParser,
+                balanceOverrides = loggedOverrides
             )
             SignalsUiState(
                 isLoading = false,
@@ -147,6 +171,7 @@ class SignalsViewModel(
         viewModelScope.launch {
             signalsPreferencesStore.getPreferences()
             mealReminderStore.getSchedule()
+            mealBalanceEngine?.warmUp()
             prefsLoaded.value = true
         }
     }
@@ -202,6 +227,8 @@ class SignalsViewModel(
             signalsPreferencesStore: SignalsPreferencesStore,
             goalRepository: GoalRepository? = null,
             plannedEntryRepository: PlannedEntryRepository? = null,
+            mealBalanceEngine: MealBalanceEngine? = null,
+            mealBalanceOverrideRepository: MealBalanceOverrideRepository? = null,
             clock: Clock = Clock.systemUTC(),
             zoneId: ZoneId = ZoneId.systemDefault(),
             locale: Locale = Locale.getDefault()
@@ -215,6 +242,8 @@ class SignalsViewModel(
                     signalsPreferencesStore = signalsPreferencesStore,
                     goalRepository = goalRepository,
                     plannedEntryRepository = plannedEntryRepository,
+                    mealBalanceEngine = mealBalanceEngine,
+                    mealBalanceOverrideRepository = mealBalanceOverrideRepository,
                     clock = clock,
                     initialZoneId = zoneId,
                     initialLocale = locale

@@ -7,6 +7,10 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import fyi.morsel.data.EntryRepository
 import fyi.morsel.data.PlannedEntryRepository
+import fyi.morsel.data.balance.MealBalanceEngine
+import fyi.morsel.data.balance.MealBalanceOverrideRepository
+import fyi.morsel.data.balance.MealBalanceParser
+import fyi.morsel.data.balance.StoredMealBalanceOverrides
 import fyi.morsel.data.goals.Goal
 import fyi.morsel.data.goals.GoalEvaluation
 import fyi.morsel.data.goals.GoalRepository
@@ -65,6 +69,8 @@ class GoalsViewModel(
     private val entryRepository: EntryRepository,
     private val plannedEntryRepository: PlannedEntryRepository? = null,
     private val mealReminderStore: MealReminderStore,
+    private val mealBalanceEngine: MealBalanceEngine? = null,
+    private val mealBalanceOverrideRepository: MealBalanceOverrideRepository? = null,
     private val signalEventCollector: SignalEventCollector = NoOpSignalEventCollector,
     private val clock: Clock = Clock.systemUTC(),
     initialZoneId: ZoneId = ZoneId.systemDefault(),
@@ -81,11 +87,20 @@ class GoalsViewModel(
             entryRepository.observeEntries(),
             plannedEntryRepository?.observeAllPlannedEntries() ?: flowOf(emptyList())
         ) { goals, entries, plans -> Triple(goals, entries, plans) },
-        mealReminderStore.schedule,
+        combine(
+            mealReminderStore.schedule,
+            mealBalanceEngine?.parser ?: flowOf(MealBalanceParser()),
+            mealBalanceOverrideRepository?.observeOverrides() ?: flowOf(StoredMealBalanceOverrides())
+        ) { reminderSchedule, balanceParser, storedOverrides ->
+            Triple(reminderSchedule, balanceParser, storedOverrides)
+        },
         transientState,
         timeContext
-    ) { (goals, entries, plans), reminderSchedule, transient, time ->
+    ) { (goals, entries, plans), (reminderSchedule, balanceParser, storedOverrides), transient, time ->
         val now = clock.instant()
+        val loggedOverrides = storedOverrides.forLoggedItems(
+            entries.flatMap { it.items }.associate { it.id to it.description }
+        )
         val evaluated = goals.map { goal ->
             GoalsEvaluator.evaluate(
                 goal = goal,
@@ -94,7 +109,9 @@ class GoalsViewModel(
                 reminderSchedule = reminderSchedule,
                 zoneId = time.zoneId,
                 locale = time.locale,
-                now = now
+                now = now,
+                balanceParser = balanceParser,
+                balanceOverrides = loggedOverrides
             )
         }
         val active = evaluated.filter { it.goal.status == GoalStatus.ACTIVE && !it.isCompleted }
@@ -208,6 +225,8 @@ class GoalsViewModel(
             entryRepository: EntryRepository,
             plannedEntryRepository: PlannedEntryRepository?,
             mealReminderStore: MealReminderStore,
+            mealBalanceEngine: MealBalanceEngine? = null,
+            mealBalanceOverrideRepository: MealBalanceOverrideRepository? = null,
             signalEventCollector: SignalEventCollector,
             clock: Clock = Clock.systemUTC(),
             zoneId: ZoneId = ZoneId.systemDefault(),
@@ -219,6 +238,8 @@ class GoalsViewModel(
                     entryRepository = entryRepository,
                     plannedEntryRepository = plannedEntryRepository,
                     mealReminderStore = mealReminderStore,
+                    mealBalanceEngine = mealBalanceEngine,
+                    mealBalanceOverrideRepository = mealBalanceOverrideRepository,
                     signalEventCollector = signalEventCollector,
                     clock = clock,
                     initialZoneId = zoneId,

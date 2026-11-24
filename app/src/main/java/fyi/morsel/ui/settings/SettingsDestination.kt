@@ -31,6 +31,8 @@ internal fun SettingsDestination(
             signalsPreferencesStore = dependencies.signalsPreferencesStore,
             goalRepository = dependencies.goalRepository,
             autocompletePreferencesStore = dependencies.autocompletePreferencesStore,
+            mealBalancePreferencesStore = dependencies.mealBalancePreferencesStore,
+            mealBalanceOverrideRepository = dependencies.mealBalanceOverrideRepository,
             savedPlaceRepository = dependencies.savedPlaceRepository,
             locationPreferencesStore = dependencies.locationPreferencesStore
         )
@@ -57,6 +59,14 @@ internal fun SettingsDestination(
         } else {
             null
         },
+        mealBalanceHighlightsEnabled = uiState.mealBalanceHighlightsEnabled,
+        onMealBalanceHighlightsChange = if (dependencies.mealBalanceEngine != null) {
+            viewModel::onMealBalanceHighlightsChanged
+        } else {
+            null
+        },
+        personalPlateRules = uiState.personalPlateRules,
+        onDeletePersonalPlateRule = viewModel::onDeletePersonalPlateRule,
         onOpenGoals = if (dependencies.goalRepository != null) onOpenGoals else null,
         onOpenSignals = onOpenSignals,
         onOpenLocations = if (dependencies.savedPlaceRepository != null) onOpenLocations else null,

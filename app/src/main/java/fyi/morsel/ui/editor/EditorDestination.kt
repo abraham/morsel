@@ -52,7 +52,10 @@ internal fun EditorDestination(
             zoneId = zoneId,
             entrySource = route.entrySource,
             signalEventCollector = dependencies.signalEventCollector,
-            foodAutocompleteRepository = dependencies.foodAutocompleteRepository
+            foodAutocompleteRepository = dependencies.foodAutocompleteRepository,
+            mealBalanceEngine = dependencies.mealBalanceEngine,
+            mealBalancePreferencesStore = dependencies.mealBalancePreferencesStore,
+            mealBalanceOverrideRepository = dependencies.mealBalanceOverrideRepository
         )
     )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()

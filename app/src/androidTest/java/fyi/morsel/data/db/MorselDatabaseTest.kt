@@ -747,6 +747,60 @@ class MorselDatabaseTest {
     }
 
     @Test
+    fun migrate7To8_preservesDataAndAddsMealBalanceOverrideTablesWithCascades() {
+        val migrationDbName = "migration-7-to-8-${UUID.randomUUID()}.db"
+        try {
+            migrationHelper.createDatabase(migrationDbName, 7).apply {
+                execSQL(
+                    "INSERT INTO entries (id, uuid, slot, consumed_at, created_at, updated_at) " +
+                        "VALUES (10, '00000000-0000-4000-8000-000000000010', 'LUNCH', 1000, 1001, 1002)"
+                )
+                execSQL(
+                    "INSERT INTO items (id, uuid, entry_id, position, type, description, " +
+                        "created_at, updated_at) VALUES " +
+                        "(20, '00000000-0000-4000-9000-000000000020', 10, 0, 'FOOD', 'Toast', 1001, 1002)"
+                )
+                close()
+            }
+
+            var migrationStartedCount = 0
+            val migrated = migrationHelper.runMigrationsAndValidate(
+                migrationDbName,
+                8,
+                true,
+                *MorselDatabaseMigrations.all { migrationStartedCount += 1 }
+            )
+            assertEquals(1, migrationStartedCount)
+
+            migrated.execSQL("PRAGMA foreign_keys = ON")
+            migrated.execSQL(
+                "INSERT INTO item_plate_overrides (item_id, planned_item_id, description_hash, " +
+                    "spans_json, source, updated_at) VALUES (20, NULL, 'hash1', '[]', 'USER_OVERRIDE', 5000)"
+            )
+            migrated.execSQL(
+                "INSERT INTO phrase_plate_overrides (normalized_phrase, display_phrase, " +
+                    "categories_csv, updated_at) VALUES ('toast', 'Toast', 'WHOLE_GRAINS', 5000)"
+            )
+
+            // Deleting the parent entry cascades through items to item_plate_overrides.
+            migrated.execSQL("DELETE FROM entries WHERE id = 10")
+            migrated.query("SELECT COUNT(*) FROM item_plate_overrides").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(0, cursor.getInt(0))
+            }
+            migrated.query("SELECT categories_csv FROM phrase_plate_overrides WHERE normalized_phrase = 'toast'")
+                .use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals("WHOLE_GRAINS", cursor.getString(0))
+                }
+
+            migrated.close()
+        } finally {
+            context.deleteDatabase(migrationDbName)
+        }
+    }
+
+    @Test
     fun goals_roundTripAndPinCapInEncryptedDatabase() = runTest {
         val db = database!!
         val now = Instant.parse("2026-11-22T12:00:00Z")

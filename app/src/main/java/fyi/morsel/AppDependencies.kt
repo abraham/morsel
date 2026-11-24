@@ -9,6 +9,7 @@ import fyi.morsel.data.ai.AiPreferencesStore
 import fyi.morsel.data.ai.GemmaModelDownloader
 import fyi.morsel.data.ai.GoalAiParser
 import fyi.morsel.data.ai.InMemoryAiPreferencesStore
+import fyi.morsel.data.ai.MealBalanceAiParser
 import fyi.morsel.data.ai.MealPlanAiParser
 import fyi.morsel.data.ai.NpuCapability
 import fyi.morsel.data.ai.NpuCapabilityDetector
@@ -18,6 +19,10 @@ import fyi.morsel.data.ai.UnsupportedReason
 import fyi.morsel.data.autocomplete.AutocompletePreferencesStore
 import fyi.morsel.data.autocomplete.FoodAutocompleteRepository
 import fyi.morsel.data.autocomplete.InMemoryAutocompletePreferencesStore
+import fyi.morsel.data.balance.InMemoryMealBalancePreferencesStore
+import fyi.morsel.data.balance.MealBalanceEngine
+import fyi.morsel.data.balance.MealBalanceOverrideRepository
+import fyi.morsel.data.balance.MealBalancePreferencesStore
 import fyi.morsel.data.goals.GoalRepository
 import fyi.morsel.data.location.DeviceLocationProvider
 import fyi.morsel.data.location.InMemoryLocationPreferencesStore
@@ -55,6 +60,9 @@ data class AppDependencies(
     val goalRepository: GoalRepository? = null,
     val foodAutocompleteRepository: FoodAutocompleteRepository? = null,
     val autocompletePreferencesStore: AutocompletePreferencesStore = InMemoryAutocompletePreferencesStore(),
+    val mealBalanceEngine: MealBalanceEngine? = null,
+    val mealBalancePreferencesStore: MealBalancePreferencesStore = InMemoryMealBalancePreferencesStore(),
+    val mealBalanceOverrideRepository: MealBalanceOverrideRepository? = null,
     val signalsPreferencesStore: SignalsPreferencesStore = InMemorySignalsPreferencesStore(),
     val signalEventCollector: SignalEventCollector = NoOpSignalEventCollector,
     val photoStore: PhotoStore? = null,
@@ -73,6 +81,7 @@ data class AppDependencies(
     val mealPlanAiParser: MealPlanAiParser? = null,
     val shoppingListAiOrganizer: ShoppingListAiOrganizer? = null,
     val goalAiParser: GoalAiParser? = null,
+    val mealBalanceAiParser: MealBalanceAiParser? = null,
     val aiDownloadScope: CoroutineScope? = null,
     val clock: Clock = Clock.systemUTC()
 )

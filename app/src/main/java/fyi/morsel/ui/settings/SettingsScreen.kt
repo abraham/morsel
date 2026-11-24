@@ -26,6 +26,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -37,6 +41,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import fyi.morsel.R
+import fyi.morsel.data.balance.PersonalPhraseOverride
+import fyi.morsel.ui.balance.PersonalPlateRulesSheet
 import fyi.morsel.ui.common.MaxContentWidth
 import fyi.morsel.ui.common.morselScaffoldWindowInsets
 import fyi.morsel.ui.theme.MorselTheme
@@ -67,6 +73,10 @@ fun SettingsScreen(
     locationsOfflineOnly: Boolean = false,
     bundledFoodSuggestionsEnabled: Boolean = true,
     onBundledFoodSuggestionsChange: ((Boolean) -> Unit)? = null,
+    mealBalanceHighlightsEnabled: Boolean = true,
+    onMealBalanceHighlightsChange: ((Boolean) -> Unit)? = null,
+    personalPlateRules: List<PersonalPhraseOverride> = emptyList(),
+    onDeletePersonalPlateRule: (PersonalPhraseOverride) -> Unit = {},
     onOpenGoals: (() -> Unit)? = null,
     onOpenSignals: () -> Unit = {},
     onOpenLocations: (() -> Unit)? = null
@@ -76,6 +86,7 @@ fun SettingsScreen(
     } else {
         pluralStringResource(R.plurals.settings_goals_active_count, activeGoalCount, activeGoalCount)
     }
+    var showPersonalPlateRulesSheet by rememberSaveable { mutableStateOf(false) }
     val locationsSummaryText = when {
         savedPlaceCount == 0 && locationsOfflineOnly ->
             stringResource(R.string.settings_locations_summary_empty_offline)
@@ -278,7 +289,69 @@ fun SettingsScreen(
                     onCheckedChange = onBundledFoodSuggestionsChange
                 )
             }
+            if (onMealBalanceHighlightsChange != null) {
+                HorizontalDivider(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = MaxContentWidth)
+                        .padding(horizontal = 16.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant
+                )
+                SettingsToggleRow(
+                    title = stringResource(R.string.settings_meal_balance_title),
+                    summary = stringResource(
+                        if (mealBalanceHighlightsEnabled) {
+                            R.string.settings_meal_balance_summary_on
+                        } else {
+                            R.string.settings_meal_balance_summary_off
+                        }
+                    ),
+                    checked = mealBalanceHighlightsEnabled,
+                    icon = {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_food),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    onCheckedChange = onMealBalanceHighlightsChange
+                )
+            }
+            if (personalPlateRules.isNotEmpty()) {
+                HorizontalDivider(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = MaxContentWidth)
+                        .padding(horizontal = 16.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant
+                )
+                SettingsRow(
+                    title = stringResource(R.string.settings_meal_balance_rules_title),
+                    summary = pluralStringResource(
+                        R.plurals.settings_meal_balance_rules_count,
+                        personalPlateRules.size,
+                        personalPlateRules.size
+                    ),
+                    isErrorSummary = false,
+                    icon = {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_food),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    onClick = { showPersonalPlateRulesSheet = true }
+                )
+            }
         }
+    }
+
+    if (showPersonalPlateRulesSheet) {
+        PersonalPlateRulesSheet(
+            rules = personalPlateRules,
+            onDeleteRule = onDeletePersonalPlateRule,
+            onDismiss = { showPersonalPlateRulesSheet = false }
+        )
     }
 }
 

@@ -208,6 +208,14 @@ fun SignalsScreen(uiState: SignalsUiState, callbacks: SignalsCallbacks, modifier
                             )
                         }
                     }
+                    item(key = "meal_balance") {
+                        MealBalanceCard(
+                            signal = snapshot.mealBalance,
+                            locale = locale,
+                            onInfoClick = { activeInfoTopicName = SignalCardTopic.MEAL_BALANCE.name },
+                            modifier = Modifier.widthIn(max = MaxContentWidth)
+                        )
+                    }
                     item(key = "meal_timing") {
                         MealTimingConsistencyCard(
                             signal = snapshot.mealTimingConsistency,

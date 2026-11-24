@@ -101,6 +101,7 @@ import fyi.morsel.data.PlannedEntryRepository
 import fyi.morsel.data.PlannedEntryScheduleCalculator
 import fyi.morsel.data.RecentMealSuggestion
 import fyi.morsel.data.autocomplete.FoodAutocompleteSuggestion
+import fyi.morsel.ui.balance.LiveMealBalancePreview
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.FoodAutocompletePanel
 import fyi.morsel.ui.common.IncognitoTextInput
@@ -316,6 +317,10 @@ fun PlanMealScreen(uiState: PlanMealUiState, callbacks: PlanMealCallbacks, modif
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(text = stringResource(R.string.action_add_another_item))
+                }
+
+                uiState.liveBalanceSummary?.let { summary ->
+                    LiveMealBalancePreview(summary = summary)
                 }
 
                 if (uiState.recentSuggestions.isNotEmpty()) {

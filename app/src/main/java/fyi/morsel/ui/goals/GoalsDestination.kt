@@ -32,6 +32,8 @@ internal fun GoalsDestination(
             entryRepository = dependencies.entryRepository,
             plannedEntryRepository = dependencies.plannedEntryRepository,
             mealReminderStore = dependencies.mealReminderStore,
+            mealBalanceEngine = dependencies.mealBalanceEngine,
+            mealBalanceOverrideRepository = dependencies.mealBalanceOverrideRepository,
             signalEventCollector = dependencies.signalEventCollector,
             clock = dependencies.clock,
             zoneId = zoneId,

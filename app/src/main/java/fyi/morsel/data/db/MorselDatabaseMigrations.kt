@@ -534,13 +534,58 @@ internal object MorselDatabaseMigrations {
         }
     }
 
+    val MIGRATION_7_8: Migration = object : Migration(7, 8) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `item_plate_overrides` (
+                    `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    `item_id` INTEGER,
+                    `planned_item_id` INTEGER,
+                    `description_hash` TEXT NOT NULL,
+                    `spans_json` TEXT NOT NULL,
+                    `source` TEXT NOT NULL,
+                    `updated_at` INTEGER NOT NULL,
+                    FOREIGN KEY(`item_id`) REFERENCES `items`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
+                    FOREIGN KEY(`planned_item_id`) REFERENCES `planned_entry_items`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent()
+            )
+            db.execSQL(
+                "CREATE UNIQUE INDEX IF NOT EXISTS `idx_item_plate_overrides_item_id` " +
+                    "ON `item_plate_overrides` (`item_id`)"
+            )
+            db.execSQL(
+                "CREATE UNIQUE INDEX IF NOT EXISTS `idx_item_plate_overrides_planned_item_id` " +
+                    "ON `item_plate_overrides` (`planned_item_id`)"
+            )
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `phrase_plate_overrides` (
+                    `normalized_phrase` TEXT NOT NULL,
+                    `display_phrase` TEXT NOT NULL,
+                    `categories_csv` TEXT NOT NULL,
+                    `updated_at` INTEGER NOT NULL,
+                    PRIMARY KEY(`normalized_phrase`)
+                )
+                """.trimIndent()
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `idx_phrase_plate_overrides_updated_at` " +
+                    "ON `phrase_plate_overrides` (`updated_at`)"
+            )
+        }
+    }
+
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2,
         MIGRATION_2_3,
         MIGRATION_3_4,
         MIGRATION_4_5,
         MIGRATION_5_6,
-        MIGRATION_6_7
+        MIGRATION_6_7,
+        MIGRATION_7_8
     )
 
     fun all(onMigrationStarted: () -> Unit = {}): Array<Migration> = ALL.map { delegate ->

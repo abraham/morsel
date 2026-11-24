@@ -63,10 +63,11 @@ class GoalsViewModelTest {
         advanceUntilIdle()
         assertTrue(viewModel.uiState.value.isEmpty)
 
-        // Create all 4 starter templates.
+        // Create all starter templates.
+        val templateCount = GoalStarterTemplates.ALL.size
         GoalStarterTemplates.ALL.forEach(viewModel::createFromTemplate)
         advanceUntilIdle()
-        assertEquals(4, viewModel.uiState.value.activeGoals.size)
+        assertEquals(templateCount, viewModel.uiState.value.activeGoals.size)
         assertEquals(
             1,
             viewModel.uiState.value.activeGoals.first {
@@ -89,16 +90,16 @@ class GoalsViewModelTest {
         // Pause moves goal to pausedAndCompletedGoals and emits PAUSED signal.
         viewModel.setStatus(ids[0], GoalStatus.PAUSED)
         advanceUntilIdle()
-        assertEquals(3, viewModel.uiState.value.activeGoals.size)
+        assertEquals(templateCount - 1, viewModel.uiState.value.activeGoals.size)
         assertEquals(1, viewModel.uiState.value.pausedAndCompletedGoals.size)
 
         // Delete & Undo restores cleanly.
         viewModel.deleteGoal(ids[1])
         advanceUntilIdle()
-        assertEquals(2, viewModel.uiState.value.activeGoals.size)
+        assertEquals(templateCount - 2, viewModel.uiState.value.activeGoals.size)
         viewModel.undoDelete()
         advanceUntilIdle()
-        assertEquals(3, viewModel.uiState.value.activeGoals.size)
+        assertEquals(templateCount - 1, viewModel.uiState.value.activeGoals.size)
 
         assertTrue(
             signals.recorded.any {
