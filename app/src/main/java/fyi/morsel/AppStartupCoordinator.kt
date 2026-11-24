@@ -16,6 +16,7 @@ internal class AppStartupCoordinator(
     private val rescheduleReminders: suspend () -> Unit,
     private val checkStorage: suspend () -> Unit,
     private val storageStatus: Flow<StorageStatus>,
+    private val resolveOnboardingGate: suspend () -> Unit = {},
     private val sweepAbandonedDrafts: suspend () -> Unit,
     private val getReferencedPhotoFileNames: suspend () -> Set<String>,
     private val sweepOrphanPhotos: suspend (Set<String>) -> Unit,
@@ -40,6 +41,14 @@ internal class AppStartupCoordinator(
 
         // Cleanup only runs once encrypted storage has opened (possibly after a user-confirmed reset).
         storageStatus.first { it == StorageStatus.Ready }
+
+        try {
+            resolveOnboardingGate()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logWarning("Onboarding gate check failed", e)
+        }
 
         try {
             sweepAbandonedDrafts()

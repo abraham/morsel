@@ -25,6 +25,8 @@ class FakeGoalDao : GoalDao {
         rows.values.count { it.status == GoalStatus.ACTIVE.name }
     }
 
+    override suspend fun hasAnyGoals(): Boolean = rows.isNotEmpty()
+
     override suspend fun getGoal(goalId: Long): GoalEntity? = rows[goalId]
 
     override suspend fun countPinnedActiveGoals(): Int =

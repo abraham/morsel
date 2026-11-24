@@ -53,6 +53,9 @@ interface PlannedEntryDao {
     @Query("SELECT * FROM planned_entries WHERE logged_entry_id = :loggedEntryId LIMIT 1")
     suspend fun getPlannedEntryByLoggedEntryId(loggedEntryId: Long): PlannedEntryWithItems?
 
+    @Query("SELECT EXISTS(SELECT 1 FROM planned_entries)")
+    suspend fun hasAnyPlannedEntries(): Boolean
+
     @Insert
     suspend fun insertPlannedEntry(entry: PlannedEntryEntity): Long
 

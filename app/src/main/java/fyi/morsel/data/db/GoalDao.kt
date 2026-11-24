@@ -20,6 +20,9 @@ interface GoalDao {
     @Query("SELECT COUNT(*) FROM goals WHERE status = 'ACTIVE'")
     fun observeActiveGoalCount(): Flow<Int>
 
+    @Query("SELECT EXISTS(SELECT 1 FROM goals)")
+    suspend fun hasAnyGoals(): Boolean
+
     @Query("SELECT * FROM goals WHERE id = :goalId")
     suspend fun getGoal(goalId: Long): GoalEntity?
 

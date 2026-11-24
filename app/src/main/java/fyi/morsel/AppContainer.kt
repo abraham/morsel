@@ -59,6 +59,9 @@ import fyi.morsel.data.notifications.MealReminderScheduler
 import fyi.morsel.data.notifications.MealReminderSlot
 import fyi.morsel.data.notifications.MealReminderStore
 import fyi.morsel.data.notifications.SharedPreferencesMealReminderStore
+import fyi.morsel.data.onboarding.OnboardingGateResolver
+import fyi.morsel.data.onboarding.OnboardingPreferencesStore
+import fyi.morsel.data.onboarding.SharedPreferencesOnboardingPreferencesStore
 import fyi.morsel.data.osm.NominatimGeocodingClient
 import fyi.morsel.data.osm.OsmGeocodingClient
 import fyi.morsel.data.osm.OsmPolicy
@@ -265,6 +268,23 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
         SharedPreferencesMealBalancePreferencesStore(appContext)
     }
 
+    val onboardingPreferencesStore: OnboardingPreferencesStore by lazy {
+        SharedPreferencesOnboardingPreferencesStore(appContext)
+    }
+
+    val onboardingGateResolver: OnboardingGateResolver by lazy {
+        OnboardingGateResolver(
+            preferencesStore = onboardingPreferencesStore,
+            hasExistingUserData = {
+                entryRepository.hasAnyEntries() ||
+                    plannedEntryRepository.hasAnyPlannedEntries() ||
+                    goalRepository.hasAnyGoals() ||
+                    mealReminderStore.getSchedule().enabledCount > 0
+            },
+            clock = clock
+        )
+    }
+
     val mealBalanceEngine: MealBalanceEngine by lazy {
         MealBalanceEngine(catalogRegistry = foodCatalogRegistry)
     }
@@ -447,6 +467,7 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             signalsPreferencesStore.clear()
             autocompletePreferencesStore.clear()
             mealBalancePreferencesStore.clear()
+            onboardingGateResolver.reset()
             locationPreferencesStore.clear()
             photoAnalyzer.unloadAndAwait()
             gemmaModelDownloader.clearAll()
@@ -460,6 +481,7 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             rescheduleReminders = { mealReminderScheduler.rescheduleAll() },
             checkStorage = { storage.check() },
             storageStatus = storage.status,
+            resolveOnboardingGate = { onboardingGateResolver.resolve() },
             sweepAbandonedDrafts = { entryDraftRepository.sweepAbandonedDrafts() },
             getReferencedPhotoFileNames = { entryRepository.getAllReferencedPhotoFileNames() },
             sweepOrphanPhotos = { referenced -> photoStore.sweepOrphans(referenced) },
@@ -487,6 +509,7 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             mealBalanceEngine = mealBalanceEngine,
             mealBalancePreferencesStore = mealBalancePreferencesStore,
             mealBalanceOverrideRepository = dbGraph.mealBalanceOverrideRepository,
+            onboardingPreferencesStore = onboardingPreferencesStore,
             signalsPreferencesStore = signalsPreferencesStore,
             signalEventCollector = signalEventCollector,
             photoStore = photoStore,

@@ -33,6 +33,8 @@ class GoalRepository(
 
     fun observeActiveGoalCount(): Flow<Int> = goalDao.observeActiveGoalCount()
 
+    suspend fun hasAnyGoals(): Boolean = goalDao.hasAnyGoals()
+
     suspend fun getGoal(goalId: Long): Goal? = goalDao.getGoal(goalId)?.toDomainOrNull()
 
     suspend fun countPinnedActiveGoals(): Int = goalDao.countPinnedActiveGoals()

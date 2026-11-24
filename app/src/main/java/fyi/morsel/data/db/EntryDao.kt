@@ -32,6 +32,9 @@ interface EntryDao {
     @Query("SELECT EXISTS(SELECT 1 FROM entries)")
     fun observeHasAnyEntries(): Flow<Boolean>
 
+    @Query("SELECT EXISTS(SELECT 1 FROM entries)")
+    suspend fun hasAnyEntries(): Boolean
+
     @Query(
         "SELECT EXISTS(" +
             "SELECT 1 FROM items i " +
