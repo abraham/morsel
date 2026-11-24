@@ -159,15 +159,55 @@ class EditorScreenTest {
         composeRule.onNodeWithText("Food").assertIsOn()
         composeRule.onNodeWithText("Drink").assertIsOff()
         composeRule.onNodeWithText("What did you eat?").assertIsDisplayed()
-        composeRule.onNodeWithText("Eaten at").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Change eaten time:", substring = true)
+            .performScrollTo()
+            .assertIsDisplayed()
 
         composeRule.onNodeWithText("Drink").performScrollTo().performClick()
         composeRule.onNodeWithText("Food").assertIsOff()
         composeRule.onNodeWithText("Drink").assertIsOn()
         composeRule.onNodeWithText("What did you drink?").assertIsDisplayed()
-        composeRule.onNodeWithText("Drunk at").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Change drink time:", substring = true)
+            .performScrollTo()
+            .assertIsDisplayed()
         composeRule.onNodeWithText("Matcha").performScrollTo().assertIsDisplayed()
         assertEquals(ItemType.DRINK, uiState.primaryItem.itemType)
+    }
+
+    @Test
+    fun compactMealSlotChip_selectsAndClearsSlotWithAccessibilityChecks() {
+        val now = Instant.parse("2026-11-21T12:00:00Z")
+        var uiState by mutableStateOf(
+            EditorUiState(
+                isEditMode = false,
+                isLoading = false,
+                items = listOf(EditorItemUiState(localId = 0, itemType = ItemType.FOOD, description = "Salad")),
+                consumedAt = now
+            )
+        )
+
+        composeRule.setContent {
+            MorselTheme(dynamicColor = false) {
+                EditorScreen(
+                    uiState = uiState,
+                    clock = Clock.fixed(now, ZoneOffset.UTC),
+                    zoneId = ZoneOffset.UTC,
+                    imageLoader = null,
+                    canAddFromCamera = false,
+                    callbacks = EditorCallbacks(
+                        onSlotChange = { uiState = uiState.copy(slot = it) }
+                    )
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Meal slot").performScrollTo().performClick()
+        composeRule.onNodeWithText("Lunch").performClick()
+        assertEquals(fyi.morsel.data.EntrySlot.LUNCH, uiState.slot)
+
+        composeRule.onNodeWithText("Lunch").performScrollTo().performClick()
+        composeRule.onNodeWithText("No meal slot").performClick()
+        assertEquals(null, uiState.slot)
     }
 
     @Test

@@ -1,0 +1,319 @@
+package fyi.morsel.ui.editor
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import coil3.ImageLoader
+import coil3.compose.AsyncImage
+import fyi.morsel.R
+import fyi.morsel.data.EntryRepository
+import fyi.morsel.data.ItemType
+import fyi.morsel.data.photo.EncryptedPhotoRequest
+import fyi.morsel.ui.common.DarkSystemBarsEffect
+import fyi.morsel.ui.theme.tabularNumbers
+
+@Composable
+internal fun EditorPhotoCarousel(
+    itemType: ItemType,
+    photoFileNames: List<String>,
+    imageLoader: ImageLoader?,
+    onViewPhoto: (String) -> Unit,
+    onRemovePhoto: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = stringResource(
+                R.string.editor_photos_label,
+                photoFileNames.size,
+                EntryRepository.MAX_PHOTOS_PER_ITEM
+            ),
+            style = MaterialTheme.typography.labelSmall.tabularNumbers(),
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(photoFileNames, key = { it }) { fileName ->
+                val viewPhotoLabel = stringResource(
+                    when (itemType) {
+                        ItemType.FOOD -> R.string.editor_view_photo_cd
+                        ItemType.DRINK -> R.string.editor_view_drink_photo_cd
+                    }
+                )
+                Box(modifier = Modifier.size(84.dp)) {
+                    if (imageLoader != null) {
+                        AsyncImage(
+                            model = EncryptedPhotoRequest(fileName = fileName, thumbnail = true),
+                            imageLoader = imageLoader,
+                            contentDescription = viewPhotoLabel,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .clickable(onClick = { onViewPhoto(fileName) })
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        )
+                    }
+
+                    // Full 48dp accessible hit area wrapping a compact 24dp visual badge.
+                    Box(
+                        contentAlignment = Alignment.TopEnd,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .align(Alignment.TopEnd)
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = stringResource(R.string.capture_remove_photo_cd),
+                                onClick = { onRemovePhoto(fileName) }
+                            )
+                            .padding(4.dp)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.72f))
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = stringResource(R.string.capture_remove_photo_cd),
+                                tint = Color.White,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun PhotoAnalysisBar(
+    isAnalyzing: Boolean,
+    canAnalyze: Boolean,
+    error: PhotoAnalysisError?,
+    onDescribePhotos: () -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        if (isAnalyzing) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp
+                )
+                Text(
+                    text = stringResource(R.string.editor_ai_analyzing),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics { liveRegion = LiveRegionMode.Polite }
+                )
+                TextButton(
+                    onClick = onCancel,
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                ) {
+                    Text(text = stringResource(R.string.action_cancel))
+                }
+            }
+        } else if (canAnalyze) {
+            AssistChip(
+                onClick = onDescribePhotos,
+                label = { Text(text = stringResource(R.string.editor_ai_describe_photo)) },
+                leadingIcon = {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_sparkle),
+                        contentDescription = null,
+                        modifier = Modifier.size(AssistChipDefaults.IconSize)
+                    )
+                },
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+            )
+        }
+
+        if (error != null) {
+            Text(
+                text = stringResource(
+                    when (error) {
+                        PhotoAnalysisError.NoFoodDetected -> R.string.editor_ai_no_food
+                        PhotoAnalysisError.Failed -> R.string.editor_ai_failed
+                    }
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun EditorPhotoActions(
+    canAddPhoto: Boolean,
+    canAddFromCamera: Boolean,
+    hasImportError: Boolean,
+    onAddFromCamera: () -> Unit,
+    onAddFromGallery: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        if (canAddPhoto) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                if (canAddFromCamera) {
+                    AssistChip(
+                        onClick = onAddFromCamera,
+                        label = { Text(text = stringResource(R.string.editor_add_camera)) },
+                        leadingIcon = {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_camera),
+                                contentDescription = null,
+                                modifier = Modifier.size(AssistChipDefaults.IconSize)
+                            )
+                        },
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                    )
+                }
+                AssistChip(
+                    onClick = onAddFromGallery,
+                    label = { Text(text = stringResource(R.string.editor_add_gallery)) },
+                    leadingIcon = {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_photo_library),
+                            contentDescription = null,
+                            modifier = Modifier.size(AssistChipDefaults.IconSize)
+                        )
+                    },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                )
+            }
+        }
+
+        if (hasImportError) {
+            Text(
+                text = stringResource(R.string.photo_import_error),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            )
+        }
+    }
+}
+
+@Composable
+internal fun FullScreenPhotoDialog(
+    fileName: String,
+    isDrink: Boolean,
+    imageLoader: ImageLoader,
+    onDismiss: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+        DarkSystemBarsEffect()
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+        ) {
+            AsyncImage(
+                model = EncryptedPhotoRequest(fileName = fileName, thumbnail = false),
+                imageLoader = imageLoader,
+                contentDescription = stringResource(
+                    if (isDrink) R.string.drink_photo_cd else R.string.meal_photo_cd
+                ),
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize()
+            )
+            IconButton(
+                onClick = onDismiss,
+                colors = IconButtonDefaults.iconButtonColors(
+                    containerColor = Color.Black.copy(alpha = 0.55f),
+                    contentColor = Color.White
+                ),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .statusBarsPadding()
+                    .displayCutoutPadding()
+                    .padding(12.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = stringResource(R.string.editor_close_photo_cd)
+                )
+            }
+        }
+    }
+}
