@@ -27,6 +27,11 @@ import fyi.morsel.data.autocomplete.FoodAutocompleteRepository
 import fyi.morsel.data.autocomplete.FoodAutocompleteRequest
 import fyi.morsel.data.autocomplete.FoodAutocompleteSuggestion
 import fyi.morsel.data.autocomplete.FoodAutocompleteSurface
+import fyi.morsel.data.balance.InMemoryMealBalancePreferencesStore
+import fyi.morsel.data.balance.MealBalanceCalculator
+import fyi.morsel.data.balance.MealBalanceEngine
+import fyi.morsel.data.balance.MealBalancePreferencesStore
+import fyi.morsel.data.balance.SlotBalanceSummary
 import fyi.morsel.data.photo.PhotoStore
 import fyi.morsel.data.photo.fitPhotos
 import fyi.morsel.data.signals.AiPrefillOutcome
@@ -42,16 +47,21 @@ import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
@@ -96,6 +106,7 @@ data class EditorUiState(
     val items: List<EditorItemUiState> = listOf(EditorItemUiState(localId = 0)),
     val autocompleteItemIndex: Int? = null,
     val autocompleteSuggestions: List<FoodAutocompleteSuggestion> = emptyList(),
+    val liveBalanceSummary: SlotBalanceSummary? = null,
     val plannedBanner: PlannedEntryBannerUiState? = null,
     val hasUnsavedChanges: Boolean = false,
     val actionError: EditorActionError? = null,
@@ -159,7 +170,10 @@ class EditorViewModel(
     private val zoneId: ZoneId = ZoneId.systemDefault(),
     private val entrySource: SignalEntrySource = SignalEntrySource.TEXT_FIRST,
     private val signalEventCollector: SignalEventCollector = NoOpSignalEventCollector,
-    private val foodAutocompleteRepository: FoodAutocompleteRepository? = null
+    private val foodAutocompleteRepository: FoodAutocompleteRepository? = null,
+    private val mealBalanceEngine: MealBalanceEngine? = null,
+    private val mealBalancePreferencesStore: MealBalancePreferencesStore = InMemoryMealBalancePreferencesStore(),
+    private val computationDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) : ViewModel() {
     private val draftController = EditorDraftController(
         entryId = entryId,
@@ -262,6 +276,46 @@ class EditorViewModel(
         }
         photoAnalysisCoordinator.initialize()
         observeAutocomplete()
+        observeLiveMealBalance()
+    }
+
+    @OptIn(FlowPreview::class)
+    private fun observeLiveMealBalance() {
+        val engine = mealBalanceEngine ?: return
+        viewModelScope.launch {
+            mealBalancePreferencesStore.getPreferences()
+            engine.warmUp()
+        }
+        viewModelScope.launch {
+            combine(
+                _uiState.map { state ->
+                    Triple(
+                        state.slot,
+                        state.items.map { it.itemType to it.description },
+                        state.isLoading
+                    )
+                }.distinctUntilChanged().debounce(LIVE_BALANCE_DEBOUNCE_MS),
+                mealBalancePreferencesStore.preferences,
+                engine.parser
+            ) { (slot, items, isLoading), prefs, parser ->
+                if (!prefs.highlightsEnabled || isLoading || items.all { it.second.isBlank() }) {
+                    null
+                } else {
+                    val parsed = items
+                        .filter { it.second.isNotBlank() }
+                        .map { (type, description) ->
+                            parser.parseItem(description = description, itemType = type)
+                        }
+                    MealBalanceCalculator.evaluateSlot(slot = slot, parsedItems = parsed)
+                }
+            }
+                .flowOn(computationDispatcher)
+                .collect { summary ->
+                    _uiState.update { state ->
+                        if (state.liveBalanceSummary == summary) state else state.copy(liveBalanceSummary = summary)
+                    }
+                }
+        }
     }
 
     private fun observeAutocomplete() {
@@ -1199,6 +1253,8 @@ class EditorViewModel(
     }
 
     companion object {
+        private const val LIVE_BALANCE_DEBOUNCE_MS = 100L
+
         fun factory(
             entryId: Long?,
             initialItemType: ItemType = ItemType.FOOD,
@@ -1217,7 +1273,9 @@ class EditorViewModel(
             zoneId: ZoneId = ZoneId.systemDefault(),
             entrySource: SignalEntrySource = SignalEntrySource.TEXT_FIRST,
             signalEventCollector: SignalEventCollector = NoOpSignalEventCollector,
-            foodAutocompleteRepository: FoodAutocompleteRepository? = null
+            foodAutocompleteRepository: FoodAutocompleteRepository? = null,
+            mealBalanceEngine: MealBalanceEngine? = null,
+            mealBalancePreferencesStore: MealBalancePreferencesStore = InMemoryMealBalancePreferencesStore()
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 EditorViewModel(
@@ -1239,7 +1297,9 @@ class EditorViewModel(
                     zoneId = zoneId,
                     entrySource = entrySource,
                     signalEventCollector = signalEventCollector,
-                    foodAutocompleteRepository = foodAutocompleteRepository
+                    foodAutocompleteRepository = foodAutocompleteRepository,
+                    mealBalanceEngine = mealBalanceEngine,
+                    mealBalancePreferencesStore = mealBalancePreferencesStore
                 )
             }
         }

@@ -39,6 +39,9 @@ import fyi.morsel.data.autocomplete.FoodAutocompleteRepository
 import fyi.morsel.data.autocomplete.FoodCatalogSource
 import fyi.morsel.data.autocomplete.RoomPersonalFoodHistorySource
 import fyi.morsel.data.autocomplete.SharedPreferencesAutocompletePreferencesStore
+import fyi.morsel.data.balance.MealBalanceEngine
+import fyi.morsel.data.balance.MealBalancePreferencesStore
+import fyi.morsel.data.balance.SharedPreferencesMealBalancePreferencesStore
 import fyi.morsel.data.db.DatabaseKeyProvider
 import fyi.morsel.data.db.MorselDatabase
 import fyi.morsel.data.goals.GoalRepository
@@ -235,6 +238,14 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
         SharedPreferencesAutocompletePreferencesStore(appContext)
     }
 
+    val mealBalancePreferencesStore: MealBalancePreferencesStore by lazy {
+        SharedPreferencesMealBalancePreferencesStore(appContext)
+    }
+
+    val mealBalanceEngine: MealBalanceEngine by lazy {
+        MealBalanceEngine(catalogSource = foodCatalogSource)
+    }
+
     val signalsPreferencesStore: SignalsPreferencesStore by lazy {
         SharedPreferencesSignalsPreferencesStore(appContext)
     }
@@ -408,6 +419,7 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             mealReminderScheduler.cancelAllAndClear()
             signalsPreferencesStore.clear()
             autocompletePreferencesStore.clear()
+            mealBalancePreferencesStore.clear()
             locationPreferencesStore.clear()
             photoAnalyzer.unloadAndAwait()
             gemmaModelDownloader.clearAll()
@@ -426,7 +438,10 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             sweepOrphanPhotos = { referenced -> photoStore.sweepOrphans(referenced) },
             pruneSignalEvents = { signalEventRepository.pruneIfDue() },
             sweepExpiredShoppingList = { shoppingListRepository.sweepExpiredList() },
-            warmUpAutocomplete = { foodAutocompleteRepository.warmUp() }
+            warmUpAutocomplete = {
+                foodAutocompleteRepository.warmUp()
+                mealBalanceEngine.warmUp()
+            }
         )
     }
 
@@ -442,6 +457,8 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             goalRepository = dbGraph.goalRepository,
             foodAutocompleteRepository = dbGraph.foodAutocompleteRepository,
             autocompletePreferencesStore = autocompletePreferencesStore,
+            mealBalanceEngine = mealBalanceEngine,
+            mealBalancePreferencesStore = mealBalancePreferencesStore,
             signalsPreferencesStore = signalsPreferencesStore,
             signalEventCollector = signalEventCollector,
             photoStore = photoStore,

@@ -38,6 +38,8 @@ internal fun LogDestination(
             shoppingListRepository = dependencies.shoppingListRepository,
             goalRepository = dependencies.goalRepository,
             mealReminderStore = dependencies.mealReminderStore,
+            mealBalanceEngine = dependencies.mealBalanceEngine,
+            mealBalancePreferencesStore = dependencies.mealBalancePreferencesStore,
             clock = dependencies.clock,
             zoneId = zoneId,
             locale = locale,

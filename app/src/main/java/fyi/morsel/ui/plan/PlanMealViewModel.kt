@@ -24,6 +24,11 @@ import fyi.morsel.data.autocomplete.FoodAutocompleteRepository
 import fyi.morsel.data.autocomplete.FoodAutocompleteRequest
 import fyi.morsel.data.autocomplete.FoodAutocompleteSuggestion
 import fyi.morsel.data.autocomplete.FoodAutocompleteSurface
+import fyi.morsel.data.balance.InMemoryMealBalancePreferencesStore
+import fyi.morsel.data.balance.MealBalanceCalculator
+import fyi.morsel.data.balance.MealBalanceEngine
+import fyi.morsel.data.balance.MealBalancePreferencesStore
+import fyi.morsel.data.balance.SlotBalanceSummary
 import fyi.morsel.data.notifications.InMemoryMealReminderStore
 import fyi.morsel.data.notifications.MealReminderStore
 import java.time.Clock
@@ -34,7 +39,10 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -42,9 +50,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
@@ -85,6 +95,7 @@ data class PlanMealUiState(
     val activeItemIndex: Int = 0,
     val autocompleteItemIndex: Int? = null,
     val autocompleteSuggestions: List<FoodAutocompleteSuggestion> = emptyList(),
+    val liveBalanceSummary: SlotBalanceSummary? = null,
     val recentSuggestions: List<RecentMealSuggestion> = emptyList(),
     val slot: EntrySlot = EntrySlot.BREAKFAST,
     val defaultSlotTime: LocalTime = EntrySlot.BREAKFAST.defaultTime,
@@ -155,8 +166,11 @@ class PlanMealViewModel(
     private val mealReminderStore: MealReminderStore = InMemoryMealReminderStore(),
     private val mealPlanAiParser: MealPlanAiParser? = null,
     private val foodAutocompleteRepository: FoodAutocompleteRepository? = null,
+    private val mealBalanceEngine: MealBalanceEngine? = null,
+    private val mealBalancePreferencesStore: MealBalancePreferencesStore = InMemoryMealBalancePreferencesStore(),
     private val clock: Clock = Clock.systemUTC(),
-    private val zoneId: ZoneId = ZoneId.systemDefault()
+    private val zoneId: ZoneId = ZoneId.systemDefault(),
+    private val computationDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) : ViewModel() {
     private var nextItemLocalId = 2L
     private var slotManuallyChanged = initialSlot != null
@@ -194,6 +208,46 @@ class PlanMealViewModel(
     init {
         loadInitialData()
         observeAutocomplete()
+        observeLiveMealBalance()
+    }
+
+    @OptIn(FlowPreview::class)
+    private fun observeLiveMealBalance() {
+        val engine = mealBalanceEngine ?: return
+        viewModelScope.launch {
+            mealBalancePreferencesStore.getPreferences()
+            engine.warmUp()
+        }
+        viewModelScope.launch {
+            combine(
+                _uiState.map { state ->
+                    Triple(
+                        state.slot,
+                        state.items.map { it.itemType to it.description },
+                        state.isLoading
+                    )
+                }.distinctUntilChanged().debounce(LIVE_BALANCE_DEBOUNCE_MS),
+                mealBalancePreferencesStore.preferences,
+                engine.parser
+            ) { (slot, items, isLoading), prefs, parser ->
+                if (!prefs.highlightsEnabled || isLoading || items.all { it.second.isBlank() }) {
+                    null
+                } else {
+                    val parsed = items
+                        .filter { it.second.isNotBlank() }
+                        .map { (type, description) ->
+                            parser.parseItem(description = description, itemType = type)
+                        }
+                    MealBalanceCalculator.evaluateSlot(slot = slot, parsedItems = parsed)
+                }
+            }
+                .flowOn(computationDispatcher)
+                .collect { summary ->
+                    _uiState.update { state ->
+                        if (state.liveBalanceSummary == summary) state else state.copy(liveBalanceSummary = summary)
+                    }
+                }
+        }
     }
 
     private fun observeAutocomplete() {
@@ -840,6 +894,8 @@ class PlanMealViewModel(
     }
 
     companion object {
+        private const val LIVE_BALANCE_DEBOUNCE_MS = 100L
+
         fun factory(
             plannedEntryId: Long?,
             initialDate: LocalDate?,
@@ -848,6 +904,8 @@ class PlanMealViewModel(
             mealReminderStore: MealReminderStore,
             mealPlanAiParser: MealPlanAiParser? = null,
             foodAutocompleteRepository: FoodAutocompleteRepository? = null,
+            mealBalanceEngine: MealBalanceEngine? = null,
+            mealBalancePreferencesStore: MealBalancePreferencesStore = InMemoryMealBalancePreferencesStore(),
             clock: Clock = Clock.systemUTC(),
             zoneId: ZoneId = ZoneId.systemDefault()
         ): ViewModelProvider.Factory = viewModelFactory {
@@ -860,6 +918,8 @@ class PlanMealViewModel(
                     mealReminderStore = mealReminderStore,
                     mealPlanAiParser = mealPlanAiParser,
                     foodAutocompleteRepository = foodAutocompleteRepository,
+                    mealBalanceEngine = mealBalanceEngine,
+                    mealBalancePreferencesStore = mealBalancePreferencesStore,
                     clock = clock,
                     zoneId = zoneId
                 )

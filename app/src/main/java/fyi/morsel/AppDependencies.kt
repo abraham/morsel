@@ -18,6 +18,9 @@ import fyi.morsel.data.ai.UnsupportedReason
 import fyi.morsel.data.autocomplete.AutocompletePreferencesStore
 import fyi.morsel.data.autocomplete.FoodAutocompleteRepository
 import fyi.morsel.data.autocomplete.InMemoryAutocompletePreferencesStore
+import fyi.morsel.data.balance.InMemoryMealBalancePreferencesStore
+import fyi.morsel.data.balance.MealBalanceEngine
+import fyi.morsel.data.balance.MealBalancePreferencesStore
 import fyi.morsel.data.goals.GoalRepository
 import fyi.morsel.data.location.DeviceLocationProvider
 import fyi.morsel.data.location.InMemoryLocationPreferencesStore
@@ -55,6 +58,8 @@ data class AppDependencies(
     val goalRepository: GoalRepository? = null,
     val foodAutocompleteRepository: FoodAutocompleteRepository? = null,
     val autocompletePreferencesStore: AutocompletePreferencesStore = InMemoryAutocompletePreferencesStore(),
+    val mealBalanceEngine: MealBalanceEngine? = null,
+    val mealBalancePreferencesStore: MealBalancePreferencesStore = InMemoryMealBalancePreferencesStore(),
     val signalsPreferencesStore: SignalsPreferencesStore = InMemorySignalsPreferencesStore(),
     val signalEventCollector: SignalEventCollector = NoOpSignalEventCollector,
     val photoStore: PhotoStore? = null,

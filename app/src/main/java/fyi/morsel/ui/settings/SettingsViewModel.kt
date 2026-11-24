@@ -16,6 +16,8 @@ import fyi.morsel.data.ai.NpuCapability
 import fyi.morsel.data.ai.NpuCapabilityDetector
 import fyi.morsel.data.autocomplete.AutocompletePreferencesStore
 import fyi.morsel.data.autocomplete.InMemoryAutocompletePreferencesStore
+import fyi.morsel.data.balance.InMemoryMealBalancePreferencesStore
+import fyi.morsel.data.balance.MealBalancePreferencesStore
 import fyi.morsel.data.goals.GoalRepository
 import fyi.morsel.data.location.InMemoryLocationPreferencesStore
 import fyi.morsel.data.location.LocationPreferencesStore
@@ -38,6 +40,7 @@ data class SettingsUiState(
     val signalsActionCollectionEnabled: Boolean = true,
     val activeGoalCount: Int = 0,
     val bundledFoodSuggestionsEnabled: Boolean = true,
+    val mealBalanceHighlightsEnabled: Boolean = true,
     val savedPlaceCount: Int = 0,
     val locationsOfflineOnly: Boolean = false
 )
@@ -51,6 +54,7 @@ class SettingsViewModel(
     private val signalsPreferencesStore: SignalsPreferencesStore = InMemorySignalsPreferencesStore(),
     private val goalRepository: GoalRepository? = null,
     private val autocompletePreferencesStore: AutocompletePreferencesStore = InMemoryAutocompletePreferencesStore(),
+    private val mealBalancePreferencesStore: MealBalancePreferencesStore = InMemoryMealBalancePreferencesStore(),
     private val savedPlaceRepository: SavedPlaceRepository? = null,
     private val locationPreferencesStore: LocationPreferencesStore = InMemoryLocationPreferencesStore(),
     private val artifactResolver: (NpuCapability.Supported) -> GemmaModelArtifact? = AiModelCatalog::findForCapability
@@ -70,9 +74,10 @@ class SettingsViewModel(
         combine(
             signalsPreferencesStore.preferences,
             autocompletePreferencesStore.preferences,
+            mealBalancePreferencesStore.preferences,
             locationPreferencesStore.settings
-        ) { signalsPrefs, autocompletePrefs, osmSettings ->
-            Triple(signalsPrefs, autocompletePrefs, osmSettings)
+        ) { signalsPrefs, autocompletePrefs, balancePrefs, osmSettings ->
+            SettingsPrefsBundle(signalsPrefs, autocompletePrefs, balancePrefs, osmSettings)
         },
         combine(
             goalRepository?.observeActiveGoalCount() ?: flowOf(0),
@@ -82,7 +87,7 @@ class SettingsViewModel(
             (schedule, allowed, aiPrefs),
             downloadState,
             capability,
-            (signalsPrefs, autocompletePrefs, osmSettings),
+            prefsBundle,
             (activeGoalCount, savedPlaceCount)
         ->
         SettingsUiState(
@@ -93,11 +98,12 @@ class SettingsViewModel(
                 downloadState = downloadState,
                 aiPreferences = aiPrefs
             ),
-            signalsActionCollectionEnabled = signalsPrefs.actionCollectionEnabled,
+            signalsActionCollectionEnabled = prefsBundle.signals.actionCollectionEnabled,
             activeGoalCount = activeGoalCount,
-            bundledFoodSuggestionsEnabled = autocompletePrefs.bundledCatalogEnabled,
+            bundledFoodSuggestionsEnabled = prefsBundle.autocomplete.bundledCatalogEnabled,
+            mealBalanceHighlightsEnabled = prefsBundle.mealBalance.highlightsEnabled,
             savedPlaceCount = savedPlaceCount,
-            locationsOfflineOnly = osmSettings.offlineOnly
+            locationsOfflineOnly = prefsBundle.osm.offlineOnly
         )
     }.stateIn(
         scope = viewModelScope,
@@ -108,6 +114,7 @@ class SettingsViewModel(
             aiStatus = SettingsAiStatus.Checking,
             signalsActionCollectionEnabled = signalsPreferencesStore.preferences.value.actionCollectionEnabled,
             bundledFoodSuggestionsEnabled = autocompletePreferencesStore.preferences.value.bundledCatalogEnabled,
+            mealBalanceHighlightsEnabled = mealBalancePreferencesStore.preferences.value.highlightsEnabled,
             locationsOfflineOnly = locationPreferencesStore.settings.value.offlineOnly
         )
     )
@@ -118,6 +125,7 @@ class SettingsViewModel(
             aiPreferencesStore.getPreferences()
             signalsPreferencesStore.getPreferences()
             autocompletePreferencesStore.getPreferences()
+            mealBalancePreferencesStore.getPreferences()
             locationPreferencesStore.getSettings()
             val detected = npuCapabilityDetector.detect()
             npuCapability.value = detected
@@ -138,6 +146,12 @@ class SettingsViewModel(
     fun onBundledFoodSuggestionsChanged(enabled: Boolean) {
         viewModelScope.launch {
             autocompletePreferencesStore.setBundledCatalogEnabled(enabled)
+        }
+    }
+
+    fun onMealBalanceHighlightsChanged(enabled: Boolean) {
+        viewModelScope.launch {
+            mealBalancePreferencesStore.setHighlightsEnabled(enabled)
         }
     }
 
@@ -180,6 +194,7 @@ class SettingsViewModel(
             signalsPreferencesStore: SignalsPreferencesStore = InMemorySignalsPreferencesStore(),
             goalRepository: GoalRepository? = null,
             autocompletePreferencesStore: AutocompletePreferencesStore = InMemoryAutocompletePreferencesStore(),
+            mealBalancePreferencesStore: MealBalancePreferencesStore = InMemoryMealBalancePreferencesStore(),
             savedPlaceRepository: SavedPlaceRepository? = null,
             locationPreferencesStore: LocationPreferencesStore = InMemoryLocationPreferencesStore()
         ): ViewModelProvider.Factory = viewModelFactory {
@@ -193,6 +208,7 @@ class SettingsViewModel(
                     signalsPreferencesStore = signalsPreferencesStore,
                     goalRepository = goalRepository,
                     autocompletePreferencesStore = autocompletePreferencesStore,
+                    mealBalancePreferencesStore = mealBalancePreferencesStore,
                     savedPlaceRepository = savedPlaceRepository,
                     locationPreferencesStore = locationPreferencesStore
                 )
@@ -200,3 +216,10 @@ class SettingsViewModel(
         }
     }
 }
+
+private data class SettingsPrefsBundle(
+    val signals: fyi.morsel.data.signals.SignalsPreferences,
+    val autocomplete: fyi.morsel.data.autocomplete.AutocompletePreferences,
+    val mealBalance: fyi.morsel.data.balance.MealBalancePreferences,
+    val osm: fyi.morsel.data.osm.OsmSettings
+)

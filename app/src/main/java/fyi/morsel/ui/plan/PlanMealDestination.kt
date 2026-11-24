@@ -36,6 +36,8 @@ internal fun PlanMealDestination(
             mealReminderStore = dependencies.mealReminderStore,
             mealPlanAiParser = dependencies.mealPlanAiParser,
             foodAutocompleteRepository = dependencies.foodAutocompleteRepository,
+            mealBalanceEngine = dependencies.mealBalanceEngine,
+            mealBalancePreferencesStore = dependencies.mealBalancePreferencesStore,
             clock = dependencies.clock,
             zoneId = zoneId
         )

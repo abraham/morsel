@@ -13,6 +13,7 @@ import fyi.morsel.data.ai.NpuVendor
 import fyi.morsel.data.ai.SystemDownloadProgress
 import fyi.morsel.data.ai.SystemDownloadStatus
 import fyi.morsel.data.ai.UnsupportedReason
+import fyi.morsel.data.balance.InMemoryMealBalancePreferencesStore
 import fyi.morsel.data.notifications.InMemoryMealReminderStore
 import fyi.morsel.data.notifications.MealReminderSlot
 import fyi.morsel.data.signals.InMemorySignalsPreferencesStore
@@ -45,6 +46,7 @@ class SettingsViewModelTest {
         reminderStore.setEnabled(MealReminderSlot.BREAKFAST, true)
         reminderStore.setEnabled(MealReminderSlot.DINNER, true)
         val signalsStore = InMemorySignalsPreferencesStore()
+        val balancePrefsStore = InMemoryMealBalancePreferencesStore()
 
         val viewModel = SettingsViewModel(
             mealReminderStore = reminderStore,
@@ -55,7 +57,8 @@ class SettingsViewModelTest {
             },
             downloader = null,
             initialNotificationsAllowed = false,
-            signalsPreferencesStore = signalsStore
+            signalsPreferencesStore = signalsStore,
+            mealBalancePreferencesStore = balancePrefsStore
         )
         val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect {}
@@ -66,6 +69,12 @@ class SettingsViewModelTest {
         assertTrue(viewModel.uiState.value.notificationsBlocked)
         assertEquals(SettingsAiStatus.Unavailable, viewModel.uiState.value.aiStatus)
         assertTrue(viewModel.uiState.value.signalsActionCollectionEnabled)
+        assertTrue(viewModel.uiState.value.mealBalanceHighlightsEnabled)
+
+        viewModel.onMealBalanceHighlightsChanged(false)
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.mealBalanceHighlightsEnabled)
+        assertFalse(balancePrefsStore.preferences.value.highlightsEnabled)
 
         signalsStore.setActionCollectionEnabled(false)
         advanceUntilIdle()

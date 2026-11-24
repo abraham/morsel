@@ -67,6 +67,8 @@ fun SettingsScreen(
     locationsOfflineOnly: Boolean = false,
     bundledFoodSuggestionsEnabled: Boolean = true,
     onBundledFoodSuggestionsChange: ((Boolean) -> Unit)? = null,
+    mealBalanceHighlightsEnabled: Boolean = true,
+    onMealBalanceHighlightsChange: ((Boolean) -> Unit)? = null,
     onOpenGoals: (() -> Unit)? = null,
     onOpenSignals: () -> Unit = {},
     onOpenLocations: (() -> Unit)? = null
@@ -276,6 +278,34 @@ fun SettingsScreen(
                         )
                     },
                     onCheckedChange = onBundledFoodSuggestionsChange
+                )
+            }
+            if (onMealBalanceHighlightsChange != null) {
+                HorizontalDivider(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = MaxContentWidth)
+                        .padding(horizontal = 16.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant
+                )
+                SettingsToggleRow(
+                    title = stringResource(R.string.settings_meal_balance_title),
+                    summary = stringResource(
+                        if (mealBalanceHighlightsEnabled) {
+                            R.string.settings_meal_balance_summary_on
+                        } else {
+                            R.string.settings_meal_balance_summary_off
+                        }
+                    ),
+                    checked = mealBalanceHighlightsEnabled,
+                    icon = {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_food),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    onCheckedChange = onMealBalanceHighlightsChange
                 )
             }
         }

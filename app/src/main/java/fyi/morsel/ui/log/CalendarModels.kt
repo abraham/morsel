@@ -3,6 +3,8 @@ package fyi.morsel.ui.log
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.LogEntry
 import fyi.morsel.data.PlannedEntry
+import fyi.morsel.data.balance.DayBalanceSummary
+import fyi.morsel.data.balance.SlotBalanceSummary
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.DayHeaderLabel
 import java.time.DayOfWeek
@@ -38,7 +40,10 @@ data class CalendarDaySection(
     val showMonthHeader: Boolean,
     val yearMonth: YearMonth,
     val entries: List<LogEntry>,
-    val plannedEntries: List<PlannedEntry> = emptyList()
+    val plannedEntries: List<PlannedEntry> = emptyList(),
+    val dayBalance: DayBalanceSummary? = null,
+    val entryBalances: Map<Long, SlotBalanceSummary> = emptyMap(),
+    val plannedBalances: Map<Long, SlotBalanceSummary> = emptyMap()
 )
 
 data class CalendarWeekDay(

@@ -31,6 +31,7 @@ internal fun SettingsDestination(
             signalsPreferencesStore = dependencies.signalsPreferencesStore,
             goalRepository = dependencies.goalRepository,
             autocompletePreferencesStore = dependencies.autocompletePreferencesStore,
+            mealBalancePreferencesStore = dependencies.mealBalancePreferencesStore,
             savedPlaceRepository = dependencies.savedPlaceRepository,
             locationPreferencesStore = dependencies.locationPreferencesStore
         )
@@ -54,6 +55,12 @@ internal fun SettingsDestination(
         bundledFoodSuggestionsEnabled = uiState.bundledFoodSuggestionsEnabled,
         onBundledFoodSuggestionsChange = if (dependencies.foodAutocompleteRepository != null) {
             viewModel::onBundledFoodSuggestionsChanged
+        } else {
+            null
+        },
+        mealBalanceHighlightsEnabled = uiState.mealBalanceHighlightsEnabled,
+        onMealBalanceHighlightsChange = if (dependencies.mealBalanceEngine != null) {
+            viewModel::onMealBalanceHighlightsChanged
         } else {
             null
         },

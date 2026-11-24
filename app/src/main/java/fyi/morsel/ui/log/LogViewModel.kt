@@ -10,6 +10,11 @@ import fyi.morsel.data.ItemType
 import fyi.morsel.data.LogEntry
 import fyi.morsel.data.PlannedEntry
 import fyi.morsel.data.PlannedEntryRepository
+import fyi.morsel.data.balance.InMemoryMealBalancePreferencesStore
+import fyi.morsel.data.balance.MealBalanceCalculator
+import fyi.morsel.data.balance.MealBalanceEngine
+import fyi.morsel.data.balance.MealBalanceParser
+import fyi.morsel.data.balance.MealBalancePreferencesStore
 import fyi.morsel.data.goals.Goal
 import fyi.morsel.data.goals.GoalEvaluation
 import fyi.morsel.data.goals.GoalRepository
@@ -49,7 +54,8 @@ private data class LogDataInputs(
     val entries: List<LogEntry>,
     val plannedEntries: List<PlannedEntry>,
     val uncheckedShoppingCount: Int,
-    val pinnedGoalInputs: Triple<List<Goal>, List<PlannedEntry>, MealReminderSchedule>
+    val pinnedGoalInputs: Triple<List<Goal>, List<PlannedEntry>, MealReminderSchedule>,
+    val balanceParser: MealBalanceParser?
 )
 
 private data class CalendarViewState(
@@ -97,6 +103,8 @@ class LogViewModel(
     private val shoppingListRepository: ShoppingListRepository? = null,
     private val goalRepository: GoalRepository? = null,
     private val mealReminderStore: MealReminderStore? = null,
+    private val mealBalanceEngine: MealBalanceEngine? = null,
+    private val mealBalancePreferencesStore: MealBalancePreferencesStore = InMemoryMealBalancePreferencesStore(),
     private val clock: Clock = Clock.systemUTC(),
     zoneId: ZoneId = ZoneId.systemDefault(),
     locale: Locale = Locale.getDefault(),
@@ -137,14 +145,35 @@ class LogViewModel(
             }
         }
 
+    private val activeBalanceParser = if (mealBalanceEngine != null) {
+        combine(
+            mealBalancePreferencesStore.preferences,
+            mealBalanceEngine.parser
+        ) { prefs, parser ->
+            if (prefs.highlightsEnabled) parser else null
+        }
+    } else {
+        flowOf(null)
+    }
+
+    init {
+        if (mealBalanceEngine != null) {
+            viewModelScope.launch {
+                mealBalancePreferencesStore.getPreferences()
+                mealBalanceEngine.warmUp()
+            }
+        }
+    }
+
     val uiState: StateFlow<LogUiState> = combine(
         combine(
             entryRepository.observeEntries(),
             visiblePlannedEntries,
             shoppingListRepository?.observeUncheckedCount() ?: flowOf(0),
-            pinnedGoalInputs
-        ) { entries, planned, uncheckedShoppingCount, goalInputs ->
-            LogDataInputs(entries, planned, uncheckedShoppingCount, goalInputs)
+            pinnedGoalInputs,
+            activeBalanceParser
+        ) { entries, planned, uncheckedShoppingCount, goalInputs, balanceParser ->
+            LogDataInputs(entries, planned, uncheckedShoppingCount, goalInputs, balanceParser)
         },
         selectedFilter,
         calendarState,
@@ -195,18 +224,48 @@ class LogViewModel(
             }
         }
         val includeEmptyToday = filteredEntries.isNotEmpty() || filteredPlanned.isNotEmpty()
+        val rawDaySections = CalendarProjector.buildDaySections(
+            entries = filteredEntries,
+            today = today,
+            zoneId = time.zoneId,
+            includeEmptyTodayAnchor = includeEmptyToday,
+            plannedEntries = filteredPlanned
+        )
+        val balanceParser = inputs.balanceParser
+        val enrichedDaySections = if (balanceParser == null) {
+            rawDaySections
+        } else {
+            val allEntriesByDate = entries.groupBy { it.consumedAt.atZone(time.zoneId).toLocalDate() }
+            rawDaySections.map { section ->
+                val fullDayEntries = allEntriesByDate[section.date].orEmpty()
+                val dayBalance = if (fullDayEntries.isNotEmpty()) {
+                    MealBalanceCalculator.evaluateDayEntries(
+                        date = section.date,
+                        dayEntries = fullDayEntries,
+                        parser = balanceParser
+                    )
+                } else {
+                    null
+                }
+                val entryBalances = section.entries.associate { entry ->
+                    entry.id to MealBalanceCalculator.evaluateEntry(entry, balanceParser)
+                }
+                val plannedBalances = section.plannedEntries.associate { plan ->
+                    plan.id to MealBalanceCalculator.evaluatePlannedEntry(plan, balanceParser)
+                }
+                section.copy(
+                    dayBalance = dayBalance,
+                    entryBalances = entryBalances,
+                    plannedBalances = plannedBalances
+                )
+            }
+        }
         LogUiState(
             isLoading = false,
             today = today,
             zoomLevel = calendar.zoomLevel,
             anchorDate = calendar.anchorDate,
-            daySections = CalendarProjector.buildDaySections(
-                entries = filteredEntries,
-                today = today,
-                zoneId = time.zoneId,
-                includeEmptyTodayAnchor = includeEmptyToday,
-                plannedEntries = filteredPlanned
-            ),
+            daySections = enrichedDaySections,
             weekSections = CalendarProjector.buildWeekSections(
                 entries = filteredEntries,
                 today = today,
@@ -505,6 +564,8 @@ class LogViewModel(
             shoppingListRepository: ShoppingListRepository? = null,
             goalRepository: GoalRepository? = null,
             mealReminderStore: MealReminderStore? = null,
+            mealBalanceEngine: MealBalanceEngine? = null,
+            mealBalancePreferencesStore: MealBalancePreferencesStore = InMemoryMealBalancePreferencesStore(),
             clock: Clock = Clock.systemUTC(),
             zoneId: ZoneId = ZoneId.systemDefault(),
             locale: Locale = Locale.getDefault(),
@@ -518,6 +579,8 @@ class LogViewModel(
                     shoppingListRepository = shoppingListRepository,
                     goalRepository = goalRepository,
                     mealReminderStore = mealReminderStore,
+                    mealBalanceEngine = mealBalanceEngine,
+                    mealBalancePreferencesStore = mealBalancePreferencesStore,
                     clock = clock,
                     zoneId = zoneId,
                     locale = locale,
