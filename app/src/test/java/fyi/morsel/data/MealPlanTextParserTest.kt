@@ -136,6 +136,22 @@ class MealPlanTextParserTest {
         val supperAlias = MealPlanTextParser.parse("ramen for supper tomorrow", sundayMorning)
         assertEquals(EntrySlot.DINNER, supperAlias.slot)
         assertEquals("Ramen", supperAlias.items.single().description)
+        assertEquals(ItemType.FOOD, supperAlias.items.single().type)
+    }
+
+    @Test
+    fun parse_infersDrinkItemTypeOnlyForDrinkOnlyDescriptions() {
+        val coffee = MealPlanTextParser.parse("black coffee every weekday at 8am", sundayMorning)
+        assertEquals(ParseConfidence.PARTIAL, coffee.confidence)
+        assertEquals("Black coffee", coffee.items.single().description)
+        assertEquals(ItemType.DRINK, coffee.items.single().type)
+        assertEquals(LocalTime.of(8, 0), coffee.plannedTime)
+
+        val sparkling = MealPlanTextParser.parse("sparkling water for afternoon snack today", sundayMorning)
+        assertEquals(ItemType.DRINK, sparkling.items.single().type)
+
+        val mixed = MealPlanTextParser.parse("oatmeal and black coffee for breakfast tomorrow", sundayMorning)
+        assertEquals(ItemType.FOOD, mixed.items.single().type)
     }
 
     @Test

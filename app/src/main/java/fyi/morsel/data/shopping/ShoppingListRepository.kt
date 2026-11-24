@@ -4,6 +4,7 @@ import fyi.morsel.data.TransactionRunner
 import fyi.morsel.data.db.ShoppingListDao
 import fyi.morsel.data.db.ShoppingListItemEntity
 import fyi.morsel.data.db.ShoppingListStateEntity
+import fyi.morsel.data.parser.TextNormalizer
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -50,11 +51,13 @@ class ShoppingListRepository(
             val existing = shoppingListDao.getItems()
             val previouslyCheckedKeys = existing
                 .filter { it.isChecked }
-                .map { it.normalizedName }
+                .map { TextNormalizer.dedupKey(it.normalizedName) }
                 .toSet()
 
-            val generatedKeys = organized.items.map { it.normalizedName }.toSet()
-            val retainedManual = existing.filter { it.isManual && it.normalizedName !in generatedKeys }
+            val generatedKeys = organized.items.map { TextNormalizer.dedupKey(it.normalizedName) }.toSet()
+            val retainedManual = existing.filter {
+                it.isManual && TextNormalizer.dedupKey(it.normalizedName) !in generatedKeys
+            }
 
             shoppingListDao.deleteAllItems()
 
@@ -69,7 +72,7 @@ class ShoppingListRepository(
                     normalizedName = item.normalizedName,
                     category = item.category.name,
                     mealCount = item.mealCount.coerceAtLeast(1),
-                    isChecked = item.normalizedName in previouslyCheckedKeys,
+                    isChecked = TextNormalizer.dedupKey(item.normalizedName) in previouslyCheckedKeys,
                     isManual = false,
                     position = pos,
                     createdAt = nowMillis,
@@ -131,7 +134,9 @@ class ShoppingListRepository(
         val nowMillis = clock.instant().toEpochMilli()
 
         return transactionRunner.runInTransaction {
+            val dedupKey = TextNormalizer.dedupKey(normalized)
             val existing = shoppingListDao.getItemByNormalizedName(normalized)
+                ?: shoppingListDao.getItems().firstOrNull { TextNormalizer.dedupKey(it.normalizedName) == dedupKey }
             if (existing != null) {
                 if (existing.isChecked) {
                     shoppingListDao.updateItemChecked(existing.id, isChecked = false, updatedAt = nowMillis)

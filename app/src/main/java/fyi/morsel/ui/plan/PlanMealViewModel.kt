@@ -33,6 +33,7 @@ import fyi.morsel.data.balance.SlotBalanceSummary
 import fyi.morsel.data.balance.StoredMealBalanceOverrides
 import fyi.morsel.data.notifications.InMemoryMealReminderStore
 import fyi.morsel.data.notifications.MealReminderStore
+import fyi.morsel.data.parser.ItemTextPipeline
 import java.time.Clock
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -376,7 +377,12 @@ class PlanMealViewModel(
         val parsed = if (text.isBlank()) {
             null
         } else {
-            MealPlanTextParser.parse(input = text, now = now, slotTimes = slotReminderTimes)
+            MealPlanTextParser.parse(
+                input = text,
+                now = now,
+                slotTimes = slotReminderTimes,
+                pipeline = mealBalanceEngine?.pipeline ?: ItemTextPipeline()
+            )
         }
         _uiState.update { state ->
             state.copy(
@@ -400,7 +406,12 @@ class PlanMealViewModel(
         if (current.isEditMode || current.quickInputText.isBlank()) return false
         val now = LocalDateTime.ofInstant(clock.instant(), zoneId)
         val parsed = current.parsedQuickInput
-            ?: MealPlanTextParser.parse(current.quickInputText, now, slotReminderTimes)
+            ?: MealPlanTextParser.parse(
+                input = current.quickInputText,
+                now = now,
+                slotTimes = slotReminderTimes,
+                pipeline = mealBalanceEngine?.pipeline ?: ItemTextPipeline()
+            )
 
         if (parsed.confidence == ParseConfidence.LOW && parsed.items.isEmpty()) return false
 

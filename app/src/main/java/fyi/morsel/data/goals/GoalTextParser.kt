@@ -4,6 +4,7 @@ import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.Origin
 import fyi.morsel.data.ParseConfidence
+import fyi.morsel.data.parser.ItemTextPipeline
 import java.time.LocalDate
 import java.util.Locale
 
@@ -54,11 +55,6 @@ object GoalTextParser {
         "ninety" to 90
     )
 
-    private val DRINK_KEYWORDS: Set<String> = setOf(
-        "coffee", "espresso", "latte", "tea", "matcha", "soda", "cola", "juice",
-        "water", "beer", "wine", "alcohol", "cocktail", "kombucha", "smoothie", "caffeine"
-    )
-
     private val STRIP_FOR_KEYWORD_REGEX = Regex(
         "(?i)\\b(?:at\\s+most|no\\s+more\\s+than|at\\s+least|maximum|minimum|max|min|under|limit\\s+to|" +
             "per\\s+week|a\\s+week|weekly|per\\s+day|a\\s+day|daily|" +
@@ -67,7 +63,7 @@ object GoalTextParser {
             "times?|meals?|days?|items?|entries|drink|eat|have|only|less|more|than|of)\\b|[<=/>×,.;!?]+"
     )
 
-    fun parse(rawInput: String, today: LocalDate): ParsedGoalDraft {
+    fun parse(rawInput: String, today: LocalDate, pipeline: ItemTextPipeline = ItemTextPipeline()): ParsedGoalDraft {
         val cleaned = rawInput.trim().replace(WHITESPACE_REGEX, " ")
         if (cleaned.isEmpty()) {
             return lowConfidenceFallback(today)
@@ -268,7 +264,7 @@ object GoalTextParser {
                 hasItemsUnit -> GoalTargetUnit.ITEMS
                 else -> GoalTargetUnit.ITEMS
             }
-            val itemTypeFilter = if (candidateKeyword.split(" ").any { it in DRINK_KEYWORDS }) {
+            val itemTypeFilter = if (pipeline.inferItemType(candidateKeyword) == ItemType.DRINK) {
                 ItemType.DRINK
             } else {
                 null

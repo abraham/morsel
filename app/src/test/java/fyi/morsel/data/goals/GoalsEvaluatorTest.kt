@@ -315,6 +315,60 @@ class GoalsEvaluatorTest {
         assertEquals(100, summary7d!!.hitRatePercent)
     }
 
+    @Test
+    fun keywordFrequency_matchesPluralsAndDiacriticsWhileRespectingWordBoundaries() {
+        val saladGoal = goal(
+            category = GoalCategory.KEYWORD_FREQUENCY,
+            operator = GoalOperator.AT_LEAST,
+            targetCount = 2,
+            targetUnit = GoalTargetUnit.ITEMS,
+            period = GoalPeriod.WEEKLY,
+            keyword = "salad",
+            startDate = wednesday.minusDays(3)
+        )
+        val acaiGoal = goal(
+            category = GoalCategory.KEYWORD_FREQUENCY,
+            operator = GoalOperator.AT_LEAST,
+            targetCount = 1,
+            targetUnit = GoalTargetUnit.ITEMS,
+            period = GoalPeriod.WEEKLY,
+            keyword = "acai",
+            startDate = wednesday.minusDays(3)
+        )
+        val teaGoal = goal(
+            category = GoalCategory.KEYWORD_FREQUENCY,
+            operator = GoalOperator.AT_MOST,
+            targetCount = 1,
+            targetUnit = GoalTargetUnit.ITEMS,
+            period = GoalPeriod.WEEKLY,
+            keyword = "tea",
+            startDate = wednesday.minusDays(3)
+        )
+
+        val entries = listOf(
+            entry(
+                wednesday,
+                12,
+                0,
+                items = listOf(
+                    ItemSpec(ItemType.FOOD, "Fresh salads"),
+                    ItemSpec(ItemType.FOOD, "Açaí bowl"),
+                    ItemSpec(ItemType.FOOD, "Grilled steak")
+                )
+            ),
+            entry(
+                wednesday.minusDays(1),
+                12,
+                0,
+                items = listOf(ItemSpec(ItemType.FOOD, "Greek salad"))
+            )
+        )
+
+        assertEquals(2, evaluate(saladGoal, entries).currentPeriod.actualCount)
+        assertEquals(1, evaluate(acaiGoal, entries).currentPeriod.actualCount)
+        assertEquals(0, evaluate(teaGoal, entries).currentPeriod.actualCount)
+    }
+
     private data class ItemSpec(val type: ItemType, val description: String, val origin: Origin? = null)
 
     private fun evaluate(

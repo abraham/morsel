@@ -1,16 +1,17 @@
-package fyi.morsel.data.autocomplete
+package fyi.morsel.data.parser
 
 import java.text.Normalizer
 import java.util.Locale
 
 /**
- * Pure-Kotlin text normalization, diacritic folding, tokenization, plural stemming, plural-folded
- * deduplication keys, and bounded edit-distance matching for food autocomplete.
+ * Pure-Kotlin canonical text normalization, diacritic folding, tokenization, UTF-16 token spans,
+ * plural stemming, plural-folded deduplication keys, bounded edit distance, and phrase matching.
  */
-object FoodTextNormalizer {
+object TextNormalizer {
     private val COMBINING_MARKS = Regex("\\p{M}+")
     private val WHITESPACE = Regex("\\s+")
     private val NON_ALNUM = Regex("[^\\p{L}\\p{N}]+")
+    private val WORD_SPAN_REGEX = Regex("[\\p{L}\\p{Nd}]+(?:['’\\-][\\p{L}\\p{Nd}]+)*")
     private const val VOWELS = "aeiou"
     private val ES_ENDINGS = listOf("ches", "shes", "sses", "xes", "zes")
     private val FALSE_PLURAL_ENDINGS = listOf("ss", "us", "is")
@@ -23,6 +24,24 @@ object FoodTextNormalizer {
 
     /** Splits diacritic-folded text into lowercase letter/digit tokens. */
     fun tokens(text: String): List<String> = NON_ALNUM.split(normalize(text)).filter { it.isNotEmpty() }
+
+    /**
+     * Returns exact UTF-16 word [TextSpan]s inside [text] (optionally bounded to [range]),
+     * preserving internal apostrophes and hyphens (e.g., `"whole-wheat"`, `"grandma's"`).
+     */
+    fun tokenSpans(text: String, range: IntRange = text.indices): List<TextSpan> {
+        if (text.isEmpty() || range.isEmpty()) return emptyList()
+        val safeStart = range.first.coerceAtLeast(0)
+        val safeEndInclusive = range.last.coerceAtMost(text.length - 1)
+        if (safeStart > safeEndInclusive) return emptyList()
+        val slice = text.substring(safeStart, safeEndInclusive + 1)
+        return WORD_SPAN_REGEX.findAll(slice).map { match ->
+            TextSpan(
+                startIndex = safeStart + match.range.first,
+                endIndex = safeStart + match.range.last + 1
+            )
+        }.toList()
+    }
 
     /**
      * Expands plural forms into prefix stems so singular and plural queries match either number:
@@ -38,8 +57,8 @@ object FoodTextNormalizer {
     }
 
     /**
-     * Plural-folded token key used to deduplicate Personal and Catalog entries so users never see
-     * both `"Blueberries"` and `"Blueberry"` side-by-side.
+     * Plural-folded token key used across Autocomplete, Shopping List, Personal Overrides, and
+     * Catalog lookups so `"Blueberries"` and `"Blueberry"` or `"Açaí"` and `"Acai"` unify cleanly.
      */
     fun dedupKey(text: String): String = tokens(text).joinToString(" ") { keyStem(it) }
 
@@ -52,6 +71,31 @@ object FoodTextNormalizer {
                 qStems.any { stem -> cToken.startsWith(stem) } || cToken.startsWith(qToken)
             }
         }
+    }
+
+    /**
+     * Plural- and diacritic-aware contiguous word-boundary phrase match.
+     * E.g., `"salad"` matches `"Fresh salads"` and `"cafe"` matches `"Café au lait"`, while
+     * `"tea"` does NOT match `"steak"`.
+     */
+    fun containsPhraseMatch(text: String, query: String): Boolean {
+        val queryKeys = tokens(query).map(::keyStem)
+        if (queryKeys.isEmpty()) return false
+        val textKeys = tokens(text).map(::keyStem)
+        if (textKeys.size < queryKeys.size) return false
+
+        val lastStart = textKeys.size - queryKeys.size
+        for (start in 0..lastStart) {
+            var matched = true
+            for (offset in queryKeys.indices) {
+                if (textKeys[start + offset] != queryKeys[offset]) {
+                    matched = false
+                    break
+                }
+            }
+            if (matched) return true
+        }
+        return false
     }
 
     /**
@@ -74,9 +118,7 @@ object FoodTextNormalizer {
         var i = 0
         while (i < a.length && a[i] == b[i]) i++
         if (i == a.length) return true
-        // Single substitution.
         if (a.regionMatches(i + 1, b, i + 1, a.length - i - 1)) return true
-        // Adjacent transposition.
         return i + 1 < a.length &&
             a[i] == b[i + 1] &&
             a[i + 1] == b[i] &&
@@ -100,7 +142,7 @@ object FoodTextNormalizer {
         return true
     }
 
-    private fun keyStem(word: String): String = when {
+    internal fun keyStem(word: String): String = when {
         word.length <= 2 -> word
         word.endsWith("ies") -> word.dropLast(2)
         word.endsWith("ie") -> word.dropLast(1)

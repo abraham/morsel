@@ -1,7 +1,7 @@
 package fyi.morsel.data.balance
 
 import fyi.morsel.data.ItemType
-import fyi.morsel.data.autocomplete.FoodTextNormalizer
+import fyi.morsel.data.parser.TextNormalizer
 
 /**
  * Deterministic Harvard Healthy Eating Plate classification rules for free-text phrases not
@@ -1254,7 +1254,7 @@ internal object MealBalanceRules {
         if (normalized.isBlank()) return emptyList()
         if (normalized in NON_FOOD_OR_NEUTRAL_WORDS) return emptyList()
 
-        val tokens = FoodTextNormalizer.tokens(normalized)
+        val tokens = TextNormalizer.tokens(normalized)
         if (tokens.isEmpty()) return emptyList()
         val tokenSet = tokens.toSet()
 

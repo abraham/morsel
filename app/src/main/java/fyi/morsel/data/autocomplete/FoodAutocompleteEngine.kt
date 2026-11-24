@@ -1,71 +1,16 @@
 package fyi.morsel.data.autocomplete
 
 import fyi.morsel.data.ItemType
-import fyi.morsel.data.shopping.ShoppingCategory
+import fyi.morsel.data.parser.TextNormalizer
+import fyi.morsel.data.parser.UnifiedFoodCatalogIndex
+import fyi.morsel.data.parser.UnifiedIndexedCatalogItem
 import java.time.Duration
 import java.time.Instant
 import kotlin.math.ln
 
 /**
- * Immutable pre-normalized index over [FoodCatalogItem] entries for fast (< 5 ms) in-memory search
- * and exact grocery-aisle lookups.
- */
-class FoodCatalogIndex(items: List<FoodCatalogItem>) {
-    internal val indexedItems: List<IndexedCatalogItem> = items.map { item ->
-        val normalizedName = FoodTextNormalizer.normalize(item.name)
-        IndexedCatalogItem(
-            item = item,
-            normalizedName = normalizedName,
-            tokens = FoodTextNormalizer.tokens(item.name),
-            dedupKey = FoodTextNormalizer.dedupKey(item.name),
-            indexedAliases = item.aliases.map { alias ->
-                IndexedAlias(
-                    raw = alias,
-                    normalized = FoodTextNormalizer.normalize(alias),
-                    tokens = FoodTextNormalizer.tokens(alias)
-                )
-            }
-        )
-    }
-
-    private val categoryByDedupKey: Map<String, ShoppingCategory> = buildMap {
-        // Prefer ingredient entries and higher popularity tiers when resolving exact aisle lookups.
-        val ordered = indexedItems.sortedWith(
-            compareByDescending<IndexedCatalogItem> { it.item.isIngredient }
-                .thenByDescending { it.item.popularityTier }
-                .thenBy { it.item.name.length }
-        )
-        for (entry in ordered) {
-            putIfAbsent(entry.dedupKey, entry.item.shoppingCategory)
-            for (alias in entry.indexedAliases) {
-                val aliasKey = FoodTextNormalizer.dedupKey(alias.raw)
-                if (aliasKey.isNotEmpty()) {
-                    putIfAbsent(aliasKey, entry.item.shoppingCategory)
-                }
-            }
-        }
-    }
-
-    /** Returns the catalog's grocery aisle for an exact (plural-folded) match, or `null` if unknown. */
-    fun lookupShoppingCategory(name: String): ShoppingCategory? {
-        val key = FoodTextNormalizer.dedupKey(name)
-        return if (key.isEmpty()) null else categoryByDedupKey[key]
-    }
-}
-
-internal data class IndexedAlias(val raw: String, val normalized: String, val tokens: List<String>)
-
-internal data class IndexedCatalogItem(
-    val item: FoodCatalogItem,
-    val normalizedName: String,
-    val tokens: List<String>,
-    val dedupKey: String,
-    val indexedAliases: List<IndexedAlias>
-)
-
-/**
- * Pure-Kotlin autocomplete engine blending encrypted personal food history with Morsel's bundled
- * offline catalog. Zero Android dependencies.
+ * Pure-Kotlin autocomplete engine blending encrypted personal food history with Morsel's shared
+ * [UnifiedFoodCatalogIndex]. Zero Android dependencies.
  */
 object FoodAutocompleteEngine {
     private const val MIN_TYPO_QUERY_LENGTH = 4
@@ -91,29 +36,29 @@ object FoodAutocompleteEngine {
     fun suggest(
         rawInput: String,
         personalHistory: List<PersonalFoodItem>,
-        catalogIndex: FoodCatalogIndex,
+        catalogIndex: UnifiedFoodCatalogIndex,
         context: FoodAutocompleteQueryContext,
         now: Instant
     ): List<FoodAutocompleteSuggestion> {
         val parsed = ActiveClauseParser.parse(rawInput)
-        val normalizedQuery = FoodTextNormalizer.normalize(parsed.query)
+        val normalizedQuery = TextNormalizer.normalize(parsed.query)
 
         if (normalizedQuery.isEmpty()) {
             return suggestForEmptyQuery(parsed, personalHistory, context, now)
         }
 
-        val queryTokens = FoodTextNormalizer.tokens(parsed.query)
+        val queryTokens = TextNormalizer.tokens(parsed.query)
         if (queryTokens.isEmpty()) return emptyList()
-        val firstStem = FoodTextNormalizer.stems(queryTokens.first()).first()
+        val firstStem = TextNormalizer.stems(queryTokens.first()).first()
         val singleChar = normalizedQuery.length == 1
 
         val scored = ArrayList<ScoredCandidate>()
 
         // 1. Score Personal history.
         for (personal in personalHistory) {
-            val normName = FoodTextNormalizer.normalize(personal.description)
+            val normName = TextNormalizer.normalize(personal.description)
             if (normName.isEmpty()) continue
-            val nameTokens = FoodTextNormalizer.tokens(personal.description)
+            val nameTokens = TextNormalizer.tokens(personal.description)
             val tier = matchPersonalTier(normalizedQuery, queryTokens, singleChar, normName, nameTokens) ?: continue
 
             val score = tier +
@@ -121,7 +66,7 @@ object FoodAutocompleteEngine {
                 personal.description.length * LENGTH_PENALTY_PER_CHAR
 
             scored += ScoredCandidate(
-                dedupKey = FoodTextNormalizer.dedupKey(personal.description),
+                dedupKey = TextNormalizer.dedupKey(personal.description),
                 suggestion = FoodAutocompleteSuggestion(
                     displayText = personal.description,
                     insertText = parsed.buildInsertText(personal.description),
@@ -167,8 +112,8 @@ object FoodAutocompleteEngine {
 
         // Hide the suggestion list when the sole exact match equals what the user already typed.
         if (filtered.size == 1 &&
-            FoodTextNormalizer.normalize(filtered.single().suggestion.insertText) ==
-            FoodTextNormalizer.normalize(rawInput)
+            TextNormalizer.normalize(filtered.single().suggestion.insertText) ==
+            TextNormalizer.normalize(rawInput)
         ) {
             return emptyList()
         }
@@ -194,13 +139,13 @@ object FoodAutocompleteEngine {
             .map { personal ->
                 val score = personalBoosts(
                     personal = personal,
-                    nameTokens = FoodTextNormalizer.tokens(personal.description),
+                    nameTokens = TextNormalizer.tokens(personal.description),
                     firstStem = "",
                     context = context,
                     now = now
                 )
                 ScoredCandidate(
-                    dedupKey = FoodTextNormalizer.dedupKey(personal.description),
+                    dedupKey = TextNormalizer.dedupKey(personal.description),
                     suggestion = FoodAutocompleteSuggestion(
                         displayText = personal.description,
                         insertText = parsed.buildInsertText(personal.description),
@@ -227,7 +172,7 @@ object FoodAutocompleteEngine {
         nameTokens: List<String>
     ): Double? = when {
         normName.startsWith(normalizedQuery) -> TIER_PERSONAL_PREFIX
-        !singleChar && FoodTextNormalizer.matchesTokens(queryTokens, nameTokens) -> TIER_PERSONAL_TOKEN
+        !singleChar && TextNormalizer.matchesTokens(queryTokens, nameTokens) -> TIER_PERSONAL_TOKEN
         else -> null
     }
 
@@ -237,7 +182,7 @@ object FoodAutocompleteEngine {
         queryTokens: List<String>,
         firstStem: String,
         singleChar: Boolean,
-        catalogIndex: FoodCatalogIndex,
+        catalogIndex: UnifiedFoodCatalogIndex,
         context: FoodAutocompleteQueryContext,
         out: MutableList<ScoredCandidate>
     ) {
@@ -256,14 +201,14 @@ object FoodAutocompleteEngine {
                     addCatalogCandidate(parsed, entry, TIER_CATALOG_PREFIX, null, firstStem, context, out)
                 }
 
-                FoodTextNormalizer.matchesTokens(queryTokens, entry.tokens) -> {
+                TextNormalizer.matchesTokens(queryTokens, entry.tokens) -> {
                     addCatalogCandidate(parsed, entry, TIER_CATALOG_TOKEN, null, firstStem, context, out)
                 }
 
                 else -> {
                     val matchedAlias = entry.indexedAliases.firstOrNull { alias ->
                         alias.normalized.startsWith(normalizedQuery) ||
-                            FoodTextNormalizer.matchesTokens(queryTokens, alias.tokens)
+                            TextNormalizer.matchesTokens(queryTokens, alias.tokens)
                     }
                     if (matchedAlias != null) {
                         addCatalogCandidate(
@@ -284,12 +229,12 @@ object FoodAutocompleteEngine {
     private fun scoreTypoFallback(
         parsed: ParsedAutocompleteInput,
         queryTokens: List<String>,
-        catalogIndex: FoodCatalogIndex,
+        catalogIndex: UnifiedFoodCatalogIndex,
         context: FoodAutocompleteQueryContext,
         existingKeys: Set<String>,
         out: MutableList<ScoredCandidate>
     ) {
-        val firstStem = FoodTextNormalizer.stems(queryTokens.first()).first()
+        val firstStem = TextNormalizer.stems(queryTokens.first()).first()
         for (entry in catalogIndex.indexedItems) {
             if (entry.dedupKey in existingKeys) continue
             val matches = queryTokens.all { qToken ->
@@ -297,7 +242,7 @@ object FoodAutocompleteEngine {
                     cToken.startsWith(qToken) ||
                         (
                             qToken.length >= MIN_TYPO_QUERY_LENGTH &&
-                                FoodTextNormalizer.isWithinEditDistanceOne(qToken, cToken)
+                                TextNormalizer.isWithinEditDistanceOne(qToken, cToken)
                             )
                 }
             }
@@ -309,7 +254,7 @@ object FoodAutocompleteEngine {
 
     private fun addCatalogCandidate(
         parsed: ParsedAutocompleteInput,
-        entry: IndexedCatalogItem,
+        entry: UnifiedIndexedCatalogItem,
         tierScore: Double,
         matchedAlias: String?,
         firstStem: String,

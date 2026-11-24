@@ -1,6 +1,7 @@
 package fyi.morsel.data
 
 import androidx.annotation.Keep
+import fyi.morsel.data.parser.ItemTextPipeline
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -48,8 +49,8 @@ object MealPlanTextParser {
     private val THIS_WEEK_REGEX = Regex("""(?i)\bthis\s+week\b""")
     private val TOMORROW_REGEX = Regex("""(?i)\btomorrow\b""")
     private val TODAY_REGEX = Regex("""(?i)\btoday\b""")
-    private val WEEKDAYS_REGEX = Regex("""(?i)\b(?:on\s+|every\s+)?weekdays\b""")
-    private val WEEKENDS_REGEX = Regex("""(?i)\b(?:on\s+|every\s+)?weekends\b""")
+    private val WEEKDAYS_REGEX = Regex("""(?i)\b(?:on\s+weekdays|every\s+weekdays?|weekdays)\b""")
+    private val WEEKENDS_REGEX = Regex("""(?i)\b(?:on\s+weekends|every\s+weekends?|weekends)\b""")
 
     private const val DAY_TOKEN =
         "(?:mon(?:days?)?|tue(?:s(?:days?)?)?|wed(?:nesdays?)?|thu(?:r(?:s(?:days?)?)?)?|" +
@@ -87,7 +88,8 @@ object MealPlanTextParser {
     fun parse(
         input: String,
         now: LocalDateTime,
-        slotTimes: Map<EntrySlot, LocalTime> = emptyMap()
+        slotTimes: Map<EntrySlot, LocalTime> = emptyMap(),
+        pipeline: ItemTextPipeline = ItemTextPipeline()
     ): ParsedMealPlanDraft {
         val raw = input.trim()
         if (raw.isEmpty()) {
@@ -122,7 +124,12 @@ object MealPlanTextParser {
         // 4. Remove matched clauses and clean up connector filler to recover the meal description.
         val description = extractDescription(raw, rangesToRemove)
         val items = if (description.isNotEmpty()) {
-            listOf(PlannedEntryItemDraft(type = ItemType.FOOD, description = description))
+            listOf(
+                PlannedEntryItemDraft(
+                    type = pipeline.inferItemType(description),
+                    description = description
+                )
+            )
         } else {
             emptyList()
         }

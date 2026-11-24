@@ -64,6 +64,8 @@ import fyi.morsel.data.osm.OsmGeocodingClient
 import fyi.morsel.data.osm.OsmPolicy
 import fyi.morsel.data.osm.OsmSettings
 import fyi.morsel.data.osm.UrlConnectionOsmTransport
+import fyi.morsel.data.parser.FoodCatalogRegistry
+import fyi.morsel.data.parser.ItemTextPipeline
 import fyi.morsel.data.photo.MorselImageLoader
 import fyi.morsel.data.photo.PhotoStore
 import fyi.morsel.data.photo.TinkStreamingPhotoCipher
@@ -190,7 +192,7 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
                 foodHistoryDao = db.foodHistoryDao(),
                 isStorageReady = { storage.status.value == StorageStatus.Ready }
             ),
-            catalogSource = foodCatalogSource,
+            catalogRegistry = foodCatalogRegistry,
             preferencesStore = autocompletePreferencesStore,
             clock = clock
         )
@@ -247,6 +249,14 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
         BundledAssetFoodCatalogSource(appContext)
     }
 
+    val foodCatalogRegistry: FoodCatalogRegistry by lazy {
+        FoodCatalogRegistry(catalogSource = foodCatalogSource)
+    }
+
+    val itemTextPipeline: ItemTextPipeline by lazy {
+        ItemTextPipeline(foodCatalogRegistry)
+    }
+
     val autocompletePreferencesStore: AutocompletePreferencesStore by lazy {
         SharedPreferencesAutocompletePreferencesStore(appContext)
     }
@@ -256,7 +266,7 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
     }
 
     val mealBalanceEngine: MealBalanceEngine by lazy {
-        MealBalanceEngine(catalogSource = foodCatalogSource)
+        MealBalanceEngine(catalogRegistry = foodCatalogRegistry)
     }
 
     val signalsPreferencesStore: SignalsPreferencesStore by lazy {

@@ -3,45 +3,24 @@ package fyi.morsel.data.shopping
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.PlannedEntry
 import fyi.morsel.data.PlannedEntryStatus
+import fyi.morsel.data.parser.FoodRuleClassifier
+import fyi.morsel.data.parser.ItemTextPipeline
+import fyi.morsel.data.parser.TextNormalizer
 import java.security.MessageDigest
 import java.time.LocalDate
 import java.util.Locale
 
 /**
- * Pure-Kotlin deterministic organizer that transforms upcoming [PlannedEntry] rows into a
- * deduplicated, grocery-aisle-grouped [OrganizedShoppingList] with zero Android dependencies.
+ * Pure-Kotlin deterministic organizer backed by [ItemTextPipeline] that transforms upcoming
+ * [PlannedEntry] rows into a quantity-stripped, plural/diacritic-deduplicated, grocery-aisle-grouped
+ * [OrganizedShoppingList] with zero Android dependencies.
  */
 object ShoppingListOrganizer {
     const val MAX_ITEM_NAME_LENGTH: Int = 200
 
     private val WHITESPACE_REGEX = Regex("\\s+")
-    private val CLAUSE_SPLIT_REGEX = Regex("[,;\\n+&]|(?i)\\b(?:and|with)\\b")
-    private val LEADING_BULLET_REGEX = Regex("^[\\-*•–—]+\\s*")
-    private val LEADING_ARTICLE_REGEX = Regex("(?i)^(?:a|an|some)\\s+")
     private val TRAILING_PUNCTUATION_REGEX = Regex("[.,;:!?]+$")
-
-    // Multi-word compounds containing "and" that should stay intact when splitting meal clauses.
-    private val PROTECTED_COMPOUNDS: List<String> = listOf(
-        "peanut butter and jelly",
-        "macaroni and cheese",
-        "strawberries and cream",
-        "biscuits and gravy",
-        "peaches and cream",
-        "cookies and cream",
-        "chips and guacamole",
-        "bread and butter",
-        "oil and vinegar",
-        "salt and pepper",
-        "chips and salsa",
-        "chips and guac",
-        "mac and cheese",
-        "rice and beans",
-        "beans and rice",
-        "fish and chips",
-        "half and half",
-        "surf and turf",
-        "pb and j"
-    )
+    private val defaultPipeline = ItemTextPipeline()
 
     /** Keeps only upcoming unresolved plans (`status == PLANNED` and `plannedDate >= today`). */
     fun filterUpcomingPlans(plannedEntries: List<PlannedEntry>, today: LocalDate): List<PlannedEntry> =
@@ -65,8 +44,8 @@ object ShoppingListOrganizer {
         return digest.digest().joinToString("") { byte -> "%02x".format(byte) }
     }
 
-    /** Canonical deduplication key: trimmed, collapsed whitespace, trailing punctuation removed, lowercase. */
-    fun normalizeName(raw: String): String = cleanRawName(raw).lowercase(Locale.ROOT)
+    /** Canonical diacritic-folded normalized key (trimmed, collapsed whitespace, lowercase). */
+    fun normalizeName(raw: String): String = TextNormalizer.normalize(cleanRawName(raw))
 
     /** Clean human-readable display label (sentence-cased when the source fragment is all lowercase). */
     fun displayName(raw: String): String {
@@ -87,40 +66,19 @@ object ShoppingListOrganizer {
         }
     }
 
-    /** Splits a free-form meal description into trimmed ingredient/item clauses while protecting compounds. */
+    /**
+     * Splits a free-form meal description into trimmed, quantity-stripped ingredient/item clauses
+     * using [ItemTextPipeline], protecting indivisible compounds while splitting decomposable pairs.
+     */
     fun splitClauses(description: String): List<String> {
         val trimmed = description.trim()
         if (trimmed.isEmpty()) return emptyList()
-
-        val placeholders = ArrayList<Pair<String, String>>()
-        var masked = trimmed
-        PROTECTED_COMPOUNDS.forEachIndexed { index, compound ->
-            val regex = Regex("(?i)\\b${Regex.escape(compound)}\\b")
-            masked = regex.replace(masked) { match ->
-                val token = "\u0000CMPD${index}_${placeholders.size}\u0000"
-                placeholders += token to match.value
-                token
-            }
+        val parsed = defaultPipeline.parseFull(trimmed)
+        val clauses = parsed.clauses.mapNotNull { clause ->
+            cleanRawName(clause.rawFoodText).takeIf { it.isNotEmpty() }
         }
-
-        val rawParts = masked.split(CLAUSE_SPLIT_REGEX)
-        val cleanedParts = rawParts.mapNotNull { part ->
-            var restored = part
-            for ((token, original) in placeholders) {
-                if (token in restored) {
-                    restored = restored.replace(token, original)
-                }
-            }
-            val stripped = restored
-                .trim()
-                .replace(LEADING_BULLET_REGEX, "")
-                .replace(LEADING_ARTICLE_REGEX, "")
-                .let(::cleanRawName)
-            stripped.takeIf { it.isNotEmpty() }
-        }
-
-        return if (cleanedParts.isNotEmpty()) {
-            cleanedParts
+        return if (clauses.isNotEmpty()) {
+            clauses
         } else {
             listOfNotNull(cleanRawName(trimmed).takeIf { it.isNotEmpty() })
         }
@@ -130,12 +88,13 @@ object ShoppingListOrganizer {
         name: String,
         itemType: ItemType = ItemType.FOOD,
         catalogCategoryLookup: (String) -> ShoppingCategory? = { null }
-    ): ShoppingCategory = ShoppingCategoryClassifier.classify(name, itemType, catalogCategoryLookup)
+    ): ShoppingCategory = FoodRuleClassifier.classifyShoppingCategory(name, itemType, catalogCategoryLookup)
 
     fun organize(
         plannedEntries: List<PlannedEntry>,
         today: LocalDate,
-        catalogCategoryLookup: (String) -> ShoppingCategory? = { null }
+        catalogCategoryLookup: (String) -> ShoppingCategory? = { null },
+        pipeline: ItemTextPipeline = defaultPipeline
     ): OrganizedShoppingList {
         val upcoming = filterUpcomingPlans(plannedEntries, today)
         if (upcoming.isEmpty()) {
@@ -160,24 +119,25 @@ object ShoppingListOrganizer {
             // Each ingredient counts at most once per planned meal even if repeated across child items.
             val seenInMeal = HashSet<String>()
             for (plannedItem in plan.items.sortedBy { it.position }) {
-                for (clause in splitClauses(plannedItem.description)) {
-                    val normalized = normalizeName(clause)
-                    if (normalized.isEmpty()) continue
-                    val category = categorize(clause, plannedItem.type, catalogCategoryLookup)
-                    val existing = buckets[normalized]
+                val parsed = pipeline.parseFull(plannedItem.description, plannedItem.type)
+                for (clause in parsed.clauses) {
+                    val dedupKey = clause.dedupKey.ifEmpty { clause.normalizedFood }
+                    if (dedupKey.isEmpty()) continue
+                    val category = categorize(clause.rawFoodText, plannedItem.type, catalogCategoryLookup)
+                    val existing = buckets[dedupKey]
                     if (existing == null) {
-                        buckets[normalized] = MutableShoppingBucket(
-                            displayName = displayName(clause),
-                            normalizedName = normalized,
+                        buckets[dedupKey] = MutableShoppingBucket(
+                            displayName = displayName(clause.rawFoodText),
+                            normalizedName = clause.normalizedFood,
                             category = category,
                             mealCount = 1
                         )
-                        seenInMeal += normalized
+                        seenInMeal += dedupKey
                     } else {
                         if (existing.category == ShoppingCategory.OTHER && category != ShoppingCategory.OTHER) {
                             existing.category = category
                         }
-                        if (seenInMeal.add(normalized)) {
+                        if (seenInMeal.add(dedupKey)) {
                             existing.mealCount += 1
                         }
                     }

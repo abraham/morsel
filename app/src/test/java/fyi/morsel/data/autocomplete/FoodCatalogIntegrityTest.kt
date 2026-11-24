@@ -1,6 +1,7 @@
 package fyi.morsel.data.autocomplete
 
 import fyi.morsel.data.ItemType
+import fyi.morsel.data.parser.TextNormalizer
 import fyi.morsel.data.shopping.ShoppingCategory
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -68,12 +69,12 @@ class FoodCatalogIntegrityTest {
             )
             assertTrue("popularityTier must be 1..3 for ${item.id}", item.popularityTier in 1..3)
 
-            val norm = FoodTextNormalizer.normalize(item.name)
+            val norm = TextNormalizer.normalize(item.name)
             assertTrue(
                 "Duplicate normalized name ($norm) for ${item.type} (${item.id})",
                 seenNormalizedByType.add(item.type to norm)
             )
-            val dedupKey = FoodTextNormalizer.dedupKey(item.name)
+            val dedupKey = TextNormalizer.dedupKey(item.name)
             assertTrue(
                 "Duplicate plural-folded key ($dedupKey) for ${item.type} (${item.id}: ${item.name})",
                 seenDedupKeysByType.add(item.type to dedupKey)

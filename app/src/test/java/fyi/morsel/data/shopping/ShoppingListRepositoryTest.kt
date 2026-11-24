@@ -148,4 +148,39 @@ class ShoppingListRepositoryTest {
         assertTrue(afterSweep.isEmpty)
         assertNull(afterSweep.metadata)
     }
+
+    @Test
+    fun replaceAndManualAdd_matchAcrossPluralAndDiacriticVariants() = runTest {
+        val dao = FakeShoppingListDao()
+        val clock = MutableClock(baseTime, ZoneOffset.UTC)
+        val repository = ShoppingListRepository(dao, RecordingTransactionRunner(), clock)
+
+        val initial = OrganizedShoppingList(
+            items = listOf(
+                OrganizedShoppingItem("Blueberries", "blueberries", ShoppingCategory.PRODUCE, 2)
+            ),
+            sourcePlanFingerprint = "fp-1",
+            sourceMealCount = 2,
+            sourceStartDate = today,
+            sourceEndDate = today.plusDays(6),
+            organizerMode = ShoppingListOrganizerMode.DETERMINISTIC
+        )
+        val snapshot = repository.replaceFromOrganizedList(initial)
+        repository.setItemChecked(snapshot.items.single().id, true)
+
+        val acaiId = repository.addManualItem("Açaí")
+        repository.setItemChecked(acaiId, true)
+        assertEquals(acaiId, repository.addManualItem("Acai"))
+        assertFalse(repository.getShoppingList().items.first { it.id == acaiId }.isChecked)
+
+        val updated = initial.copy(
+            items = listOf(
+                OrganizedShoppingItem("Blueberry", "blueberry", ShoppingCategory.PRODUCE, 1)
+            ),
+            sourcePlanFingerprint = "fp-2"
+        )
+        val regenerated = repository.replaceFromOrganizedList(updated)
+        val blueberry = regenerated.items.first { it.normalizedName == "blueberry" }
+        assertTrue(blueberry.isChecked)
+    }
 }
