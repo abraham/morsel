@@ -27,11 +27,13 @@ class PlannedEntryRepositoryTest {
     private lateinit var entryRepository: EntryRepository
     private lateinit var repository: PlannedEntryRepository
     private var foodChangedCalls = 0
+    private val loggedPlannedSlots = mutableListOf<EntrySlot>()
 
     @Before
     fun setUp() {
         clock = MutableClock(Instant.parse("2026-11-22T14:00:00Z"), ZoneOffset.UTC)
         foodChangedCalls = 0
+        loggedPlannedSlots.clear()
         lateinit var plannedDaoRef: FakePlannedEntryDao
         entryDao = FakeEntryDao(onEntryDeleted = { plannedDaoRef.onLoggedEntryDeleted(it) })
         plannedDao = FakePlannedEntryDao(entryDao).also { plannedDaoRef = it }
@@ -46,7 +48,8 @@ class PlannedEntryRepositoryTest {
             plannedEntryDao = plannedDao,
             entryRepository = entryRepository,
             transactionRunner = txRunner,
-            clock = clock
+            clock = clock,
+            onPlannedSlotLogged = { slot -> loggedPlannedSlots += slot }
         )
     }
 
@@ -284,11 +287,114 @@ class PlannedEntryRepositoryTest {
         ).plannedEntryIds.single()
 
         repository.logPlannedEntry(plannedId)
+        assertEquals(listOf(EntrySlot.BREAKFAST), loggedPlannedSlots)
         assertThrows(IllegalStateException::class.java) {
             kotlinx.coroutines.runBlocking {
                 repository.logPlannedEntry(plannedId)
             }
         }
+        assertEquals(listOf(EntrySlot.BREAKFAST), loggedPlannedSlots)
+    }
+
+    @Test
+    fun logPlannedEntry_notifiesOnlyWhenLoggedForTodayIncludingDrinkOnlyPlans() = runTest {
+        val zone = ZoneId.of("America/Chicago")
+        val today = LocalDate.of(2026, 11, 22)
+        val yesterday = today.minusDays(1)
+        val tomorrow = today.plusDays(1)
+
+        val yesterdayId = repository.createPlannedEntries(
+            dates = listOf(yesterday),
+            slot = EntrySlot.BREAKFAST,
+            items = listOf(PlannedItemInput(ItemType.FOOD, "Yesterday oats"))
+        ).plannedEntryIds.single()
+        val tomorrowId = repository.createPlannedEntries(
+            dates = listOf(tomorrow),
+            slot = EntrySlot.LUNCH,
+            items = listOf(PlannedItemInput(ItemType.FOOD, "Tomorrow salad"))
+        ).plannedEntryIds.single()
+        val todayDrinkId = repository.createPlannedEntries(
+            dates = listOf(today),
+            slot = EntrySlot.MORNING_SNACK,
+            items = listOf(PlannedItemInput(ItemType.DRINK, "Iced matcha"))
+        ).plannedEntryIds.single()
+
+        repository.logPlannedEntry(yesterdayId, zoneId = zone)
+        repository.logPlannedEntry(tomorrowId, zoneId = zone)
+        assertTrue(loggedPlannedSlots.isEmpty())
+
+        repository.logPlannedEntry(todayDrinkId, zoneId = zone)
+        assertEquals(listOf(EntrySlot.MORNING_SNACK), loggedPlannedSlots)
+    }
+
+    @Test
+    fun logPlannedEntryFromEditor_notifiesMatchingAndChangedTodaySlotsOnly() = runTest {
+        val zone = ZoneOffset.UTC
+        val today = LocalDate.of(2026, 11, 22)
+        val yesterday = today.minusDays(1)
+
+        val todayClearedSlotId = repository.createPlannedEntries(
+            dates = listOf(today),
+            slot = EntrySlot.BREAKFAST,
+            items = listOf(PlannedItemInput(ItemType.FOOD, "Yogurt"))
+        ).plannedEntryIds.single()
+        val todayChangedSlotId = repository.createPlannedEntries(
+            dates = listOf(today),
+            slot = EntrySlot.MORNING_SNACK,
+            items = listOf(PlannedItemInput(ItemType.FOOD, "Apple"))
+        ).plannedEntryIds.single()
+        val yesterdayPastId = repository.createPlannedEntries(
+            dates = listOf(yesterday),
+            slot = EntrySlot.DINNER,
+            items = listOf(PlannedItemInput(ItemType.FOOD, "Soup"))
+        ).plannedEntryIds.single()
+        val yesterdayMovedToTodayId = repository.createPlannedEntries(
+            dates = listOf(yesterday),
+            slot = EntrySlot.AFTERNOON_SNACK,
+            items = listOf(PlannedItemInput(ItemType.FOOD, "Trail mix"))
+        ).plannedEntryIds.single()
+
+        repository.logPlannedEntryFromEditor(
+            plannedEntryId = todayClearedSlotId,
+            slot = null,
+            consumedAt = clock.instant(),
+            location = null,
+            items = listOf(NewItemInput(ItemType.FOOD, description = "Yogurt")),
+            zoneId = zone
+        )
+        assertEquals(listOf(EntrySlot.BREAKFAST), loggedPlannedSlots)
+
+        loggedPlannedSlots.clear()
+        repository.logPlannedEntryFromEditor(
+            plannedEntryId = todayChangedSlotId,
+            slot = EntrySlot.LUNCH,
+            consumedAt = clock.instant(),
+            location = null,
+            items = listOf(NewItemInput(ItemType.FOOD, description = "Apple")),
+            zoneId = zone
+        )
+        assertEquals(setOf(EntrySlot.MORNING_SNACK, EntrySlot.LUNCH), loggedPlannedSlots.toSet())
+
+        loggedPlannedSlots.clear()
+        repository.logPlannedEntryFromEditor(
+            plannedEntryId = yesterdayPastId,
+            slot = EntrySlot.DINNER,
+            consumedAt = yesterday.atTime(18, 30).atZone(zone).toInstant(),
+            location = null,
+            items = listOf(NewItemInput(ItemType.FOOD, description = "Soup")),
+            zoneId = zone
+        )
+        assertTrue(loggedPlannedSlots.isEmpty())
+
+        repository.logPlannedEntryFromEditor(
+            plannedEntryId = yesterdayMovedToTodayId,
+            slot = EntrySlot.AFTERNOON_SNACK,
+            consumedAt = clock.instant(),
+            location = null,
+            items = listOf(NewItemInput(ItemType.FOOD, description = "Trail mix")),
+            zoneId = zone
+        )
+        assertEquals(listOf(EntrySlot.AFTERNOON_SNACK), loggedPlannedSlots)
     }
 
     @Test

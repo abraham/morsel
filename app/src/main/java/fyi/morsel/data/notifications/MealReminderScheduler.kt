@@ -86,6 +86,10 @@ class MealReminderScheduler(
 ) {
     fun canScheduleExactAlarms(): Boolean = alarmClient.canScheduleExactAlarms()
 
+    fun dismissNotification(slot: MealReminderSlot) {
+        alarmClient.cancelNotification(slot)
+    }
+
     suspend fun rescheduleSlot(slot: MealReminderSlot, skipToday: Boolean = false) {
         val config = store.getSchedule().configFor(slot)
         scheduleConfig(config, skipToday = skipToday)

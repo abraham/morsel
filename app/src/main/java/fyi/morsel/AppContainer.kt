@@ -50,6 +50,7 @@ import fyi.morsel.data.notifications.AndroidMealAlarmClient
 import fyi.morsel.data.notifications.MealReminderHandler
 import fyi.morsel.data.notifications.MealReminderNotifications
 import fyi.morsel.data.notifications.MealReminderScheduler
+import fyi.morsel.data.notifications.MealReminderSlot
 import fyi.morsel.data.notifications.MealReminderStore
 import fyi.morsel.data.notifications.SharedPreferencesMealReminderStore
 import fyi.morsel.data.osm.NominatimGeocodingClient
@@ -149,7 +150,18 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             plannedEntryDao = db.plannedEntryDao(),
             entryRepository = entries,
             transactionRunner = transactionRunner,
-            clock = clock
+            clock = clock,
+            onPlannedSlotLogged = { slot ->
+                applicationScope.launch {
+                    try {
+                        mealReminderScheduler.dismissNotification(MealReminderSlot.fromEntrySlot(slot))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Failed to dismiss meal reminder notification for ${slot.name}", e)
+                    }
+                }
+            }
         )
         val signalEvents = SignalEventRepository(
             signalEventDao = db.signalEventDao(),

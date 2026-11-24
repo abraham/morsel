@@ -334,6 +334,8 @@ Added via an additive, lossless Room migration (`MIGRATION_<V>_<V+1>` from the c
    - If a `PLANNED` entry exists for that slot today:
      - Launches `CaptureRoute(itemType = FOOD, initialSlot = slot.toEntrySlot(), plannedEntryId = plan.id)` (or `EditorRoute(plannedEntryId = plan.id)` if no camera/photo store), displaying a non-intrusive top banner on capture/editor summarizing the planned items with a 1-tap **`Log now`** shortcut (skips photo and saves the `LogEntry` immediately) alongside taking a photo or editing the prefilled items.
    - If no `PLANNED` entry exists for that slot today, behavior is 100% identical to existing [`meal-notifications.md`](./meal-notifications.md) (preselecting `initialSlot = slot.toEntrySlot()`).
+4. **Dismiss active slot reminder on log:**
+   - When logging a planned entry for today (via one-tap check-off or editor save), Morsel dismisses any still-present reminder notification for that slot (`MealReminderScheduler.dismissNotification`). Logging a catch-up plan for yesterday or a future plan does not dismiss today's active reminder notification unless the logged entry is saved for today.
 
 ### 6.2 Signals Integration (`signals.md`)
 

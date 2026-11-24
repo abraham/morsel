@@ -130,6 +130,32 @@ class MealReminderSchedulerTest {
         assertEquals(LocalTime.of(18, 0), store.getSchedule().configFor(MealReminderSlot.DINNER).time)
     }
 
+    @Test
+    fun dismissNotification_cancelsOnlyTargetSlotNotificationWithoutCancellingAlarm() = runTest {
+        val now = ZonedDateTime.of(2026, 11, 21, 7, 0, 0, 0, chicago).toInstant()
+        val store = InMemoryMealReminderStore()
+        store.setEnabled(MealReminderSlot.BREAKFAST, true)
+        store.setEnabled(MealReminderSlot.LUNCH, true)
+        val alarmClient = FakeMealAlarmClient()
+        val scheduler = MealReminderScheduler(
+            store = store,
+            alarmClient = alarmClient,
+            clock = MutableClock(now, chicago),
+            zoneIdProvider = { chicago }
+        )
+
+        scheduler.rescheduleAll()
+        alarmClient.cancelledNotifications.clear()
+        alarmClient.cancelledAlarms.clear()
+
+        scheduler.dismissNotification(MealReminderSlot.BREAKFAST)
+
+        assertEquals(setOf(MealReminderSlot.BREAKFAST), alarmClient.cancelledNotifications)
+        assertTrue(alarmClient.cancelledAlarms.isEmpty())
+        assertTrue(MealReminderSlot.BREAKFAST in alarmClient.inexactAlarms)
+        assertTrue(MealReminderSlot.LUNCH in alarmClient.inexactAlarms)
+    }
+
     private class FakeMealAlarmClient(var exactAllowed: Boolean = false) : MealAlarmClient {
         val inexactAlarms = LinkedHashMap<MealReminderSlot, Long>()
         val exactAlarms = LinkedHashMap<MealReminderSlot, Long>()
