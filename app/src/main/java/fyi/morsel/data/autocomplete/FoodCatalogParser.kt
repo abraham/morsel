@@ -2,6 +2,7 @@ package fyi.morsel.data.autocomplete
 
 import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.ItemType
+import fyi.morsel.data.balance.PlateCategory
 import fyi.morsel.data.shopping.ShoppingCategory
 import java.io.BufferedReader
 import java.io.InputStream
@@ -12,9 +13,9 @@ import java.nio.charset.StandardCharsets
  * Pure-Kotlin parser for Morsel's version-controlled `food_catalog_v1.tsv` asset.
  */
 object FoodCatalogParser {
-    private const val EXPECTED_COLUMNS = 8
+    private const val EXPECTED_COLUMNS = 9
     private const val EXPECTED_HEADER =
-        "id\tname\ttype\taliases\tshopping_category\ttypical_slots\tis_ingredient\tpopularity_tier"
+        "id\tname\ttype\taliases\tshopping_category\ttypical_slots\tis_ingredient\tpopularity_tier\tplate_categories"
 
     fun parse(inputStream: InputStream): List<FoodCatalogItem> =
         BufferedReader(InputStreamReader(inputStream, StandardCharsets.UTF_8)).use { reader ->
@@ -58,6 +59,12 @@ object FoodCatalogParser {
         require(popularityTier in 1..3) {
             "popularity_tier must be 1..3 for $id, got $popularityTier"
         }
+        val plateCategories = parts[8]
+            .split('|')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .map { PlateCategory.valueOf(it) }
+            .distinct()
         return FoodCatalogItem(
             id = id,
             name = name,
@@ -66,7 +73,8 @@ object FoodCatalogParser {
             shoppingCategory = shoppingCategory,
             typicalSlots = typicalSlots,
             isIngredient = isIngredient,
-            popularityTier = popularityTier
+            popularityTier = popularityTier,
+            plateCategories = plateCategories
         )
     }
 }
