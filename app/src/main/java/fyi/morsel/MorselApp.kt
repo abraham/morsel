@@ -13,7 +13,9 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import fyi.morsel.data.EntryRepository
 import fyi.morsel.data.EntrySlot
+import fyi.morsel.data.ItemType
 import fyi.morsel.data.notifications.MealReminderSlot
 import fyi.morsel.data.signals.SignalEventDraft
 import fyi.morsel.navigation.AiSettingsRoute
@@ -26,6 +28,7 @@ import fyi.morsel.navigation.LocationsSettingsRoute
 import fyi.morsel.navigation.LogHandoffViewModel
 import fyi.morsel.navigation.LogRoute
 import fyi.morsel.navigation.MealNotificationsRoute
+import fyi.morsel.navigation.OnboardingRoute
 import fyi.morsel.navigation.PlanMealRoute
 import fyi.morsel.navigation.ReminderDestination
 import fyi.morsel.navigation.ReminderDestinationResolver
@@ -38,6 +41,7 @@ import fyi.morsel.ui.editor.EditorDestination
 import fyi.morsel.ui.goals.GoalEditorDestination
 import fyi.morsel.ui.goals.GoalsDestination
 import fyi.morsel.ui.log.LogDestination
+import fyi.morsel.ui.onboarding.OnboardingDestination
 import fyi.morsel.ui.plan.PlanMealDestination
 import fyi.morsel.ui.settings.AiSettingsDestination
 import fyi.morsel.ui.settings.LocationsSettingsDestination
@@ -51,6 +55,7 @@ import java.time.ZoneId
 fun MorselApp(
     dependencies: AppDependencies,
     modifier: Modifier = Modifier,
+    showOnboarding: Boolean = false,
     logFoodTrigger: Int = 0,
     logFoodSlot: EntrySlot? = null,
     onLogFoodTriggerConsumed: () -> Unit = {},
@@ -83,11 +88,53 @@ fun MorselApp(
         )
     }
 
+    val initialStartDestination: Any = remember {
+        if (showOnboarding) OnboardingRoute(isReplay = false) else LogRoute
+    }
+
     NavHost(
         navController = navController,
-        startDestination = LogRoute,
+        startDestination = initialStartDestination,
         modifier = modifier
     ) {
+        composable<OnboardingRoute> { backStackEntry ->
+            val route: OnboardingRoute = backStackEntry.toRoute()
+            OnboardingDestination(
+                route = route,
+                dependencies = dependencies,
+                onFinishToLog = {
+                    navController.navigate(LogRoute) {
+                        popUpTo<OnboardingRoute> { inclusive = true }
+                    }
+                },
+                onFinishToFirstMeal = {
+                    navController.navigate(LogRoute) {
+                        popUpTo<OnboardingRoute> { inclusive = true }
+                    }
+                    if (dependencies.photoStore != null && dependencies.hasCamera) {
+                        navController.navigate(
+                            CaptureRoute(
+                                itemType = ItemType.FOOD,
+                                maxPhotos = EntryRepository.MAX_PHOTOS_PER_ITEM,
+                                returnToEditor = false
+                            )
+                        )
+                    } else {
+                        navController.navigate(
+                            EditorRoute(entryId = null, initialItemType = ItemType.FOOD)
+                        )
+                    }
+                },
+                onFinishToPlanMeal = {
+                    navController.navigate(LogRoute) {
+                        popUpTo<OnboardingRoute> { inclusive = true }
+                    }
+                    navController.navigate(PlanMealRoute())
+                },
+                onCloseReplay = { navController.popBackStack() }
+            )
+        }
+
         composable<LogRoute> {
             LogDestination(
                 dependencies = dependencies,

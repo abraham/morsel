@@ -78,6 +78,8 @@ class MainActivity : ComponentActivity() {
                             val dependencies = remember(container) { container.toDependencies() }
                             MorselApp(
                                 dependencies = dependencies,
+                                showOnboarding = onboardingState == OnboardingGateState.SHOW_ONBOARDING &&
+                                    logFoodReminderTrigger == 0,
                                 logFoodTrigger = logFoodReminderTrigger,
                                 logFoodSlot = logFoodReminderSlot,
                                 onLogFoodTriggerConsumed = {

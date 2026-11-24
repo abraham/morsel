@@ -510,6 +510,7 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             mealBalancePreferencesStore = mealBalancePreferencesStore,
             mealBalanceOverrideRepository = dbGraph.mealBalanceOverrideRepository,
             onboardingPreferencesStore = onboardingPreferencesStore,
+            onboardingGateResolver = onboardingGateResolver,
             signalsPreferencesStore = signalsPreferencesStore,
             signalEventCollector = signalEventCollector,
             photoStore = photoStore,
