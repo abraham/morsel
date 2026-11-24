@@ -913,4 +913,6 @@
     <string name="onboarding_quick_plan_title">Plan meals ahead</string>
     <string name="onboarding_quick_plan_subtitle">Build a meal plan and shopping list</string>
     <string name="onboarding_ai_available_note">Your device supports private on-device AI for photo descriptions — set it up anytime in Settings → On-device AI.</string>
+    <string name="settings_welcome_guide_title">Welcome guide</string>
+    <string name="settings_welcome_guide_summary">Review how Morsel works</string>
 </resources>

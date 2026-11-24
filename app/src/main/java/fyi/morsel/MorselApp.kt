@@ -231,6 +231,11 @@ fun MorselApp(
                         launchSingleTop = true
                     }
                 },
+                onOpenWelcomeGuide = {
+                    navController.navigate(OnboardingRoute(isReplay = true)) {
+                        launchSingleTop = true
+                    }
+                },
                 onNavigateBack = { navController.popBackStack() }
             )
         }

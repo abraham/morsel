@@ -4,7 +4,7 @@
 
 This specification defines the complete screen topology, type-safe route contracts, back-stack semantics, deep-link behavior, cross-screen state handoffs, modal surfaces, and privacy invariants for **Morsel** (`fyi.morsel`).
 
-It aligns with and preserves every encryption, privacy, device-support, UI, notification, planning, shopping, signals, and goals invariant in [`on-device-encryption.md`](./on-device-encryption.md), [`item-logging.md`](./item-logging.md), [`home-calendar-view.md`](./home-calendar-view.md), [`meal-planning.md`](./meal-planning.md), [`shopping-list.md`](./shopping-list.md), [`meal-notifications.md`](./meal-notifications.md), [`on-device-ai.md`](./on-device-ai.md), [`signals.md`](./signals.md), [`goals.md`](./goals.md), [`ui-style.md`](./ui-style.md), and [`device-support.md`](./device-support.md).
+It aligns with and preserves every encryption, privacy, device-support, UI, notification, planning, shopping, signals, goals, and onboarding invariant in [`on-device-encryption.md`](./on-device-encryption.md), [`item-logging.md`](./item-logging.md), [`home-calendar-view.md`](./home-calendar-view.md), [`meal-planning.md`](./meal-planning.md), [`shopping-list.md`](./shopping-list.md), [`meal-notifications.md`](./meal-notifications.md), [`on-device-ai.md`](./on-device-ai.md), [`signals.md`](./signals.md), [`goals.md`](./goals.md), [`onboarding.md`](./onboarding.md), [`ui-style.md`](./ui-style.md), and [`device-support.md`](./device-support.md).
 
 The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHOULD**, **SHOULD NOT**, and **MAY** in this document are to be interpreted as described in RFC 2119.
 
@@ -20,7 +20,7 @@ The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHOULD**, **SHO
 
 ## 2. Complete Route & Screen Map
 
-The diagram below captures every entry point, the pre-navigation encrypted storage gate, all 12 `NavHost` routes, back-stack policies, cross-screen handoffs, in-screen modal overlays, and external system exits.
+The diagram below captures every entry point, the pre-navigation encrypted storage and onboarding gate, all 13 `NavHost` routes, back-stack policies, cross-screen handoffs, in-screen modal overlays, and external system exits.
 
 ```mermaid
 flowchart TD
@@ -43,7 +43,10 @@ flowchart TD
     end
 
     %% ── Main NavHost (MorselApp) ─────────────────────────────────────────────
-    subgraph NavHost["MorselApp — NavHost (startDestination = LogRoute)"]
+    subgraph NavHost["MorselApp — NavHost (startDestination = OnboardingRoute or LogRoute)"]
+        %% First-Time Onboarding
+        Onboarding["OnboardingRoute(isReplay)<br/>OnboardingScreen (4 Steps)<br/>Sheet: HealthyEatingPlateAboutSheet<br/>Dialog: Time Picker · System: POST_NOTIFICATIONS"]
+
         %% Primary Surfaces
         subgraph Primary["Primary Surfaces (MorselFloatingToolbar)"]
             Log["LogRoute<br/>LogScreen (Day / Week / Month)<br/>Sheets: PlannedEntryActionSheet<br/>FAB Menu (BackHandler)"]
@@ -72,8 +75,15 @@ flowchart TD
         Resolver{"ReminderDestinationResolver<br/>canOpenFrom(currentDest)?"}
     end
 
-    MainActivity -- "Ready" --> Log
+    MainActivity -- "Ready (completed / existing user)" --> Log
+    MainActivity -- "Ready (fresh install)" --> Onboarding
     MainActivity -. "Ready + logFoodTrigger > 0" .-> Resolver
+
+    %% Onboarding Transitions
+    Onboarding -- "Skip / Go to my log<br/>(popUpTo Onboarding inclusive)" --> Log
+    Onboarding -- "Log first meal<br/>(Log -> Capture or Editor)" --> Capture
+    Onboarding -- "Plan meals ahead<br/>(Log -> PlanMealRoute)" --> PlanMeal
+    Onboarding -. "Replay Done / Close<br/>(popBackStack)" .-> Settings
 
     %% Reminder Resolution Edges
     Resolver -- "hasPhotoStore && hasCamera<br/>(popUpTo LogRoute, inclusive=false)" --> Capture
@@ -105,6 +115,7 @@ flowchart TD
     Settings -- "Locations<br/>(launchSingleTop)" --> LocationsSettings
     Settings -- "Meal reminders<br/>(launchSingleTop)" --> MealNotifs
     Settings -- "On-device AI<br/>(launchSingleTop)" --> AiSettings
+    Settings -- "Welcome guide<br/>(isReplay=true, launchSingleTop)" --> Onboarding
     Signals -- "Goals summary card<br/>(launchSingleTop)" --> Goals
     Goals -- "Create / Edit goal" --> GoalEditor
     GoalEditor -. "Save / Archive / Delete<br/>LogHandoffViewModel + popBackStack" .-> Goals
@@ -119,13 +130,13 @@ flowchart TD
 
 Before [`MorselApp`](../app/src/main/java/fyi/morsel/MorselApp.kt) is composed, [`MainActivity`](../app/src/main/java/fyi/morsel/MainActivity.kt) observes `container.storage.status: StateFlow<StorageStatus>` and enforces a five-state gate:
 
-| `StorageStatus`           | Rendered Surface                                                                                                    | Navigation / Deep-Link Policy                                                                                                                                                                     |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `StorageStatus.Checking`  | [`StorageLoadingScreen`](../app/src/main/java/fyi/morsel/ui/recovery/StorageLoadingScreen.kt) (`migrating = false`) | `NavHost` is not yet mounted. Shows a calm loading indicator after `150 ms`; pending reminder triggers stay queued until `Ready` or `Failed`.                                                     |
-| `StorageStatus.Migrating` | [`StorageLoadingScreen`](../app/src/main/java/fyi/morsel/ui/recovery/StorageLoadingScreen.kt) (`migrating = true`)  | `NavHost` is not yet mounted. Immediately shows an animated loading indicator and `"Updating your food log…"` while Room schema migrations run, then transitions directly to `Ready`.             |
-| `StorageStatus.Locked`    | [`StorageLoadingScreen`](../app/src/main/java/fyi/morsel/ui/recovery/StorageLoadingScreen.kt) (`migrating = false`) | Device is locked (e.g., background `MY_PACKAGE_REPLACED` / `BOOT_COMPLETED`). Automatically re-checked via `checkIfNeeded()` once the user unlocks and brings `MainActivity` to the foreground.   |
-| `StorageStatus.Ready`     | [`MorselApp`](../app/src/main/java/fyi/morsel/MorselApp.kt) (`NavHost`)                                             | Normal routing active. Queued reminder triggers are passed to `MorselApp` and consumed via `onLogFoodTriggerConsumed`.                                                                            |
-| `StorageStatus.Failed`    | [`StorageRecoveryScreen`](../app/src/main/java/fyi/morsel/ui/recovery/StorageRecoveryScreen.kt)                     | `NavHost` is unmounted. Pending reminder triggers are cleared immediately. Transient failures (`unrecoverable = false`) auto-retry once on foreground unlock; unrecoverable failures fail closed. |
+| `StorageStatus`           | Rendered Surface                                                                                                                                                                                              | Navigation / Deep-Link Policy                                                                                                                                                                                                                                                                                             |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `StorageStatus.Checking`  | [`StorageLoadingScreen`](../app/src/main/java/fyi/morsel/ui/recovery/StorageLoadingScreen.kt) (`migrating = false`)                                                                                           | `NavHost` is not yet mounted. Shows a calm loading indicator after `150 ms`; pending reminder triggers stay queued until `Ready` or `Failed`.                                                                                                                                                                             |
+| `StorageStatus.Migrating` | [`StorageLoadingScreen`](../app/src/main/java/fyi/morsel/ui/recovery/StorageLoadingScreen.kt) (`migrating = true`)                                                                                            | `NavHost` is not yet mounted. Immediately shows an animated loading indicator and `"Updating your food log…"` while Room schema migrations run, then transitions directly to `Ready`.                                                                                                                                     |
+| `StorageStatus.Locked`    | [`StorageLoadingScreen`](../app/src/main/java/fyi/morsel/ui/recovery/StorageLoadingScreen.kt) (`migrating = false`)                                                                                           | Device is locked (e.g., background `MY_PACKAGE_REPLACED` / `BOOT_COMPLETED`). Automatically re-checked via `checkIfNeeded()` once the user unlocks and brings `MainActivity` to the foreground.                                                                                                                           |
+| `StorageStatus.Ready`     | [`MorselApp`](../app/src/main/java/fyi/morsel/MorselApp.kt) (`NavHost`) or [`StorageLoadingScreen`](../app/src/main/java/fyi/morsel/ui/recovery/StorageLoadingScreen.kt) while `OnboardingGateState.CHECKING` | Normal routing active once [`OnboardingGateResolver`](../app/src/main/java/fyi/morsel/data/onboarding/OnboardingGateResolver.kt) resolves (`SHOW_ONBOARDING` on fresh installs or `COMPLETED` for returning/upgrading users). Queued reminder triggers auto-complete onboarding and route via `onLogFoodTriggerConsumed`. |
+| `StorageStatus.Failed`    | [`StorageRecoveryScreen`](../app/src/main/java/fyi/morsel/ui/recovery/StorageRecoveryScreen.kt)                                                                                                               | `NavHost` is unmounted. Pending reminder triggers are cleared immediately. Transient failures (`unrecoverable = false`) auto-retry once on foreground unlock; unrecoverable failures fail closed.                                                                                                                         |
 
 ### Activity-Level Navigation & Security Configuration
 
@@ -143,7 +154,8 @@ All routes are defined in [`MorselRoutes.kt`](../app/src/main/java/fyi/morsel/na
 
 | Route Type               | Destination / Screen                                                                                                                                                                                                | Arguments & Defaults                                                                                                                                                                                                                                                                     | Dependency Guard                                                                                             |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `LogRoute`               | [`LogDestination`](../app/src/main/java/fyi/morsel/ui/log/LogDestination.kt) / [`LogScreen`](../app/src/main/java/fyi/morsel/ui/log/LogScreen.kt)                                                                   | None (`data object`). **Start destination.**                                                                                                                                                                                                                                             | Always available when `StorageStatus.Ready`.                                                                 |
+| `OnboardingRoute`        | [`OnboardingDestination`](../app/src/main/java/fyi/morsel/ui/onboarding/OnboardingDestination.kt) / [`OnboardingScreen`](../app/src/main/java/fyi/morsel/ui/onboarding/OnboardingScreen.kt)                         | `isReplay: Boolean = false`. **Start destination on fresh installs.**                                                                                                                                                                                                                    | Always available when `StorageStatus.Ready`. Replay mode pops cleanly back to `SettingsRoute`.               |
+| `LogRoute`               | [`LogDestination`](../app/src/main/java/fyi/morsel/ui/log/LogDestination.kt) / [`LogScreen`](../app/src/main/java/fyi/morsel/ui/log/LogScreen.kt)                                                                   | None (`data object`). **Start destination for returning users.**                                                                                                                                                                                                                         | Always available when `StorageStatus.Ready`.                                                                 |
 | `CaptureRoute`           | [`CaptureDestination`](../app/src/main/java/fyi/morsel/ui/capture/CaptureDestination.kt) / [`CaptureScreen`](../app/src/main/java/fyi/morsel/ui/capture/CaptureScreen.kt)                                           | `itemType: ItemType = FOOD`<br/>`initialSlot: EntrySlot? = null`<br/>`plannedEntryId: Long? = null`<br/>`maxPhotos: Int = MAX_PHOTOS_PER_ITEM`<br/>`returnToEditor: Boolean = false`<br/>`targetItemIndex: Int = 0`<br/>`entrySource: SignalEntrySource = CAMERA_FIRST`                  | If `photoStore == null`, immediately calls `onNavigateBack()`. Callers also gate on `hasCamera`.             |
 | `EditorRoute`            | [`EditorDestination`](../app/src/main/java/fyi/morsel/ui/editor/EditorDestination.kt) / [`EditorScreen`](../app/src/main/java/fyi/morsel/ui/editor/EditorScreen.kt)                                                 | `entryId: Long? = null`<br/>`initialItemType: ItemType = FOOD`<br/>`initialSlot: EntrySlot? = null`<br/>`plannedEntryId: Long? = null`<br/>`initialPhotoFileNames: List<String> = emptyList()`<br/>`startWithNewItem: Boolean = false`<br/>`entrySource: SignalEntrySource = TEXT_FIRST` | Always available. If `entryId` no longer exists in DB, emits `EditorEvent.NotFound` and pops back.           |
 | `PlanMealRoute`          | [`PlanMealDestination`](../app/src/main/java/fyi/morsel/ui/plan/PlanMealDestination.kt) / [`PlanMealScreen`](../app/src/main/java/fyi/morsel/ui/plan/PlanMealScreen.kt)                                             | `plannedEntryId: Long? = null`<br/>`initialDateIso: String? = null` (`YYYY-MM-DD`)<br/>`initialSlot: EntrySlot? = null`                                                                                                                                                                  | If `plannedEntryRepository == null`, immediately pops back. Emits `NotFound` if `plannedEntryId` is missing. |

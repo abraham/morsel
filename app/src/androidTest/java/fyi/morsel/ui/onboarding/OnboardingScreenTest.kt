@@ -137,4 +137,25 @@ class OnboardingScreenTest {
         composeRule.onNodeWithText("Done").performClick()
         assertEquals(1, doneCount)
     }
+
+    @Test
+    fun settingsWelcomeGuideRow_triggersReplayCallbackWithAccessibilityChecks() {
+        var openedGuide = 0
+        composeRule.setContent {
+            MorselTheme(dynamicColor = false) {
+                fyi.morsel.ui.settings.SettingsScreen(
+                    enabledReminderCount = 0,
+                    notificationsBlocked = false,
+                    aiStatus = fyi.morsel.ui.settings.SettingsAiStatus.Unavailable,
+                    onOpenMealNotifications = {},
+                    onOpenAiSettings = {},
+                    onOpenWelcomeGuide = { openedGuide += 1 },
+                    onNavigateBack = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Welcome guide").performScrollTo().performClick()
+        assertEquals(1, openedGuide)
+    }
 }
