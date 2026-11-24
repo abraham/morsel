@@ -14,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -79,7 +80,8 @@ fun SettingsScreen(
     onDeletePersonalPlateRule: (PersonalPhraseOverride) -> Unit = {},
     onOpenGoals: (() -> Unit)? = null,
     onOpenSignals: () -> Unit = {},
-    onOpenLocations: (() -> Unit)? = null
+    onOpenLocations: (() -> Unit)? = null,
+    onOpenWelcomeGuide: (() -> Unit)? = null
 ) {
     val goalsSummaryText = if (activeGoalCount == 0) {
         stringResource(R.string.settings_goals_summary_empty)
@@ -341,6 +343,28 @@ fun SettingsScreen(
                         )
                     },
                     onClick = { showPersonalPlateRulesSheet = true }
+                )
+            }
+            if (onOpenWelcomeGuide != null) {
+                HorizontalDivider(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = MaxContentWidth)
+                        .padding(horizontal = 16.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant
+                )
+                SettingsRow(
+                    title = stringResource(R.string.settings_welcome_guide_title),
+                    summary = stringResource(R.string.settings_welcome_guide_summary),
+                    isErrorSummary = false,
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Filled.Info,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    onClick = onOpenWelcomeGuide
                 )
             }
         }

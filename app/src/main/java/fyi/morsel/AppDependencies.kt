@@ -30,6 +30,9 @@ import fyi.morsel.data.location.LocationPreferencesStore
 import fyi.morsel.data.notifications.InMemoryMealReminderStore
 import fyi.morsel.data.notifications.MealReminderScheduler
 import fyi.morsel.data.notifications.MealReminderStore
+import fyi.morsel.data.onboarding.InMemoryOnboardingPreferencesStore
+import fyi.morsel.data.onboarding.OnboardingGateResolver
+import fyi.morsel.data.onboarding.OnboardingPreferencesStore
 import fyi.morsel.data.osm.OsmGeocodingClient
 import fyi.morsel.data.photo.PhotoStore
 import fyi.morsel.data.shopping.ShoppingListRepository
@@ -63,6 +66,8 @@ data class AppDependencies(
     val mealBalanceEngine: MealBalanceEngine? = null,
     val mealBalancePreferencesStore: MealBalancePreferencesStore = InMemoryMealBalancePreferencesStore(),
     val mealBalanceOverrideRepository: MealBalanceOverrideRepository? = null,
+    val onboardingPreferencesStore: OnboardingPreferencesStore = InMemoryOnboardingPreferencesStore(),
+    val onboardingGateResolver: OnboardingGateResolver? = null,
     val signalsPreferencesStore: SignalsPreferencesStore = InMemorySignalsPreferencesStore(),
     val signalEventCollector: SignalEventCollector = NoOpSignalEventCollector,
     val photoStore: PhotoStore? = null,

@@ -28,6 +28,8 @@ class PlannedEntryRepository(
             entries.map { it.toDomain() }.sortedWith(CALENDAR_DISPLAY_COMPARATOR)
         }
 
+    suspend fun hasAnyPlannedEntries(): Boolean = plannedEntryDao.hasAnyPlannedEntries()
+
     /**
      * Observes `PLANNED` entries eligible for Home calendar display: today, future dates, and yesterday catch-up.
      * Unresolved plans older than 1 day remain persisted for Signals but are hidden from historical timeline rows.

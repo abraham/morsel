@@ -70,6 +70,8 @@ class FakeEntryDao(private val onEntryDeleted: (Long) -> Unit = {}) : EntryDao {
 
     override fun observeHasAnyEntries(): Flow<Boolean> = state.map { entries.isNotEmpty() }
 
+    override suspend fun hasAnyEntries(): Boolean = entries.isNotEmpty()
+
     override suspend fun hasFoodConsumedBetween(startMillis: Long, endMillis: Long): Boolean =
         items.values.any { item ->
             val entry = entries[item.entryId] ?: return@any false
@@ -381,6 +383,8 @@ class FakePlannedEntryDao(private val entryDao: FakeEntryDao? = null) : PlannedE
 
     override suspend fun getPlannedEntryByLoggedEntryId(loggedEntryId: Long): PlannedEntryWithItems? =
         plannedEntries.values.firstOrNull { it.loggedEntryId == loggedEntryId }?.let(::snapshot)
+
+    override suspend fun hasAnyPlannedEntries(): Boolean = plannedEntries.isNotEmpty()
 
     override suspend fun insertPlannedEntry(entry: PlannedEntryEntity): Long {
         val assignedId = if (entry.id > 0) entry.id else nextPlannedEntryId++

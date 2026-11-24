@@ -68,6 +68,7 @@ internal class ReminderDestinationResolver(
         /** Avoids interrupting an active capture, edit, or meal-planning flow. */
         fun canOpenFrom(destination: NavDestination?): Boolean = destination == null ||
             destination.hasRoute<LogRoute>() ||
+            destination.hasRoute<OnboardingRoute>() ||
             destination.hasRoute<SettingsRoute>() ||
             destination.hasRoute<SignalsRoute>() ||
             destination.hasRoute<GoalsRoute>() ||

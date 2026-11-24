@@ -26,6 +26,7 @@ class AppStartupCoordinatorTest {
                 status.value = StorageStatus.Failed(unrecoverable = true)
             },
             storageStatus = status,
+            resolveOnboardingGate = { events += "resolveOnboarding" },
             sweepAbandonedDrafts = { events += "sweepDrafts" },
             getReferencedPhotoFileNames = {
                 events += "referencedPhotos"
@@ -53,6 +54,7 @@ class AppStartupCoordinatorTest {
                 "channel",
                 "reschedule",
                 "checkStorage",
+                "resolveOnboarding",
                 "sweepDrafts",
                 "referencedPhotos",
                 "sweepOrphans:a.enc",

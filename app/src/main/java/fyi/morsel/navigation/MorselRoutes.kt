@@ -12,6 +12,9 @@ import kotlinx.serialization.Serializable
 data object LogRoute
 
 @Serializable
+data class OnboardingRoute(val isReplay: Boolean = false)
+
+@Serializable
 data class CaptureRoute(
     val itemType: ItemType = ItemType.FOOD,
     val initialSlot: EntrySlot? = null,

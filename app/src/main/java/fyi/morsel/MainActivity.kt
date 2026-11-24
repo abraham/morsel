@@ -18,6 +18,7 @@ import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.StorageStatus
 import fyi.morsel.data.notifications.MealReminderNotifications
 import fyi.morsel.data.notifications.MealReminderSlot
+import fyi.morsel.data.onboarding.OnboardingGateState
 import fyi.morsel.ui.recovery.StorageLoadingScreen
 import fyi.morsel.ui.recovery.StorageRecoveryScreen
 import fyi.morsel.ui.theme.MorselTheme
@@ -42,12 +43,25 @@ class MainActivity : ComponentActivity() {
         setContent {
             MorselTheme {
                 val status by container.storage.status.collectAsStateWithLifecycle()
+                val onboardingState by container.onboardingGateResolver.state.collectAsStateWithLifecycle()
 
                 LaunchedEffect(status) {
                     if (status == StorageStatus.Ready) {
                         autoRetriedTransientFailure = false
+                        container.applicationScope.launch {
+                            container.onboardingGateResolver.resolve()
+                        }
                     } else {
                         maybeRecheckStorageIfUnlocked(container)
+                    }
+                }
+
+                LaunchedEffect(status, onboardingState, logFoodReminderTrigger) {
+                    if (status == StorageStatus.Ready &&
+                        onboardingState == OnboardingGateState.SHOW_ONBOARDING &&
+                        logFoodReminderTrigger > 0
+                    ) {
+                        container.onboardingGateResolver.markCompleted()
                     }
                 }
 
@@ -58,16 +72,22 @@ class MainActivity : ComponentActivity() {
                     StorageStatus.Migrating -> StorageLoadingScreen(migrating = true)
 
                     StorageStatus.Ready -> {
-                        val dependencies = remember(container) { container.toDependencies() }
-                        MorselApp(
-                            dependencies = dependencies,
-                            logFoodTrigger = logFoodReminderTrigger,
-                            logFoodSlot = logFoodReminderSlot,
-                            onLogFoodTriggerConsumed = {
-                                logFoodReminderTrigger = 0
-                                logFoodReminderSlot = null
-                            }
-                        )
+                        if (onboardingState == OnboardingGateState.CHECKING) {
+                            StorageLoadingScreen(migrating = false)
+                        } else {
+                            val dependencies = remember(container) { container.toDependencies() }
+                            MorselApp(
+                                dependencies = dependencies,
+                                showOnboarding = onboardingState == OnboardingGateState.SHOW_ONBOARDING &&
+                                    logFoodReminderTrigger == 0,
+                                logFoodTrigger = logFoodReminderTrigger,
+                                logFoodSlot = logFoodReminderSlot,
+                                onLogFoodTriggerConsumed = {
+                                    logFoodReminderTrigger = 0
+                                    logFoodReminderSlot = null
+                                }
+                            )
+                        }
                     }
 
                     is StorageStatus.Failed -> {

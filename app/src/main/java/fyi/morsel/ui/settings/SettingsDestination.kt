@@ -18,6 +18,7 @@ internal fun SettingsDestination(
     onOpenLocations: () -> Unit,
     onOpenMealNotifications: () -> Unit,
     onOpenAiSettings: () -> Unit,
+    onOpenWelcomeGuide: () -> Unit,
     onNavigateBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -72,6 +73,7 @@ internal fun SettingsDestination(
         onOpenLocations = if (dependencies.savedPlaceRepository != null) onOpenLocations else null,
         onOpenMealNotifications = onOpenMealNotifications,
         onOpenAiSettings = onOpenAiSettings,
+        onOpenWelcomeGuide = onOpenWelcomeGuide,
         onNavigateBack = onNavigateBack
     )
 }
