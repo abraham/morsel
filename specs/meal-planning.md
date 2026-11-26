@@ -247,7 +247,7 @@ data class ParsedMealPlanDraft(
 
 Supported patterns (case-insensitive, English v1 with clean separation for future locale packs):
 
-- **Meal slots:** `breakfast`, `morning snack`, `lunch`, `afternoon snack`, `dinner` (and common aliases like `supper`).
+- **Entry slots:** `breakfast`, `morning snack`, `lunch`, `afternoon snack`, `dinner` (and common aliases like `supper`).
 - **Relative spans:** `today`, `tomorrow`, `next N days` / `for N days` / `for the next N days` (`1..30`), `this week`, `next week`.
 - **Weekdays:** `weekdays` (`Mon–Fri`), `weekends` (`Sat–Sun`), individual day names (`Monday`/`Mon` … `Sunday`/`Sun`), lists (`Mon, Wed, Fri`), and ranges (`Mon-Fri`, `Monday through Friday`), with optional `"for N weeks"` (`1..4`).
 - **Explicit times:** `at 8am`, `at 7:30 am`, `at 18:30`.
@@ -361,7 +361,7 @@ When both Meal Planning and [`Signals`](./signals.md) are implemented:
 ## 7. Accessibility
 
 - Planned meal cards MUST clearly announce their planned status in TalkBack semantics (e.g., `"Planned Breakfast, 8:00 AM: Granola, frozen blueberries, and greek yogurt"`), distinct from logged items, and MUST NOT rely on dashed borders or color alone.
-- All interactive controls (`Plan meal` FAB menu item, 1-tap `Log` check button, `Log with photo`, `Skip`, Quick Input submit button, `Reuse recent` chips, meal slot chips, connected `Span | Weekdays | Single day` toggle buttons, day-of-week circles, day-count `−`/`+` steppers) MUST meet `48.dp × 48.dp` touch targets and WCAG AA contrast.
+- All interactive controls (`Plan meal` FAB menu item, 1-tap `Log` check button, `Log with photo`, `Skip`, Quick Input submit button, `Reuse recent` chips, entry slot chips, connected `Span | Weekdays | Single day` toggle buttons, day-of-week circles, day-count `−`/`+` steppers) MUST meet `48.dp × 48.dp` touch targets and WCAG AA contrast.
 - Future planned cards in `DAY` view MUST expose custom accessibility actions (`"Log meal"`, `"Log with photo"`, `"Skip"`, `"Delete planned meal"` as appropriate for today vs. future dates).
 - All dates, weekday orders, and times MUST respect `LocalLocale.current.platformLocale` and 12h/24h system clock preferences.
 - Must pass Google Accessibility Test Framework (`composeRule.enableAccessibilityChecks()`) across all new UI flows.

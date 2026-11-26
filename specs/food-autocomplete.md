@@ -15,7 +15,7 @@ The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHOULD**, **SHO
 
 ### Design Principles
 
-1. **Zero calories, macros, or nutrition metadata:** Consistent with [`item-logging.md`](./item-logging.md) and [`goals.md`](./goals.md), the food database stores **names, aliases, item type (`FOOD` / `DRINK`), optional grocery aisle (`ShoppingCategory`), and optional typical meal slots** only. Morsel MUST NOT bundle or display calorie counts, macronutrients, serving-size grams, nutrition grades, or barcode lookup tables.
+1. **Zero calories, macros, or nutrition metadata:** Consistent with [`item-logging.md`](./item-logging.md) and [`goals.md`](./goals.md), the food database stores **names, aliases, item type (`FOOD` / `DRINK`), optional grocery aisle (`ShoppingCategory`), and optional typical entry slots** only. Morsel MUST NOT bundle or display calorie counts, macronutrients, serving-size grams, nutrition grades, or barcode lookup tables.
 2. **100% offline, zero network calls, zero new permissions:** Autocomplete MUST execute entirely on-device with zero network requests, zero remote food APIs, and zero Android permissions. `verifyReleaseManifestPrivacy` MUST remain unchanged.
 3. **Personal history first, bundled catalog second:** Foods and drinks the user has already logged or planned MUST rank ahead of generic catalog entries, while the bundled catalog eliminates cold-start friction on day one and helps with spelling and quick entry of new items.
 4. **Strict privacy boundary between personal data and static catalog:**
@@ -23,7 +23,7 @@ The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHOULD**, **SHO
    - All personal food phrases, frequencies, and recency signals MUST live exclusively inside SQLCipher-encrypted `databases/morsel.db` and in volatile process memory—NEVER written into an unencrypted database, `SharedPreferences`, plain cache files, `SavedStateHandle`, or OS keyboard dictionaries (`IncognitoTextInput` remains required on every text input).
    - Deleting a log entry or resetting storage (`EncryptedStorage.reset()`) MUST immediately remove that entry's text from personal autocomplete with zero ghost remnants.
 5. **Fast, unobtrusive, never steals focus:** Suggestions MUST appear inline in `< 16 ms` per keystroke without dismissing the soft keyboard, blocking manual free-text entry, or auto-saving forms. Free-text items not in the database remain first-class citizens.
-6. **Respect explicit user metadata:** Selecting an autocomplete suggestion fills the item's text (and MAY set `ItemType` only when appropriate for the surface), but MUST NEVER silently infer or overwrite `Origin` (`Home made`, `Pre-made`, `Takeout`, `Dining out`), consistent with [`item-logging.md`](./item-logging.md).
+6. **Respect explicit user metadata:** Selecting an autocomplete suggestion fills the item's text (and MAY set `ItemType` only when appropriate for the surface), but MUST NEVER silently infer or overwrite **Preparation** (`Origin`: `Home made`, `Pre-made`, `Takeout`, `Dining out`), consistent with [`item-logging.md`](./item-logging.md).
 
 ---
 

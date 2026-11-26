@@ -4,14 +4,14 @@
 
 This specification defines **Meal Balance** for **Morsel** (`fyi.morsel`), an offline-first, encrypted Material 3 Android food-and-drink logging application targeting `minSdk = 34` (Android 14+).
 
-Meal Balance helps users see—at a glance and without counting calories—how closely each meal slot and each day aligns with the Harvard T.H. Chan School of Public Health [**Healthy Eating Plate**](https://nutritionsource.hsph.harvard.edu/healthy-eating-plate/):
+Meal Balance helps users see—at a glance and without counting calories—how closely each entry slot and each day aligns with the Harvard T.H. Chan School of Public Health [**Healthy Eating Plate**](https://nutritionsource.hsph.harvard.edu/healthy-eating-plate/):
 
 - **½ Vegetables & Fruits** (aiming for color and variety; excluding potatoes from vegetables)
 - **¼ Whole Grains** (distinguished from refined grains)
 - **¼ Healthy Protein** (fish, poultry, beans/legumes, tofu, nuts/seeds, eggs; limiting red meat and avoiding processed meats)
 - **Accompanying guidance:** Healthy plant oils in moderation; water, unsweetened coffee, or tea for hydration; limiting dairy (1–2 servings/day) and fruit juice (small glass/day); and skipping sugary drinks.
 
-Every meal slot's logged and planned items are parsed locally into the Healthy Eating Plate categories they match and **color-highlighted inline** so users can immediately verify what Morsel recognized, spot missing parts of a meal, and see whether their day as a whole is roughly balanced.
+Every entry slot's logged and planned items are parsed locally into the Healthy Eating Plate categories they match and **color-highlighted inline** so users can immediately verify what Morsel recognized, spot missing parts of a meal, and see whether their day as a whole is roughly balanced.
 
 This specification builds on and preserves every encryption, zero-plaintext-leakage, offline-first, UI, calendar, autocomplete, planning, AI, signals, and goals invariant in [`on-device-encryption.md`](./on-device-encryption.md), [`item-logging.md`](./item-logging.md), [`home-calendar-view.md`](./home-calendar-view.md), [`meal-planning.md`](./meal-planning.md), [`food-autocomplete.md`](./food-autocomplete.md), [`on-device-ai.md`](./on-device-ai.md), [`signals.md`](./signals.md), [`goals.md`](./goals.md), and [`ui-style.md`](./ui-style.md).
 
@@ -156,7 +156,7 @@ Within a calendar day (`LocalDate` in the user's `ZoneId`), items belong to slot
 
 - **Per-card evaluation:** Each `LogEntry` card and each `PlannedEntry` card evaluates its own `items` into `SlotBalanceSummary` (if multiple `LogEntry`s share the same explicit `EntrySlot` on the same day—e.g., logging a salad and later logging an apple both tagged `LUNCH`—the **Slot Balance** aggregates all items in that `(date, slot)` bucket while still highlighting each entry's items inline!).
 - **Main meals vs. snacks:**
-  - **Main meal slots:** `BREAKFAST`, `LUNCH`, `DINNER` (and unslotted food-containing entries when evaluated individually). Ideal target: **all 3 core plate sections** covered (`VEGETABLES_AND_FRUITS`, `WHOLE_GRAINS`, `HEALTHY_PROTEIN`).
+  - **Main entry slots:** `BREAKFAST`, `LUNCH`, `DINNER` (and unslotted food-containing entries when evaluated individually). Ideal target: **all 3 core plate sections** covered (`VEGETABLES_AND_FRUITS`, `WHOLE_GRAINS`, `HEALTHY_PROTEIN`).
   - **Snack slots:** `MORNING_SNACK`, `AFTERNOON_SNACK`. Show parsed highlights and covered plate sections neutrally without an "incomplete meal" gap prompt; all parsed components still count toward the **Day Balance**.
 
 ### 3.2 Per-Slot Completeness (`SlotBalanceSummary`)
@@ -219,7 +219,7 @@ To measure "roughly balanced" **without calories or weights**—and without lett
      - **`MISSING_SECTIONS` ("Missing <section>"):** Only 1 or 2 core sections logged so far today (e.g., `"Add whole grains & vegetables"` — phrased gently, especially while the day is still in progress!).
      - **`NO_CORE_DATA`:** Day has entries, none matching core plate categories yet.
 4. **Daily meal completeness rollup:**
-   - Also reports `balancedMainMeals` / `loggedMainMeals` across main meal slots (`BREAKFAST`, `LUNCH`, `DINNER`) logged that day (e.g., `"2 of 3 meals balanced"`).
+   - Also reports `balancedMainMeals` / `loggedMainMeals` across main entry slots (`BREAKFAST`, `LUNCH`, `DINNER`) logged that day (e.g., `"2 of 3 meals balanced"`).
 5. **Accompanying & moderation counters (informational only):**
    - `hasHealthyOils: Boolean`, `healthyDrinkCount: Int`
    - `dairyCount: Int` (subtle note only when `> 2` in a day, matching Harvard's 1–2/day guidance)
@@ -349,8 +349,8 @@ Inside `DayEntryCards` (logged `LogEntry` cards and `PlannedEntry` cards) and li
   - Tapping the Daily Balance strip (`>= 48.dp` touch target) opens the **Day Balance Breakdown Sheet** (§6.2).
 - **Per-Slot / Per-Entry Card (`DayEntryCards`):**
   - **Inline highlighted descriptions:** Every `LogItem.description` and `PlannedEntryItem.description` renders with `HighlightedFoodText`.
-  - **Compact Slot Plate Indicator:** Top-right of each meal slot header (next to the timestamp) displays a `20.dp` **3-part Mini Plate badge** (½ Veg/Fruit, ¼ Whole Grains, ¼ Healthy Protein — filled in category accent when covered, outlined in `outlineVariant` when missing) so users can scan a day's slots in half a second.
-  - **Subtle helper line (main meal slots & planned meals only):**
+  - **Compact Slot Plate Indicator:** Top-right of each entry slot header (next to the timestamp) displays a `20.dp` **3-part Mini Plate badge** (½ Veg/Fruit, ¼ Whole Grains, ¼ Healthy Protein — filled in category accent when covered, outlined in `outlineVariant` when missing) so users can scan a day's slots in half a second.
+  - **Subtle helper line (main entry slots & planned meals only):**
     - When balanced (`3/3`): quiet compact legend or omitted if clean enough (e.g., no visual clutter — the filled mini plate + highlights already tell the story!).
     - When `1/3` or `2/3`: single `bodySmall` `onSurfaceVariant` line, e.g. `"Add whole grains"` or `"Add vegetables or fruit"`, tapping which opens the **Slot Balance Sheet** (§6.2).
     - When `UNCLASSIFIED`: subtle `"Tap to tag plate groups"` hint.

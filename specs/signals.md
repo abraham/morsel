@@ -279,9 +279,9 @@ Measures how consistently the user eats their main meals (`LogEntry`s containing
 
 #### Slot Assignment
 
-Only `LogEntry`s containing at least one `ItemType.FOOD` item are considered. Each qualifying entry on a logical day is assigned to a canonical meal slot in strict priority order:
+Only `LogEntry`s containing at least one `ItemType.FOOD` item are considered. Each qualifying entry on a logical day is assigned to a canonical entry slot in strict priority order:
 
-1. **Explicit `entry.slot` (preferred):** If `entry.slot` is `BREAKFAST`, `LUNCH`, or `DINNER`, assign directly to that slot (ignoring clock-window boundaries so an early lunch tagged `LUNCH` counts as Lunch). Entries explicitly tagged `MORNING_SNACK` or `AFTERNOON_SNACK` do not get reassigned into main meal slots.
+1. **Explicit `entry.slot` (preferred):** If `entry.slot` is `BREAKFAST`, `LUNCH`, or `DINNER`, assign directly to that slot (ignoring clock-window boundaries so an early lunch tagged `LUNCH` counts as Lunch). Entries explicitly tagged `MORNING_SNACK` or `AFTERNOON_SNACK` do not get reassigned into main entry slots.
 2. **Unslotted fallback (`entry.slot == null`) using user-configured reminder anchors:** For each of `BREAKFAST`, `LUNCH`, `DINNER` enabled in `MealReminderSchedule`, match within a `±2.5 hour` capture window around the configured time (resolving overlaps by nearest anchor).
 3. **Default non-overlapping meal windows** (for unslotted entries when a slot's reminder is disabled):
    - `Breakfast`: `04:00 – 10:59` (`240..659` min)
@@ -370,7 +370,7 @@ Measures where the user tends to eat and drink using `entry.location` snapshots 
   - **Primary place vs. out split:**
     - If a `SavedPlace` or logged place has normalized label `"home"`, label the primary bucket `"Home"` vs. `"Other places"`.
     - Otherwise, use the `#1` most-logged place as `"Most frequent place (<label>)"` vs. `"Other places"` (only shown when `>= 2` distinct places exist).
-  - **Optional Origin mix:** When items in the window carry `Origin` tags (`Home made`, `Pre-made`, `Takeout`, `Dining out`), MAY also display the breakdown across tagged items.
+  - **Optional Preparation mix:** When items in the window carry preparation tags (`Origin`: `Home made`, `Pre-made`, `Takeout`, `Dining out`), MAY also display the breakdown across tagged items.
 
 ### 5.7 Signal 6: Logging Habits (Action Signals)
 

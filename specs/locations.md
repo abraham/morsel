@@ -15,7 +15,7 @@ The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHOULD**, **SHO
 3. **Zero Google Play Services (GMS) dependency:** Device location uses Android's platform `LocationManager.getCurrentLocation(...)` (`minSdk = 34`), and place lookups use HTTPS OpenStreetMap Nominatim-compatible endpoints over `HttpsURLConnection` with zero proprietary SDKs.
 4. **Encrypted at rest, zero plaintext leakage:** Every entry location, editor draft location, and saved place lives inside Morsel's SQLCipher-encrypted database (`morsel.db`). No place label, address, coordinate, or search query MAY ever be stored in `SharedPreferences`, `SavedStateHandle`, navigation arguments, disk HTTP caches, cookies, or logs.
 5. **Immutable historical snapshots:** Attaching a saved place copies a snapshot (`EntryLocation`) onto the `LogEntry`. Renaming, re-addressing, or deleting a `SavedPlace` later MUST NOT silently rewrite historical entries (e.g., moving to a new `"Home"` preserves past meals accurately).
-6. **Zero silent inference:** Morsel MUST NEVER read GPS EXIF metadata from photos (stripped unconditionally in memory) and MUST NEVER infer item `Origin` (`HOMEMADE`, `DINING_OUT`, `TAKEOUT`, `PRE_MADE`) from coordinates or saved place labels.
+6. **Zero silent inference:** Morsel MUST NEVER read GPS EXIF metadata from photos (stripped unconditionally in memory) and MUST NEVER infer item preparation (`Origin`: `HOMEMADE`, `DINING_OUT`, `TAKEOUT`, `PRE_MADE`) from coordinates or saved place labels.
 
 ---
 

@@ -13,7 +13,7 @@ The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHOULD**, **SHO
 ### Design Principles
 
 1. **Strictly opt-in, zero surprise permissions:** All five meal reminders MUST start disabled on a fresh install. Morsel MUST NOT request `POST_NOTIFICATIONS` on app launch; permissions are requested only in context when the user enables a reminder.
-2. **Gentle, low-friction daily structure:** Five fixed meal slots (`Breakfast`, `Morning snack`, `Lunch`, `Afternoon snack`, `Dinner`) ship with sensible default times and allow per-slot enable/disable toggles and custom time selection.
+2. **Gentle, low-friction daily structure:** Five fixed entry slots (`Breakfast`, `Morning snack`, `Lunch`, `Afternoon snack`, `Dinner`) ship with sensible default times and allow per-slot enable/disable toggles and custom time selection.
 3. **Smart suppression without leaking meal data:** Reminders skip firing if the user has already logged food within the preceding 90 minutes, achieved without storing plaintext meal timestamps outside the encrypted database and without breaking locked-device Keystore rules.
 4. **Reliable without demanding special permissions:** Reminders MUST work out of the box using Android's Doze-friendly inexact alarm APIs (`AlarmManager.setAndAllowWhileIdle` / `setWindow`) with zero special exact-alarm setup, while offering an optional, clearly explained opt-in for on-the-minute Exact Alarms (`SCHEDULE_EXACT_ALARM`) on Android 14+.
 5. **Privacy-preserving copy & lock-screen sensitivity:** Notifications MUST contain only generic prompt copy (e.g., `"Time to log your lunch."`) — never logged food descriptions, locations, photo thumbnails, or counts of past meals — AND MUST mark notifications and their channel as `VISIBILITY_PRIVATE` so Android's lock-screen **Sensitive notifications** setting automatically redacts them when the user hides sensitive content on a locked device.
@@ -123,7 +123,7 @@ Each of the five slots renders as a Material 3 list row with two distinct intera
 
 #### Optional Exact Timing Section (Android 14+ Opt-In)
 
-- Positioned below the five meal slots under a `"Delivery"` section.
+- Positioned below the five entry slots under a `"Delivery"` section.
 - Inspects `AlarmManager.canScheduleExactAlarms()` on load and on `Lifecycle.Event.ON_RESUME`:
   - **When `false` (default on Android 14+):** Explains that reminders are delivered within a short battery-friendly window by default, and offers an optional `"Allow exact alarms"` action that opens `Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM` scoped to `package:${context.packageName}`.
   - **When `true`:** Displays `"Exact timing enabled"` with a secondary action to open system Alarms & reminders settings if the user wants to turn it off, and all enabled alarms are scheduled with exact delivery.
