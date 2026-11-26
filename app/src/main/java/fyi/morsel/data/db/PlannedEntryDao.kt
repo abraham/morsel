@@ -68,6 +68,15 @@ interface PlannedEntryDao {
     @Query("DELETE FROM planned_entries WHERE batch_id = :batchId")
     suspend fun deletePlannedEntriesByBatchId(batchId: String): Int
 
+    @Query("DELETE FROM planned_entries WHERE planned_date = :plannedDateIso AND slot = :slot AND status = 'PLANNED'")
+    suspend fun deletePlannedForDateAndSlot(plannedDateIso: String, slot: String): Int
+
+    @Query(
+        "DELETE FROM planned_entries " +
+            "WHERE planned_date = :plannedDateIso AND slot = :slot AND status = 'PLANNED' AND id != :excludeId"
+    )
+    suspend fun deleteOtherPlannedForDateAndSlot(plannedDateIso: String, slot: String, excludeId: Long): Int
+
     @Insert
     suspend fun insertPlannedEntryItems(items: List<PlannedEntryItemEntity>)
 

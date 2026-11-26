@@ -97,6 +97,8 @@ class PlannedEntryRepository(
 
         val createdIds = transactionRunner.runInTransaction {
             distinctDates.map { date ->
+                // Slots are unique per day: overwrite any existing active PLANNED entry for (date, slot).
+                plannedEntryDao.deletePlannedForDateAndSlot(date.toString(), slot.name)
                 val plannedEntryId = plannedEntryDao.insertPlannedEntry(
                     PlannedEntryEntity(
                         uuid = UUID.randomUUID().toString(),
@@ -153,6 +155,9 @@ class PlannedEntryRepository(
         transactionRunner.runInTransaction {
             val existing = plannedEntryDao.getPlannedEntry(plannedEntryId)
                 ?: throw NoSuchElementException("Planned entry $plannedEntryId not found")
+            if (existing.plannedEntry.status == PlannedEntryStatus.PLANNED.name) {
+                plannedEntryDao.deleteOtherPlannedForDateAndSlot(plannedDate.toString(), slot.name, plannedEntryId)
+            }
             plannedEntryDao.updatePlannedEntry(
                 existing.plannedEntry.copy(
                     plannedDate = plannedDate.toString(),
@@ -214,7 +219,9 @@ class PlannedEntryRepository(
                 items = plan.items.map { item ->
                     NewItemInput(type = item.type, description = item.description)
                 },
-                discardDraftId = discardDraftId
+                discardDraftId = discardDraftId,
+                zoneId = zoneId,
+                excludePlannedEntryId = plannedEntryId
             )
             plannedEntryDao.updatePlannedEntry(
                 existing.plannedEntry.copy(
@@ -272,7 +279,9 @@ class PlannedEntryRepository(
                 consumedAt = consumedAt,
                 location = location,
                 items = items,
-                discardDraftId = discardDraftId
+                discardDraftId = discardDraftId,
+                zoneId = zoneId,
+                excludePlannedEntryId = plannedEntryId
             )
             plannedEntryDao.updatePlannedEntry(
                 existing.plannedEntry.copy(
@@ -354,6 +363,11 @@ class PlannedEntryRepository(
         return transactionRunner.runInTransaction {
             val existing = plannedEntryDao.getPlannedEntry(plannedEntryId) ?: return@runInTransaction false
             if (existing.plannedEntry.status != PlannedEntryStatus.SKIPPED.name) return@runInTransaction false
+            plannedEntryDao.deleteOtherPlannedForDateAndSlot(
+                existing.plannedEntry.plannedDate,
+                existing.plannedEntry.slot,
+                plannedEntryId
+            )
             plannedEntryDao.updatePlannedEntry(
                 existing.plannedEntry.copy(
                     status = PlannedEntryStatus.PLANNED.name,
@@ -378,6 +392,9 @@ class PlannedEntryRepository(
         val formattedTime = entry.plannedTime?.let(::formatTime)
 
         return transactionRunner.runInTransaction {
+            if (entry.status == PlannedEntryStatus.PLANNED) {
+                plannedEntryDao.deletePlannedForDateAndSlot(entry.plannedDate.toString(), entry.slot.name)
+            }
             val plannedEntryId = plannedEntryDao.insertPlannedEntry(
                 PlannedEntryEntity(
                     id = entry.id,

@@ -29,6 +29,18 @@ interface EntryDao {
     @Query("SELECT * FROM entries WHERE id = :entryId")
     suspend fun getEntryWithItemsAndPhotos(entryId: Long): EntryWithItemsAndPhotos?
 
+    @Transaction
+    @Query(
+        "SELECT * FROM entries " +
+            "WHERE slot = :slot AND consumed_at >= :startMillis AND consumed_at < :endExclusiveMillis " +
+            "ORDER BY consumed_at ASC, id ASC"
+    )
+    suspend fun getEntriesForSlotInRange(
+        slot: String,
+        startMillis: Long,
+        endExclusiveMillis: Long
+    ): List<EntryWithItemsAndPhotos>
+
     @Query("SELECT EXISTS(SELECT 1 FROM entries)")
     fun observeHasAnyEntries(): Flow<Boolean>
 
