@@ -355,6 +355,16 @@ fun LogScreen(
             is PendingPlanUndo.SkippedPlannedEntry -> plannedMealSkippedMessage
 
             is PendingPlanUndo.DeletedPlannedEntry -> plannedMealRemovedMessage
+
+            is PendingPlanUndo.WeekPlanReplaced -> if (pending.savedCount > 0) {
+                resources.getQuantityString(
+                    R.plurals.snackbar_meals_planned,
+                    pending.savedCount,
+                    pending.savedCount
+                )
+            } else {
+                resources.getString(R.string.plan_next_week_cleared_snackbar)
+            }
         }
         val result = snackbarHostState.showSnackbar(
             message = message,

@@ -77,6 +77,13 @@ internal fun LogDestination(
             is PendingPlanHandoff.DeletedPlannedEntry ->
                 viewModel.onPlannedEntryDeletedExternally(handoff.entry)
 
+            is PendingPlanHandoff.WeekPlanReplaced ->
+                viewModel.onWeekPlanReplaced(
+                    batchId = handoff.batchId,
+                    savedCount = handoff.savedCount,
+                    previousPlans = handoff.previousPlans
+                )
+
             null -> Unit
         }
     }

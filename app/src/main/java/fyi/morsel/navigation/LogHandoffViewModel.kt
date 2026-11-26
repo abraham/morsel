@@ -12,6 +12,12 @@ internal sealed interface PendingPlanHandoff {
     data class BatchCreated(val batchId: String, val count: Int) : PendingPlanHandoff
     data class LoggedPlannedEntry(val plannedEntryId: Long) : PendingPlanHandoff
     data class DeletedPlannedEntry(val entry: PlannedEntry) : PendingPlanHandoff
+    data class WeekPlanReplaced(
+        val batchId: String,
+        val savedCount: Int,
+        val targetWeekStart: java.time.LocalDate,
+        val previousPlans: List<PlannedEntry>
+    ) : PendingPlanHandoff
 }
 
 /**

@@ -155,6 +155,11 @@ object MealBalanceCalculator {
             }
         }
 
+        return evaluateDaySlots(date = date, slotSummaries = slotSummaries)
+    }
+
+    /** Evaluates whole-day Healthy Eating Plate balance from pre-evaluated [slotSummaries]. */
+    fun evaluateDaySlots(date: LocalDate, slotSummaries: List<SlotBalanceSummary>): DayBalanceSummary {
         var vegUnits = 0
         var fruitUnits = 0
         var wholeGrainUnits = 0

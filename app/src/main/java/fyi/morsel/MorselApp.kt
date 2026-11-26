@@ -30,6 +30,7 @@ import fyi.morsel.navigation.LogRoute
 import fyi.morsel.navigation.MealNotificationsRoute
 import fyi.morsel.navigation.OnboardingRoute
 import fyi.morsel.navigation.PlanMealRoute
+import fyi.morsel.navigation.PlanNextWeekRoute
 import fyi.morsel.navigation.ReminderDestination
 import fyi.morsel.navigation.ReminderDestinationResolver
 import fyi.morsel.navigation.SettingsRoute
@@ -43,6 +44,7 @@ import fyi.morsel.ui.goals.GoalsDestination
 import fyi.morsel.ui.log.LogDestination
 import fyi.morsel.ui.onboarding.OnboardingDestination
 import fyi.morsel.ui.plan.PlanMealDestination
+import fyi.morsel.ui.plan.PlanNextWeekDestination
 import fyi.morsel.ui.settings.AiSettingsDestination
 import fyi.morsel.ui.settings.LocationsSettingsDestination
 import fyi.morsel.ui.settings.MealNotificationsDestination
@@ -166,6 +168,22 @@ fun MorselApp(
                 dependencies = dependencies,
                 zoneId = zoneId,
                 handoffViewModel = handoffViewModel,
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable<PlanNextWeekRoute> { backStackEntry ->
+            PlanNextWeekDestination(
+                route = backStackEntry.toRoute(),
+                dependencies = dependencies,
+                zoneId = zoneId,
+                handoffViewModel = handoffViewModel,
+                onNavigateToShoppingList = {
+                    navController.navigate(ShoppingListRoute) {
+                        popUpTo<PlanNextWeekRoute> { inclusive = true }
+                        launchSingleTop = true
+                    }
+                },
                 onNavigateBack = { navController.popBackStack() }
             )
         }

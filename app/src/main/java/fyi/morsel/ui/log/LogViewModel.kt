@@ -94,6 +94,13 @@ sealed interface PendingPlanUndo {
     data class SkippedPlannedEntry(override val eventId: Long, val plannedEntryId: Long) : PendingPlanUndo
 
     data class DeletedPlannedEntry(override val eventId: Long, val entry: PlannedEntry) : PendingPlanUndo
+
+    data class WeekPlanReplaced(
+        override val eventId: Long,
+        val batchId: String,
+        val savedCount: Int,
+        val previousPlans: List<PlannedEntry>
+    ) : PendingPlanUndo
 }
 
 data class LogUiState(
@@ -562,6 +569,16 @@ class LogViewModel(
         )
     }
 
+    fun onWeekPlanReplaced(batchId: String, savedCount: Int, previousPlans: List<PlannedEntry>) {
+        nextUndoEventId += 1
+        pendingPlanUndo.value = PendingPlanUndo.WeekPlanReplaced(
+            eventId = nextUndoEventId,
+            batchId = batchId,
+            savedCount = savedCount,
+            previousPlans = previousPlans
+        )
+    }
+
     fun undoPlanAction() {
         val current = pendingPlanUndo.value ?: return
         val repo = plannedEntryRepository ?: return
@@ -578,6 +595,8 @@ class LogViewModel(
                 is PendingPlanUndo.SkippedPlannedEntry -> repo.unskipPlannedEntry(current.plannedEntryId)
 
                 is PendingPlanUndo.DeletedPlannedEntry -> repo.restorePlannedEntry(current.entry)
+
+                is PendingPlanUndo.WeekPlanReplaced -> repo.undoReplaceWeekPlan(current.batchId, current.previousPlans)
             }
         }
     }

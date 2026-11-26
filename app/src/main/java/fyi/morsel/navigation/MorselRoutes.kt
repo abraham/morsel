@@ -44,6 +44,9 @@ data class PlanMealRoute(
 )
 
 @Serializable
+data class PlanNextWeekRoute(val targetWeekStartIso: String? = null)
+
+@Serializable
 data object SettingsRoute
 
 @Serializable
