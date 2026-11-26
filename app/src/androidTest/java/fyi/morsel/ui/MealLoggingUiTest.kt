@@ -323,14 +323,15 @@ class MealLoggingUiTest {
         composeRule.onNodeWithContentDescription("Log food or drink").performClick()
         composeRule.onNodeWithText("Log food", useUnmergedTree = true).performClick()
         composeRule.onNodeWithText("What did you eat?").performTextInput("Granola and yogurt")
-        composeRule.onNodeWithText("Home made").performScrollTo().performClick()
-        composeRule.onNodeWithText("Breakfast").performScrollTo().performClick()
+        composeRule.onNodeWithText("Homemade").performScrollTo().performClick()
+        composeRule.onNodeWithText("Entry slot").performScrollTo().performClick()
+        composeRule.onNodeWithText("Breakfast").performClick()
         composeRule.onNodeWithText("Save").performClick()
 
         awaitGone("What did you eat?")
         composeRule.onNodeWithText("Breakfast", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("Granola and yogurt").assertIsDisplayed()
-        composeRule.onNodeWithText("Home made").assertIsDisplayed()
+        composeRule.onNodeWithText("Homemade").assertIsDisplayed()
 
         // Tap "Add item" on the Breakfast card to append a takeout drink into the same entry.
         composeRule.onNodeWithText("Add item").performClick()
