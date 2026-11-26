@@ -660,4 +660,77 @@ class PlannedEntryRepositoryTest {
         )
         assertNotEquals(suggestions[1].description, suggestions[2].description)
     }
+
+    @Test
+    fun replaceWeekPlanAndUndo_atomicallyReplacesActivePlansWhilePreservingLoggedAndSkipped() = runTest {
+        val mon = LocalDate.of(2026, 11, 30)
+        val tue = mon.plusDays(1)
+        val wed = mon.plusDays(2)
+        val sun = mon.plusDays(6)
+
+        // Pre-existing state inside target week: 1 active PLANNED, 1 LOGGED, 1 SKIPPED.
+        val existingPlannedId = repository.createPlannedEntries(
+            dates = listOf(mon),
+            slot = EntrySlot.BREAKFAST,
+            items = listOf(PlannedItemInput(ItemType.FOOD, "Old toast"))
+        ).plannedEntryIds.single()
+        val loggedPlanId = repository.createPlannedEntries(
+            dates = listOf(mon),
+            slot = EntrySlot.LUNCH,
+            items = listOf(PlannedItemInput(ItemType.FOOD, "Logged lunch"))
+        ).plannedEntryIds.single()
+        repository.logPlannedEntry(loggedPlanId)
+        val skippedPlanId = repository.createPlannedEntries(
+            dates = listOf(tue),
+            slot = EntrySlot.DINNER,
+            items = listOf(PlannedItemInput(ItemType.FOOD, "Skipped dinner"))
+        ).plannedEntryIds.single()
+        repository.skipPlannedEntry(skippedPlanId)
+
+        val saveResult = repository.replaceWeekPlan(
+            startDate = mon,
+            endDate = sun,
+            entries = listOf(
+                WeekSlotDraft(
+                    date = mon,
+                    slot = EntrySlot.BREAKFAST,
+                    items = listOf(PlannedItemInput(ItemType.FOOD, "Overnight oats")),
+                    plannedTime = LocalTime.of(7, 30)
+                ),
+                WeekSlotDraft(
+                    date = wed,
+                    slot = EntrySlot.DINNER,
+                    items = listOf(PlannedItemInput(ItemType.FOOD, "Salmon bowl"))
+                ),
+                // Empty draft slots are ignored cleanly.
+                WeekSlotDraft(date = tue, slot = EntrySlot.BREAKFAST, items = emptyList())
+            )
+        )
+
+        assertEquals(2, saveResult.savedCount)
+        assertEquals(1, saveResult.removedCount)
+        assertEquals(listOf(existingPlannedId), saveResult.previousPlans.map { it.id })
+        assertNull(repository.getPlannedEntry(existingPlannedId))
+        assertEquals(PlannedEntryStatus.LOGGED, repository.getPlannedEntry(loggedPlanId)!!.status)
+        assertEquals(PlannedEntryStatus.SKIPPED, repository.getPlannedEntry(skippedPlanId)!!.status)
+        assertEquals(
+            "Overnight oats",
+            repository.getNextPlannedForDateAndSlot(mon, EntrySlot.BREAKFAST)!!.items.single().description
+        )
+        assertEquals(
+            "Salmon bowl",
+            repository.getNextPlannedForDateAndSlot(wed, EntrySlot.DINNER)!!.items.single().description
+        )
+
+        // Undoing atomically removes the new batch and restores the exact prior active plan.
+        repository.undoReplaceWeekPlan(saveResult.batchId, saveResult.previousPlans)
+
+        assertEquals(
+            "Old toast",
+            repository.getNextPlannedForDateAndSlot(mon, EntrySlot.BREAKFAST)!!.items.single().description
+        )
+        assertNull(repository.getNextPlannedForDateAndSlot(wed, EntrySlot.DINNER))
+        assertEquals(PlannedEntryStatus.LOGGED, repository.getPlannedEntry(loggedPlanId)!!.status)
+        assertEquals(PlannedEntryStatus.SKIPPED, repository.getPlannedEntry(skippedPlanId)!!.status)
+    }
 }

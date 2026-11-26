@@ -367,6 +367,18 @@ class FakePlannedEntryDao(private val entryDao: FakeEntryDao? = null) : PlannedE
             .map(::snapshot)
     }
 
+    override suspend fun getPlannedEntriesInDateRange(
+        startDateIso: String,
+        endDateIso: String
+    ): List<PlannedEntryWithItems> = plannedEntries.values
+        .filter { it.plannedDate >= startDateIso && it.plannedDate <= endDateIso }
+        .sortedWith(
+            compareBy<PlannedEntryEntity> { it.plannedDate }
+                .thenBy { it.createdAt }
+                .thenBy { it.id }
+        )
+        .map(::snapshot)
+
     override fun observePlannedEntry(plannedEntryId: Long): Flow<PlannedEntryWithItems?> = state.map {
         plannedEntries[plannedEntryId]?.let(::snapshot)
     }
@@ -474,6 +486,22 @@ class FakePlannedEntryDao(private val entryDao: FakeEntryDao? = null) : PlannedE
         plannedItems.removeAll { it.plannedEntryId in ids }
         notifyChanged()
         return ids.size
+    }
+
+    override suspend fun deletePlannedInDateRange(startDateIso: String, endDateIso: String): Int {
+        val idsToRemove = plannedEntries.values
+            .filter {
+                it.plannedDate >= startDateIso &&
+                    it.plannedDate <= endDateIso &&
+                    it.status == PlannedEntryStatus.PLANNED.name
+            }
+            .map { it.id }
+        idsToRemove.forEach { id ->
+            plannedEntries.remove(id)
+            plannedItems.removeAll { it.plannedEntryId == id }
+        }
+        if (idsToRemove.isNotEmpty()) notifyChanged()
+        return idsToRemove.size
     }
 
     override suspend fun insertPlannedEntryItems(items: List<PlannedEntryItemEntity>) {
