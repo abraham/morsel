@@ -83,7 +83,9 @@ PlannedEntryItem
    - Creating a multi-day plan (e.g., `"Next 7 days"` or `"Mon–Fri for 2 weeks"`) generates one independent `PlannedEntry` (with its cloned `PlannedEntryItem`s) per selected `LocalDate` (capped at `30` dates per batch creation).
    - All `PlannedEntry` rows created in one action share an opaque `batchId` (UUIDv4) solely to support immediate **batch Undo** (`"Planned 7 breakfasts · Undo"`).
    - Afterward, editing, logging, skipping, or deleting any planned card affects **only that day's `PlannedEntry`** cleanly and predictably.
-4. **Multiple items inside one planned entry (and optional separate entries):** A user MAY plan multiple items inside one `PlannedEntry` (e.g., Breakfast with `"Granola, frozen blueberries, and greek yogurt"` + `"Black coffee"`) or create separate planned entries on the same day without overwriting existing plans.
+4. **Unique slots per day (multi-item within a slot):** A user MAY plan multiple items inside one `PlannedEntry` (e.g., Breakfast with `"Granola, frozen blueberries, and greek yogurt"` + `"Black coffee"`), and at most one active `PLANNED` entry MAY exist per `(plannedDate, slot)`:
+   - Planning or moving a `PlannedEntry` onto a `(plannedDate, slot)` that already has an active `PLANNED` entry MUST overwrite the previous active `PLANNED` entry (preserving historical `LOGGED`/`SKIPPED` records).
+   - Manually logging or updating a `LogEntry` for a `(date, slot)` that has an active `PLANNED` entry MUST resolve that planned entry as `LOGGED` (linked to the logged entry with `loggedAsPlanned` computed), replacing the planned slot cleanly.
 5. **Single-link integrity:**
    - When `status == LOGGED`, `loggedEntryId` points to the created `LogEntry.id` (`ON DELETE SET NULL` so deleting a logged entry later does not break referential integrity).
    - If the user taps **Undo** on the `"Meal logged"` snackbar immediately after checking off a planned entry, Morsel MUST delete the newly created `LogEntry` (cascading its `items`) and revert the `PlannedEntry` back to `status = PLANNED`, `loggedEntryId = null`, `loggedAsPlanned = null` atomically in a single Room transaction.

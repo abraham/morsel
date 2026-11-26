@@ -126,6 +126,10 @@ SavedPlace (reusable offline favorite)
    - `osmType` and `osmId` MUST either both be `null` or both be non-null with `osmId > 0`.
    - Whenever `osmType != null`, both `latitude` and `longitude` MUST be non-null.
 7. **Origin scope:** `origin` is optional (`null` by default) on any `LogItem` (`FOOD` or `DRINK`) and MUST only take valid `Origin` enum values when non-null.
+8. **Unique meal slots per day:** Non-null `EntrySlot` values (`Breakfast`, `Morning snack`, `Lunch`, `Afternoon snack`, `Dinner`) are unique per local calendar day (`zoneId`):
+   - Creating or updating a logged `LogEntry` for a `(date, slot)` that already has a logged `LogEntry` MUST merge the items into the existing slot entry (preserving existing items, photos, and plate overrides) rather than creating a duplicate slot card.
+   - Creating or updating a logged `LogEntry` for a `(date, slot)` that has an active `PLANNED` entry MUST resolve that planned entry as `LOGGED` (linked to the resulting `LogEntry` with `loggedAsPlanned` computed), replacing the planned slot and dismissing any active reminder notification for today's slot.
+   - Unslotted entries (`slot = null`) remain unrestricted so users can log multiple standalone snacks or drinks on the same day.
 
 ### Unsaved Drafts
 

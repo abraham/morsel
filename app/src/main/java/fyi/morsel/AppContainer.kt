@@ -146,7 +146,19 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
                     }
                 }
             },
-            entryDraftDao = db.entryDraftDao()
+            entryDraftDao = db.entryDraftDao(),
+            plannedEntryDao = db.plannedEntryDao(),
+            onSlotLoggedToday = { slot ->
+                applicationScope.launch {
+                    try {
+                        mealReminderScheduler.dismissNotification(MealReminderSlot.fromEntrySlot(slot))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Failed to dismiss meal reminder notification for ${slot.name}", e)
+                    }
+                }
+            }
         )
         val drafts = EntryDraftRepository(
             entryDraftDao = db.entryDraftDao(),

@@ -799,7 +799,8 @@ class EditorViewModel(
                                     photoFileNames = item.photoFileNames
                                 )
                             },
-                            discardDraftId = draftId
+                            discardDraftId = draftId,
+                            zoneId = zoneId
                         )
                         emptyList()
                     } else {
@@ -817,7 +818,8 @@ class EditorViewModel(
                                     photoFileNames = item.photoFileNames
                                 )
                             },
-                            discardDraftId = draftId
+                            discardDraftId = draftId,
+                            zoneId = zoneId
                         ).removedPhotoFileNames
                     }
                 }

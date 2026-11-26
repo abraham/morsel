@@ -68,6 +68,15 @@ class FakeEntryDao(private val onEntryDeleted: (Long) -> Unit = {}) : EntryDao {
 
     override suspend fun getEntryWithItemsAndPhotos(entryId: Long): EntryWithItemsAndPhotos? = snapshotOne(entryId)
 
+    override suspend fun getEntriesForSlotInRange(
+        slot: String,
+        startMillis: Long,
+        endExclusiveMillis: Long
+    ): List<EntryWithItemsAndPhotos> = entries.values
+        .filter { it.slot == slot && it.consumedAt >= startMillis && it.consumedAt < endExclusiveMillis }
+        .sortedWith(compareBy<EntryEntity> { it.consumedAt }.thenBy { it.id })
+        .mapNotNull { snapshotOne(it.id) }
+
     override fun observeHasAnyEntries(): Flow<Boolean> = state.map { entries.isNotEmpty() }
 
     override suspend fun hasAnyEntries(): Boolean = entries.isNotEmpty()
@@ -423,6 +432,39 @@ class FakePlannedEntryDao(private val entryDao: FakeEntryDao? = null) : PlannedE
         plannedItems.removeAll { it.plannedEntryId == plannedEntryId }
         notifyChanged()
         return 1
+    }
+
+    override suspend fun deletePlannedForDateAndSlot(plannedDateIso: String, slot: String): Int {
+        val idsToRemove = plannedEntries.values
+            .filter {
+                it.plannedDate == plannedDateIso &&
+                    it.slot == slot &&
+                    it.status == PlannedEntryStatus.PLANNED.name
+            }
+            .map { it.id }
+        idsToRemove.forEach { id ->
+            plannedEntries.remove(id)
+            plannedItems.removeAll { it.plannedEntryId == id }
+        }
+        if (idsToRemove.isNotEmpty()) notifyChanged()
+        return idsToRemove.size
+    }
+
+    override suspend fun deleteOtherPlannedForDateAndSlot(plannedDateIso: String, slot: String, excludeId: Long): Int {
+        val idsToRemove = plannedEntries.values
+            .filter {
+                it.plannedDate == plannedDateIso &&
+                    it.slot == slot &&
+                    it.status == PlannedEntryStatus.PLANNED.name &&
+                    it.id != excludeId
+            }
+            .map { it.id }
+        idsToRemove.forEach { id ->
+            plannedEntries.remove(id)
+            plannedItems.removeAll { it.plannedEntryId == id }
+        }
+        if (idsToRemove.isNotEmpty()) notifyChanged()
+        return idsToRemove.size
     }
 
     override suspend fun deletePlannedEntriesByBatchId(batchId: String): Int {

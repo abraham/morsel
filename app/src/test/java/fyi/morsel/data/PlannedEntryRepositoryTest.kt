@@ -42,7 +42,8 @@ class PlannedEntryRepositoryTest {
             entryDao = entryDao,
             transactionRunner = txRunner,
             clock = clock,
-            onFoodItemsChanged = { foodChangedCalls += 1 }
+            onFoodItemsChanged = { foodChangedCalls += 1 },
+            plannedEntryDao = plannedDao
         )
         repository = PlannedEntryRepository(
             plannedEntryDao = plannedDao,
@@ -420,26 +421,21 @@ class PlannedEntryRepositoryTest {
     }
 
     @Test
-    fun skipPlannedForDateAndSlot_skipsOnlyMatchingPlannedEntriesForThatDateAndSlot() = runTest {
+    fun skipPlannedForDateAndSlot_skipsOnlyMatchingPlannedEntryForThatDateAndSlot() = runTest {
         val today = LocalDate.of(2026, 11, 22)
         val tomorrow = today.plusDays(1)
 
-        val todayBreakfast1 = repository.createPlannedEntries(
-            dates = listOf(today),
-            slot = EntrySlot.BREAKFAST,
-            items = listOf(PlannedItemInput(description = "Oatmeal"))
-        ).plannedEntryIds.single()
-        val todayBreakfast2 = repository.createPlannedEntries(
-            dates = listOf(today),
-            slot = EntrySlot.BREAKFAST,
-            items = listOf(PlannedItemInput(description = "Banana"))
-        ).plannedEntryIds.single()
         val todayBreakfastAlreadyLogged = repository.createPlannedEntries(
             dates = listOf(today),
             slot = EntrySlot.BREAKFAST,
             items = listOf(PlannedItemInput(description = "Coffee"))
         ).plannedEntryIds.single()
         repository.logPlannedEntry(todayBreakfastAlreadyLogged)
+        val todayBreakfastPlanned = repository.createPlannedEntries(
+            dates = listOf(today),
+            slot = EntrySlot.BREAKFAST,
+            items = listOf(PlannedItemInput(description = "Oatmeal"))
+        ).plannedEntryIds.single()
         val todayLunch = repository.createPlannedEntries(
             dates = listOf(today),
             slot = EntrySlot.LUNCH,
@@ -453,12 +449,105 @@ class PlannedEntryRepositoryTest {
 
         val skippedCount = repository.skipPlannedForDateAndSlot(today, EntrySlot.BREAKFAST)
 
-        assertEquals(2, skippedCount)
-        assertEquals(PlannedEntryStatus.SKIPPED, repository.getPlannedEntry(todayBreakfast1)!!.status)
-        assertEquals(PlannedEntryStatus.SKIPPED, repository.getPlannedEntry(todayBreakfast2)!!.status)
+        assertEquals(1, skippedCount)
+        assertEquals(PlannedEntryStatus.SKIPPED, repository.getPlannedEntry(todayBreakfastPlanned)!!.status)
         assertEquals(PlannedEntryStatus.LOGGED, repository.getPlannedEntry(todayBreakfastAlreadyLogged)!!.status)
         assertEquals(PlannedEntryStatus.PLANNED, repository.getPlannedEntry(todayLunch)!!.status)
         assertEquals(PlannedEntryStatus.PLANNED, repository.getPlannedEntry(tomorrowBreakfast)!!.status)
+    }
+
+    @Test
+    fun createAndUpdatePlannedEntries_enforceUniquePlannedSlotPerDay() = runTest {
+        val today = LocalDate.of(2026, 11, 22)
+        val tomorrow = today.plusDays(1)
+
+        val firstBreakfastId = repository.createPlannedEntries(
+            dates = listOf(today),
+            slot = EntrySlot.BREAKFAST,
+            plannedTime = LocalTime.of(8, 0),
+            items = listOf(PlannedItemInput(description = "Toast"))
+        ).plannedEntryIds.single()
+
+        // Planning another Breakfast for the same day replaces the existing active PLANNED slot.
+        val replacementBreakfastId = repository.createPlannedEntries(
+            dates = listOf(today),
+            slot = EntrySlot.BREAKFAST,
+            plannedTime = LocalTime.of(8, 30),
+            items = listOf(PlannedItemInput(description = "Oatmeal"))
+        ).plannedEntryIds.single()
+
+        assertNull(repository.getPlannedEntry(firstBreakfastId))
+        val activeToday = repository.getNextPlannedForDateAndSlot(today, EntrySlot.BREAKFAST)
+        assertEquals(replacementBreakfastId, activeToday?.id)
+        assertEquals("Oatmeal", activeToday?.items?.single()?.description)
+
+        // Updating another planned entry onto (today, BREAKFAST) overwrites the previous active plan.
+        val tomorrowLunchId = repository.createPlannedEntries(
+            dates = listOf(tomorrow),
+            slot = EntrySlot.LUNCH,
+            items = listOf(PlannedItemInput(description = "Smoothie bowl"))
+        ).plannedEntryIds.single()
+
+        repository.updatePlannedEntry(
+            plannedEntryId = tomorrowLunchId,
+            plannedDate = today,
+            slot = EntrySlot.BREAKFAST,
+            plannedTime = LocalTime.of(9, 0),
+            items = listOf(PlannedItemInput(description = "Smoothie bowl"))
+        )
+
+        assertNull(repository.getPlannedEntry(replacementBreakfastId))
+        assertEquals(tomorrowLunchId, repository.getNextPlannedForDateAndSlot(today, EntrySlot.BREAKFAST)?.id)
+    }
+
+    @Test
+    fun manuallyLoggingMealThroughEntryRepository_replacesPlannedSlotAndDismissesReminder() = runTest {
+        val today = LocalDate.of(2026, 11, 22)
+        val dismissedSlots = mutableListOf<EntrySlot>()
+        val repoWithDismiss = EntryRepository(
+            entryDao = entryDao,
+            transactionRunner = txRunner,
+            clock = clock,
+            plannedEntryDao = plannedDao,
+            onSlotLoggedToday = dismissedSlots::add
+        )
+        val plannedId = repository.createPlannedEntries(
+            dates = listOf(today),
+            slot = EntrySlot.LUNCH,
+            items = listOf(PlannedItemInput(ItemType.FOOD, "Chicken salad"))
+        ).plannedEntryIds.single()
+
+        // User manually adds Lunch through the FAB with a different meal -> replaces planned Lunch slot.
+        val loggedEntryId = repoWithDismiss.createEntry(
+            slot = EntrySlot.LUNCH,
+            consumedAt = clock.instant(),
+            items = listOf(NewItemInput(ItemType.FOOD, description = "Veggie tacos")),
+            zoneId = ZoneOffset.UTC
+        )
+
+        val resolvedPlan = repository.getPlannedEntry(plannedId)!!
+        assertEquals(PlannedEntryStatus.LOGGED, resolvedPlan.status)
+        assertEquals(loggedEntryId, resolvedPlan.loggedEntryId)
+        assertEquals(false, resolvedPlan.loggedAsPlanned)
+        assertNull(repository.getNextPlannedForDateAndSlot(today, EntrySlot.LUNCH))
+        assertEquals(listOf(EntrySlot.LUNCH), dismissedSlots)
+
+        // When manual log matches planned items, loggedAsPlanned is recorded as true.
+        val dinnerPlanId = repository.createPlannedEntries(
+            dates = listOf(today),
+            slot = EntrySlot.DINNER,
+            items = listOf(PlannedItemInput(ItemType.FOOD, "Salmon and rice"))
+        ).plannedEntryIds.single()
+        val dinnerEntryId = repoWithDismiss.createEntry(
+            slot = EntrySlot.DINNER,
+            consumedAt = clock.instant(),
+            items = listOf(NewItemInput(ItemType.FOOD, description = "salmon and rice")),
+            zoneId = ZoneOffset.UTC
+        )
+        val resolvedDinner = repository.getPlannedEntry(dinnerPlanId)!!
+        assertEquals(PlannedEntryStatus.LOGGED, resolvedDinner.status)
+        assertEquals(dinnerEntryId, resolvedDinner.loggedEntryId)
+        assertEquals(true, resolvedDinner.loggedAsPlanned)
     }
 
     @Test
@@ -505,27 +594,28 @@ class PlannedEntryRepositoryTest {
     }
 
     @Test
-    fun getNextPlannedForDateAndSlot_picksEarliestPlannedTimeAndIgnoresLoggedOrSkipped() = runTest {
+    fun getNextPlannedForDateAndSlot_returnsActivePlanAndIgnoresLoggedOrSkipped() = runTest {
         val today = LocalDate.of(2026, 11, 22)
-        val laterId = repository.createPlannedEntries(
+        val firstId = repository.createPlannedEntries(
             dates = listOf(today),
             slot = EntrySlot.BREAKFAST,
             plannedTime = LocalTime.of(9, 0),
-            items = listOf(PlannedItemInput(description = "Second breakfast"))
+            items = listOf(PlannedItemInput(description = "First breakfast"))
         ).plannedEntryIds.single()
-        val earlierId = repository.createPlannedEntries(
+        assertEquals(firstId, repository.getNextPlannedForDateAndSlot(today, EntrySlot.BREAKFAST)?.id)
+
+        repository.skipPlannedEntry(firstId)
+        assertNull(repository.getNextPlannedForDateAndSlot(today, EntrySlot.BREAKFAST))
+
+        val secondId = repository.createPlannedEntries(
             dates = listOf(today),
             slot = EntrySlot.BREAKFAST,
             plannedTime = LocalTime.of(7, 30),
-            items = listOf(PlannedItemInput(description = "First breakfast"))
+            items = listOf(PlannedItemInput(description = "Replacement breakfast"))
         ).plannedEntryIds.single()
+        assertEquals(secondId, repository.getNextPlannedForDateAndSlot(today, EntrySlot.BREAKFAST)?.id)
 
-        assertEquals(earlierId, repository.getNextPlannedForDateAndSlot(today, EntrySlot.BREAKFAST)?.id)
-
-        repository.skipPlannedEntry(earlierId)
-        assertEquals(laterId, repository.getNextPlannedForDateAndSlot(today, EntrySlot.BREAKFAST)?.id)
-
-        repository.logPlannedEntry(laterId)
+        repository.logPlannedEntry(secondId)
         assertNull(repository.getNextPlannedForDateAndSlot(today, EntrySlot.BREAKFAST))
     }
 

@@ -2,6 +2,7 @@ package fyi.morsel.data
 
 import java.time.Duration
 import java.time.Instant
+import java.time.ZoneOffset
 import java.util.UUID
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -514,5 +515,80 @@ class ItemRepositoryTest {
         assertEquals(2, foodChangeCount)
         repo.restoreEntry(deleted)
         assertEquals(3, foodChangeCount)
+    }
+
+    @Test
+    fun createAndUpdateEntry_mergeItemsWhenSameDaySlotAlreadyExistsAndKeepUnslottedSeparate() = runTest {
+        val morning = Instant.parse("2026-11-21T08:00:00Z")
+        val laterMorning = Instant.parse("2026-11-21T08:30:00Z")
+        val nextDayMorning = Instant.parse("2026-11-22T08:00:00Z")
+
+        val firstBreakfastId = repository.createEntry(
+            slot = EntrySlot.BREAKFAST,
+            consumedAt = morning,
+            items = listOf(NewItemInput(ItemType.FOOD, description = "Oatmeal", photoFileNames = listOf("oats.enc"))),
+            zoneId = ZoneOffset.UTC
+        )
+        // Logging another Breakfast on the same day merges into firstBreakfastId.
+        val mergedId = repository.createEntry(
+            slot = EntrySlot.BREAKFAST,
+            consumedAt = laterMorning,
+            items = listOf(NewItemInput(ItemType.DRINK, description = "Black coffee")),
+            zoneId = ZoneOffset.UTC
+        )
+        assertEquals(firstBreakfastId, mergedId)
+
+        val mergedBreakfast = repository.getEntry(firstBreakfastId)!!
+        assertEquals(listOf("Oatmeal", "Black coffee"), mergedBreakfast.items.map { it.description })
+        assertEquals(listOf("oats.enc"), mergedBreakfast.items[0].photos.map { it.fileName })
+
+        // Same slot on the next day stays a separate entry.
+        val nextDayBreakfastId = repository.createEntry(
+            slot = EntrySlot.BREAKFAST,
+            consumedAt = nextDayMorning,
+            items = listOf(NewItemInput(ItemType.FOOD, description = "Eggs")),
+            zoneId = ZoneOffset.UTC
+        )
+        assertTrue(nextDayBreakfastId != firstBreakfastId)
+
+        // Two unslotted entries on the same day remain distinct.
+        val drink1Id = repository.createEntry(
+            slot = null,
+            consumedAt = morning,
+            items = listOf(NewItemInput(ItemType.DRINK, description = "Water")),
+            zoneId = ZoneOffset.UTC
+        )
+        val drink2Id = repository.createEntry(
+            slot = null,
+            consumedAt = laterMorning,
+            items = listOf(NewItemInput(ItemType.DRINK, description = "Tea", photoFileNames = listOf("tea.enc"))),
+            zoneId = ZoneOffset.UTC
+        )
+        assertTrue(drink1Id != drink2Id)
+
+        // Editing an unslotted entry to assign today's Breakfast merges it into firstBreakfastId cleanly.
+        val teaItemId = repository.getEntry(drink2Id)!!.items.single().id
+        val updateResult = repository.updateEntry(
+            entryId = drink2Id,
+            slot = EntrySlot.BREAKFAST,
+            consumedAt = laterMorning,
+            location = null,
+            items = listOf(
+                UpdateItemInput(
+                    id = teaItemId,
+                    type = ItemType.DRINK,
+                    description = "Green tea",
+                    photoFileNames = listOf("tea.enc")
+                )
+            ),
+            zoneId = ZoneOffset.UTC
+        )
+        assertTrue(updateResult.removedPhotoFileNames.isEmpty())
+        assertNull(repository.getEntry(drink2Id))
+
+        val afterEditMerge = repository.getEntry(firstBreakfastId)!!
+        assertEquals(listOf("Oatmeal", "Black coffee", "Green tea"), afterEditMerge.items.map { it.description })
+        assertEquals(teaItemId, afterEditMerge.items[2].id)
+        assertEquals(listOf("tea.enc"), afterEditMerge.items[2].photos.map { it.fileName })
     }
 }
