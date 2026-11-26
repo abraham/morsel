@@ -88,6 +88,8 @@ import fyi.morsel.ui.balance.HighlightedFoodText
 import fyi.morsel.ui.balance.MiniPlateIndicator
 import fyi.morsel.ui.balance.SlotBalanceHintRow
 import fyi.morsel.ui.common.DateTimeFormatting
+import fyi.morsel.ui.common.LegalDocument
+import fyi.morsel.ui.common.LegalDocumentSheet
 import fyi.morsel.ui.common.MaxContentWidth
 import fyi.morsel.ui.common.MorselCard
 import fyi.morsel.ui.common.labelRes
@@ -130,6 +132,7 @@ fun OnboardingScreen(
 
     var showHealthyPlateAbout by rememberSaveable { mutableStateOf(false) }
     var editingSlotId by rememberSaveable { mutableStateOf<String?>(null) }
+    var activeLegalDocumentName by rememberSaveable { mutableStateOf<String?>(null) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -192,7 +195,9 @@ fun OnboardingScreen(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     when (page) {
-                        0 -> WelcomePrivacyStep()
+                        0 -> WelcomePrivacyStep(
+                            onOpenLegalDocument = { doc -> activeLegalDocumentName = doc.name }
+                        )
 
                         1 -> MealBalanceStep(
                             highlightsEnabled = uiState.mealBalanceHighlightsEnabled,
@@ -237,6 +242,16 @@ fun OnboardingScreen(
 
     if (showHealthyPlateAbout) {
         HealthyEatingPlateAboutSheet(onDismiss = { showHealthyPlateAbout = false })
+    }
+
+    val activeLegalDocument = activeLegalDocumentName?.let { name ->
+        LegalDocument.entries.firstOrNull { it.name == name }
+    }
+    if (activeLegalDocument != null) {
+        LegalDocumentSheet(
+            document = activeLegalDocument,
+            onDismiss = { activeLegalDocumentName = null }
+        )
     }
 
     val editingSlot = MealReminderSlot.fromId(editingSlotId)
@@ -403,7 +418,7 @@ private fun OnboardingBottomBar(
 }
 
 @Composable
-private fun WelcomePrivacyStep() {
+private fun WelcomePrivacyStep(onOpenLegalDocument: (LegalDocument) -> Unit) {
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -471,6 +486,30 @@ private fun WelcomePrivacyStep() {
                 title = stringResource(R.string.onboarding_privacy_offline_title),
                 summary = stringResource(R.string.onboarding_privacy_offline_summary)
             )
+        }
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            TextButton(
+                onClick = { onOpenLegalDocument(LegalDocument.PRIVACY_POLICY) },
+                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            ) {
+                Text(text = stringResource(R.string.legal_privacy_policy_title))
+            }
+            Text(
+                text = "·",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            TextButton(
+                onClick = { onOpenLegalDocument(LegalDocument.TERMS_OF_SERVICE) },
+                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            ) {
+                Text(text = stringResource(R.string.legal_terms_of_service_title))
+            }
         }
     }
 }

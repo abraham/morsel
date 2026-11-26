@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -44,6 +45,8 @@ import androidx.compose.ui.unit.dp
 import fyi.morsel.R
 import fyi.morsel.data.balance.PersonalPhraseOverride
 import fyi.morsel.ui.balance.PersonalPlateRulesSheet
+import fyi.morsel.ui.common.LegalDocument
+import fyi.morsel.ui.common.LegalDocumentSheet
 import fyi.morsel.ui.common.MaxContentWidth
 import fyi.morsel.ui.common.morselScaffoldWindowInsets
 import fyi.morsel.ui.theme.MorselTheme
@@ -89,6 +92,7 @@ fun SettingsScreen(
         pluralStringResource(R.plurals.settings_goals_active_count, activeGoalCount, activeGoalCount)
     }
     var showPersonalPlateRulesSheet by rememberSaveable { mutableStateOf(false) }
+    var activeLegalDocumentName by rememberSaveable { mutableStateOf<String?>(null) }
     val locationsSummaryText = when {
         savedPlaceCount == 0 && locationsOfflineOnly ->
             stringResource(R.string.settings_locations_summary_empty_offline)
@@ -367,6 +371,46 @@ fun SettingsScreen(
                     onClick = onOpenWelcomeGuide
                 )
             }
+            HorizontalDivider(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = MaxContentWidth)
+                    .padding(horizontal = 16.dp),
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
+            SettingsRow(
+                title = stringResource(R.string.legal_privacy_policy_title),
+                summary = stringResource(R.string.legal_privacy_policy_summary),
+                isErrorSummary = false,
+                icon = {
+                    Icon(
+                        imageVector = Icons.Filled.Lock,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                },
+                onClick = { activeLegalDocumentName = LegalDocument.PRIVACY_POLICY.name }
+            )
+            HorizontalDivider(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = MaxContentWidth)
+                    .padding(horizontal = 16.dp),
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
+            SettingsRow(
+                title = stringResource(R.string.legal_terms_of_service_title),
+                summary = stringResource(R.string.legal_terms_of_service_summary),
+                isErrorSummary = false,
+                icon = {
+                    Icon(
+                        imageVector = Icons.Filled.Info,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                },
+                onClick = { activeLegalDocumentName = LegalDocument.TERMS_OF_SERVICE.name }
+            )
         }
     }
 
@@ -375,6 +419,16 @@ fun SettingsScreen(
             rules = personalPlateRules,
             onDeleteRule = onDeletePersonalPlateRule,
             onDismiss = { showPersonalPlateRulesSheet = false }
+        )
+    }
+
+    val activeLegalDocument = activeLegalDocumentName?.let { name ->
+        LegalDocument.entries.firstOrNull { it.name == name }
+    }
+    if (activeLegalDocument != null) {
+        LegalDocumentSheet(
+            document = activeLegalDocument,
+            onDismiss = { activeLegalDocumentName = null }
         )
     }
 }

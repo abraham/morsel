@@ -916,4 +916,10 @@
     <string name="onboarding_ai_available_note">Your device supports private on-device AI for photo descriptions — set it up anytime in Settings → On-device AI.</string>
     <string name="settings_welcome_guide_title">Welcome guide</string>
     <string name="settings_welcome_guide_summary">Review how Morsel works</string>
+    <string name="legal_privacy_policy_title">Privacy policy</string>
+    <string name="legal_privacy_policy_summary">Offline encryption, permissions, and zero tracking</string>
+    <string name="legal_terms_of_service_title">Terms of service</string>
+    <string name="legal_terms_of_service_summary">Usage terms and non-medical disclaimer</string>
+    <string name="legal_open_on_web">Open on morsel.fyi</string>
+    <string name="legal_load_error">Couldn’t load this document offline. You can open it on morsel.fyi below.</string>
 </resources>
