@@ -106,10 +106,10 @@ class GoalsUiTest {
         }
         composeRule.onNodeWithText("Eat out at most 2×/week").assertIsDisplayed()
 
-        // Create goal via Quick Input + pin to Home.
+        // Create goal via Quick Input + pin to Log.
         composeRule.onNodeWithText("Create goal").performClick()
         composeRule.waitUntil(5_000L) {
-            composeRule.onAllNodesWithText("New goal").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("Quick input (optional)").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("Quick input (optional)")
             .performTextInput("Eat out at most twice per week")
@@ -118,7 +118,7 @@ class GoalsUiTest {
         // Include Takeout alongside Dining out in one tap, matching the spec flow.
         composeRule.onNodeWithText("Takeout").performScrollTo().performClick()
 
-        composeRule.onNodeWithContentDescription("Pin progress chip to Home")
+        composeRule.onNodeWithContentDescription("Pin progress chip to Log")
             .performScrollTo()
             .performClick()
         composeRule.onNodeWithText("Save").performClick()
@@ -224,11 +224,11 @@ class GoalsUiTest {
         }
         composeRule.onNodeWithText("Create goal").performClick()
         composeRule.waitUntil(5_000L) {
-            composeRule.onAllNodesWithText("New goal").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("Create goal").fetchSemanticsNodes().isNotEmpty()
         }
 
-        // Configure Meal timing -> Breakfast -> ±30 min -> Save purely via structured controls.
-        composeRule.onNodeWithText("Meal timing").performScrollTo().performClick()
+        // Configure Entry slot -> Breakfast -> ±30 min -> Save purely via structured controls.
+        composeRule.onNodeWithText("Entry slot").performScrollTo().performClick()
         composeRule.onNodeWithText("±30 min").performScrollTo().performClick()
         composeRule.onNodeWithText("Save").performClick()
 

@@ -220,9 +220,9 @@ class FoodAutocompleteUiTest {
         }
         composeRule.onNodeWithText("Create goal").performClick()
         composeRule.waitUntil(5_000L) {
-            composeRule.onAllNodesWithText("Food/drink keyword").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("Keyword").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("Food/drink keyword").performScrollTo().performClick()
+        composeRule.onNodeWithText("Keyword").performScrollTo().performClick()
         composeRule.onNodeWithText("Keyword to match").performScrollTo().performTextInput("cof")
         composeRule.waitUntil(5_000L) {
             composeRule.onAllNodesWithContentDescription("Coffee, built-in suggestion")

@@ -201,12 +201,12 @@ class EditorScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("Meal slot").performScrollTo().performClick()
+        composeRule.onNodeWithText("Entry slot").performScrollTo().performClick()
         composeRule.onNodeWithText("Lunch").performClick()
         assertEquals(fyi.morsel.data.EntrySlot.LUNCH, uiState.slot)
 
         composeRule.onNodeWithText("Lunch").performScrollTo().performClick()
-        composeRule.onNodeWithText("No meal slot").performClick()
+        composeRule.onNodeWithText("No entry slot").performClick()
         assertEquals(null, uiState.slot)
     }
 

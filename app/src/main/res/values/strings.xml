@@ -263,13 +263,13 @@
         <item quantity="one">%1$d dinner</item>
         <item quantity="other">%1$d dinners</item>
     </plurals>
-    <string name="preparation_homemade">Home made</string>
+    <string name="preparation_homemade">Homemade</string>
     <string name="preparation_pre_made">Pre-made</string>
     <string name="preparation_takeout">Takeout</string>
     <string name="preparation_dining_out">Dining out</string>
-    <string name="editor_slot_chip_unset">Meal slot</string>
-    <string name="editor_slot_clear">No meal slot</string>
-    <string name="editor_slot_picker_cd">Select meal slot: %1$s</string>
+    <string name="editor_slot_chip_unset">Entry slot</string>
+    <string name="editor_slot_clear">No entry slot</string>
+    <string name="editor_slot_picker_cd">Select entry slot: %1$s</string>
     <string name="editor_preparation_label">Preparation</string>
     <string name="editor_time_cd">Change consumed time: %1$s</string>
     <string name="editor_title_new_entry">Log entry</string>
@@ -304,7 +304,7 @@
         <item quantity="other">Must be %1$d characters or fewer</item>
     </plurals>
     <string name="plan_meal_reuse_recent_label">Reuse recent</string>
-    <string name="plan_meal_slot_label">Meal</string>
+    <string name="plan_meal_slot_label">Entry slot</string>
     <string name="plan_meal_time_label">Time (optional)</string>
     <string name="plan_meal_time_default_value">%1$s (default)</string>
     <string name="plan_meal_time_cd">Change planned time: %1$s</string>
@@ -647,9 +647,9 @@
         <item quantity="other">Met %1$d of %2$d completed periods</item>
     </plurals>
     <string name="goals_progress_bar_cd">%1$s: %2$d of %3$d, %4$s</string>
-    <string name="goals_pin_cd">Pin goal to Home</string>
-    <string name="goals_unpin_cd">Unpin goal from Home</string>
-    <string name="goals_pin_limit_snackbar">You can pin up to 3 active goals to Home</string>
+    <string name="goals_pin_cd">Pin goal to Log</string>
+    <string name="goals_unpin_cd">Unpin goal from Log</string>
+    <string name="goals_pin_limit_snackbar">You can pin up to 3 active goals to Log</string>
     <string name="goals_deleted_snackbar">Goal deleted</string>
     <string name="goals_pinned_chip_label">%1$s: %2$d/%3$d</string>
     <string name="goals_pinned_chip_cd">%1$s: %2$d of %3$d, %4$s</string>
@@ -657,7 +657,7 @@
     <string name="goals_signals_card_summary">%1$d of %2$s on track or met</string>
     <string name="goals_signals_card_hit_rate">Period hit rate: %1$d%%</string>
     <string name="goals_signals_card_open_cta">Manage goals</string>
-    <string name="goal_editor_title_new">New goal</string>
+    <string name="goal_editor_title_new">Create goal</string>
     <string name="goal_editor_title_edit">Edit goal</string>
     <string name="goal_editor_quick_input_label">Quick input (optional)</string>
     <string name="goal_editor_quick_input_placeholder">e.g. Eat out at most twice per week</string>
@@ -671,13 +671,13 @@
     <string name="goal_editor_section_timebound">Schedule (Time-bound)</string>
     <string name="goal_editor_section_relevant">Details (Relevant)</string>
     <string name="goal_category_preparation">Preparation</string>
-    <string name="goal_category_meal_timing">Meal timing</string>
+    <string name="goal_category_meal_timing">Entry slot</string>
     <string name="goal_category_eating_window">Eating window</string>
-    <string name="goal_category_keyword">Food/drink keyword</string>
-    <string name="goal_category_logging">Logging</string>
-    <string name="goal_category_plans">Meal plans</string>
+    <string name="goal_category_keyword">Keyword</string>
+    <string name="goal_category_logging">Logging habit</string>
+    <string name="goal_category_plans">Plan follow-through</string>
     <string name="goal_editor_preparations_label">Which preparations count?</string>
-    <string name="goal_editor_slot_label">Which meal slot?</string>
+    <string name="goal_editor_slot_label">Which entry slot?</string>
     <string name="goal_editor_drift_label">Timing window (optional)</string>
     <string name="goal_editor_drift_any">Any time</string>
     <plurals name="goal_editor_drift_minutes">
@@ -717,7 +717,7 @@
     <string name="goal_editor_title_label">Title</string>
     <string name="goal_editor_motivation_label">Why it matters (optional)</string>
     <string name="goal_editor_motivation_placeholder">e.g. Save money and cook more at home</string>
-    <string name="goal_editor_pin_label">Pin progress chip to Home</string>
+    <string name="goal_editor_pin_label">Pin progress chip to Log</string>
     <string name="goal_editor_pin_limit_hint">Unpin another goal to pin this one (max 3)</string>
     <string name="goal_editor_pause_action">Pause goal</string>
     <string name="goal_editor_resume_action">Resume goal</string>
@@ -747,7 +747,7 @@
     <string name="settings_autocomplete_title">Built-in food suggestions</string>
     <string name="settings_autocomplete_summary_on">Suggest everyday foods and drinks offline while typing</string>
     <string name="settings_autocomplete_summary_off">Only suggest items from your own log history</string>
-    <string name="settings_meal_balance_title">Meal balance highlights</string>
+    <string name="settings_meal_balance_title">Show meal balance highlights</string>
     <string name="settings_meal_balance_summary_on">Highlight Healthy Eating Plate groups on meals and daily summaries</string>
     <string name="settings_meal_balance_summary_off">Show plain item text without Healthy Eating Plate highlights</string>
     <string name="plate_category_vegetables">Vegetables</string>
@@ -755,15 +755,15 @@
     <string name="plate_category_whole_grains">Whole grains</string>
     <string name="plate_category_healthy_protein">Healthy protein</string>
     <string name="plate_category_healthy_oils">Healthy oils</string>
-    <string name="plate_category_healthy_drink">Water &amp; tea</string>
+    <string name="plate_category_healthy_drink">Healthy drink</string>
     <string name="plate_category_potatoes">Potatoes</string>
     <string name="plate_category_refined_grains">Refined grains</string>
-    <string name="plate_category_red_or_processed_meat">Red / processed meat</string>
+    <string name="plate_category_red_or_processed_meat">Red or processed meat</string>
     <string name="plate_category_dairy">Dairy</string>
-    <string name="plate_category_fruit_juice">Juice</string>
+    <string name="plate_category_fruit_juice">Fruit juice</string>
     <string name="plate_category_sugary_drink">Sugary drink</string>
     <string name="plate_category_alcohol">Alcohol</string>
-    <string name="plate_category_sweets">Sweets</string>
+    <string name="plate_category_sweets">Sweets &amp; treats</string>
     <string name="plate_section_veg_fruit_lower">vegetables or fruit</string>
     <string name="plate_section_whole_grains_lower">whole grains</string>
     <string name="plate_section_healthy_protein_lower">healthy protein</string>
@@ -851,7 +851,7 @@
     <string name="meal_balance_about_title">About the Healthy Eating Plate</string>
     <string name="meal_balance_about_proportions">Aim for roughly half of your meal from vegetables and fruits, a quarter from whole grains, and a quarter from healthy protein—no calorie or gram counting.</string>
     <string name="meal_balance_about_rules">Key details: white potatoes don’t count as vegetables on the Healthy Eating Plate (unfried sweet potatoes do); whole grains are distinguished from refined grains; fish, poultry, beans, tofu, eggs, and nuts count as healthy protein while red and processed meats are tracked separately; healthy plant oils and unsweetened water, coffee, or tea round out the day.</string>
-    <string name="meal_balance_about_math">Daily proportions cap each core category at 2 items per meal slot (and 3 combined for vegetables and fruit) so a multi-ingredient salad doesn’t skew the rest of your day.</string>
+    <string name="meal_balance_about_math">Daily proportions cap each core category at 2 items per entry slot (and 3 combined for vegetables and fruit) so a multi-ingredient salad doesn’t skew the rest of your day.</string>
     <string name="meal_balance_about_attribution">Inspired by the Healthy Eating Plate (Copyright © 2011, Harvard University). For more information, see The Nutrition Source, Department of Nutrition, Harvard T.H. Chan School of Public Health (nutritionsource.hsph.harvard.edu/healthy-eating-plate/).</string>
     <string name="settings_meal_balance_rules_title">Personal plate rules</string>
     <plurals name="settings_meal_balance_rules_count">
@@ -874,7 +874,7 @@
     <string name="signals_meal_balance_missing_at_slot">%1$s were most often missing at %2$s</string>
     <string name="signals_meal_balance_missing_overall">%1$s were most often missing across main meals</string>
     <string name="signals_meal_balance_strongest_slot">%1$s was your most balanced slot (%2$d%%)</string>
-    <string name="signals_info_meal_balance_method">Evaluates each logged meal and day against the Healthy Eating Plate (½ vegetables and fruits, ¼ whole grains, ¼ healthy protein) using slot-capped daily weighting (at most 2 items per core category and 3 combined vegetables and fruit per meal slot). Inspired by Harvard T.H. Chan School of Public Health’s Healthy Eating Plate.</string>
+    <string name="signals_info_meal_balance_method">Evaluates each logged meal and day against the Healthy Eating Plate (½ vegetables and fruits, ¼ whole grains, ¼ healthy protein) using slot-capped daily weighting (at most 2 items per core category and 3 combined vegetables and fruit per entry slot). Inspired by Harvard T.H. Chan School of Public Health’s Healthy Eating Plate.</string>
     <string name="goal_category_plate_balance">Meal balance</string>
     <string name="goal_editor_plate_rule_label">Balance target</string>
     <string name="goal_editor_plate_rule_balanced_meals">Balanced meals</string>
@@ -882,7 +882,7 @@
     <string name="goal_editor_plate_rule_include_category">Include category</string>
     <string name="goal_editor_plate_rule_limit_category">Limit category</string>
     <string name="goal_editor_plate_category_label">Which plate category?</string>
-    <string name="goal_editor_plate_slot_optional_label">Meal slot (optional)</string>
+    <string name="goal_editor_plate_slot_optional_label">Entry slot (optional)</string>
     <string name="goal_editor_plate_slot_any">Any slot</string>
     <string name="onboarding_step_progress_cd">Step %1$d of %2$d</string>
     <string name="onboarding_action_skip">Skip</string>

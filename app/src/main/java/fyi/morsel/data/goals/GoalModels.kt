@@ -236,10 +236,10 @@ object GoalStarterTemplates {
         ),
         GoalStarterTemplate(
             id = "homemade_10_week",
-            label = "Home made meals at least 10×/week",
+            label = "Homemade meals at least 10×/week",
             input = { today ->
                 GoalInput(
-                    title = "Home made meals at least 10 times per week",
+                    title = "Homemade meals at least 10 times per week",
                     category = GoalCategory.PREPARATION,
                     operator = GoalOperator.AT_LEAST,
                     targetCount = 10,
@@ -383,7 +383,7 @@ object GoalTitleGenerator {
 
                     preparations == setOf(Preparation.TAKEOUT) -> "Get takeout"
 
-                    preparations == setOf(Preparation.HOMEMADE) -> "Home made meals"
+                    preparations == setOf(Preparation.HOMEMADE) -> "Homemade meals"
 
                     preparations == setOf(Preparation.PRE_MADE) -> "Pre-made meals"
 
