@@ -50,8 +50,8 @@ import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import fyi.morsel.R
 import fyi.morsel.data.EntrySlot
-import fyi.morsel.data.Origin
 import fyi.morsel.data.PlaceKey
+import fyi.morsel.data.Preparation
 import fyi.morsel.data.goals.GoalsSummarySnapshot
 import fyi.morsel.data.signals.AiAssistSummary
 import fyi.morsel.data.signals.CaptureFlowMix
@@ -64,9 +64,9 @@ import fyi.morsel.data.signals.LoggingHabitsSignal
 import fyi.morsel.data.signals.LoggingRhythmSignal
 import fyi.morsel.data.signals.MealSlotTimingSignal
 import fyi.morsel.data.signals.MealTimingConsistencySignal
-import fyi.morsel.data.signals.OriginShare
 import fyi.morsel.data.signals.PlaceHabitSummary
 import fyi.morsel.data.signals.PlacesHabitsSignal
+import fyi.morsel.data.signals.PreparationShare
 import fyi.morsel.data.signals.PrimaryPlaceSplit
 import fyi.morsel.data.signals.ReminderResponsivenessSummary
 import fyi.morsel.data.signals.SignalsPreferences
@@ -503,9 +503,9 @@ private fun SignalsScreenPopulatedPreview() {
                 PlaceHabitSummary(PlaceKey.Labeled("work cafeteria", null, null), "Work Cafeteria", 10, 21)
             ),
             primaryPlaceSplit = PrimaryPlaceSplit("Home", true, 23, 24, 49, 51),
-            originMix = listOf(
-                OriginShare(Origin.HOMEMADE, 30, 60),
-                OriginShare(Origin.DINING_OUT, 20, 40)
+            preparationMix = listOf(
+                PreparationShare(Preparation.HOMEMADE, 30, 60),
+                PreparationShare(Preparation.DINING_OUT, 20, 40)
             )
         ),
         loggingHabits = LoggingHabitsSignal(

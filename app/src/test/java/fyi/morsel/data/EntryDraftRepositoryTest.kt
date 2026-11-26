@@ -34,7 +34,7 @@ class EntryDraftRepositoryTest {
             initialConsumedAt = clock.instant(),
             location = location,
             items = listOf(
-                EntryDraftItem(type = ItemType.FOOD, origin = Origin.HOMEMADE, description = "Sandwich"),
+                EntryDraftItem(type = ItemType.FOOD, preparation = Preparation.HOMEMADE, description = "Sandwich"),
                 EntryDraftItem(type = ItemType.DRINK, description = "Tea", photoFileNames = listOf("tea.enc"))
             )
         )
@@ -49,7 +49,7 @@ class EntryDraftRepositoryTest {
         assertEquals(EntrySlot.LUNCH, kept.slot)
         assertEquals(location, kept.location)
         assertEquals(2, kept.items.size)
-        assertEquals(Origin.HOMEMADE, kept.items[0].origin)
+        assertEquals(Preparation.HOMEMADE, kept.items[0].preparation)
         assertEquals(listOf("tea.enc"), kept.items[1].photoFileNames)
     }
 

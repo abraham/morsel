@@ -106,8 +106,8 @@ import fyi.morsel.data.ItemPhoto
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.LogEntry
 import fyi.morsel.data.LogItem
-import fyi.morsel.data.Origin
 import fyi.morsel.data.PlannedEntry
+import fyi.morsel.data.Preparation
 import fyi.morsel.data.balance.ParsedItemBalance
 import fyi.morsel.data.balance.PlateCategory
 import fyi.morsel.data.goals.GoalEvaluation
@@ -1230,7 +1230,7 @@ private fun previewEntry(
     description: String,
     consumedAt: Instant,
     slot: EntrySlot? = null,
-    origin: Origin? = null,
+    preparation: Preparation? = null,
     photoCount: Int = 0
 ) = LogEntry(
     id = id,
@@ -1246,7 +1246,7 @@ private fun previewEntry(
             entryId = id,
             position = 0,
             type = type,
-            origin = origin,
+            preparation = preparation,
             description = description,
             createdAt = consumedAt,
             updatedAt = consumedAt,
@@ -1264,7 +1264,7 @@ private fun previewEntries(): List<LogEntry> = listOf(
         "Sourdough toast with avocado and eggs",
         PreviewNow,
         slot = EntrySlot.BREAKFAST,
-        origin = Origin.HOMEMADE,
+        preparation = Preparation.HOMEMADE,
         photoCount = 3
     ),
     previewEntry(2, ItemType.DRINK, "Oat milk latte", PreviewNow.minusSeconds(3 * 3600)),

@@ -534,16 +534,16 @@ internal fun PlacesHabitsCard(signal: PlacesHabitsSignal?, onInfoClick: () -> Un
             }
         }
 
-        if (signal.originMix.isNotEmpty()) {
-            val parts = signal.originMix.map { share ->
+        if (signal.preparationMix.isNotEmpty()) {
+            val parts = signal.preparationMix.map { share ->
                 stringResource(
-                    R.string.signals_places_origin_item,
-                    stringResource(share.origin.labelRes()),
+                    R.string.signals_places_preparation_item,
+                    stringResource(share.preparation.labelRes()),
                     share.sharePercent
                 )
             }
             Text(
-                text = stringResource(R.string.signals_places_origin_prefix, parts.joinToString(" · ")),
+                text = stringResource(R.string.signals_places_preparation_prefix, parts.joinToString(" · ")),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

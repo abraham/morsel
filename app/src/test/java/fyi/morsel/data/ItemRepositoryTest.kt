@@ -47,7 +47,7 @@ class ItemRepositoryTest {
 
         val item = saved.items.single()
         assertEquals(ItemType.FOOD, item.type)
-        assertNull(item.origin)
+        assertNull(item.preparation)
         assertEquals(4, UUID.fromString(item.uuid).version())
         assertEquals("Sourdough toast with avocado", item.description)
         assertEquals(0, item.position)
@@ -66,18 +66,18 @@ class ItemRepositoryTest {
             items = listOf(
                 NewItemInput(
                     type = ItemType.FOOD,
-                    origin = Origin.HOMEMADE,
+                    preparation = Preparation.HOMEMADE,
                     description = "Granola and yogurt",
                     photoFileNames = listOf("a.enc")
                 ),
                 NewItemInput(
                     type = ItemType.FOOD,
-                    origin = Origin.PRE_MADE,
+                    preparation = Preparation.PRE_MADE,
                     description = "Protein bar"
                 ),
                 NewItemInput(
                     type = ItemType.DRINK,
-                    origin = Origin.TAKEOUT,
+                    preparation = Preparation.TAKEOUT,
                     description = "Oat milk latte",
                     photoFileNames = listOf("b.enc")
                 )
@@ -89,7 +89,10 @@ class ItemRepositoryTest {
         assertEquals(consumedAt, saved.consumedAt)
         assertEquals(location, saved.location)
         assertEquals(listOf(0, 1, 2), saved.items.map { it.position })
-        assertEquals(listOf(Origin.HOMEMADE, Origin.PRE_MADE, Origin.TAKEOUT), saved.items.map { it.origin })
+        assertEquals(
+            listOf(Preparation.HOMEMADE, Preparation.PRE_MADE, Preparation.TAKEOUT),
+            saved.items.map { it.preparation }
+        )
         assertEquals(listOf(ItemType.FOOD, ItemType.FOOD, ItemType.DRINK), saved.items.map { it.type })
         assertEquals(listOf("a.enc", "b.enc"), saved.allPhotoFileNames)
     }
@@ -268,7 +271,7 @@ class ItemRepositoryTest {
             items = listOf(
                 NewItemInput(
                     type = ItemType.FOOD,
-                    origin = Origin.HOMEMADE,
+                    preparation = Preparation.HOMEMADE,
                     description = "Soup",
                     photoFileNames = listOf("p1.enc", "p2.enc")
                 ),
@@ -297,14 +300,14 @@ class ItemRepositoryTest {
                 UpdateItemInput(
                     id = waterItem.id,
                     type = ItemType.DRINK,
-                    origin = Origin.DINING_OUT,
+                    preparation = Preparation.DINING_OUT,
                     description = "  Iced matcha  ",
                     photoFileNames = listOf("p3.enc", "p4.enc")
                 ),
                 UpdateItemInput(
                     id = null,
                     type = ItemType.FOOD,
-                    origin = Origin.TAKEOUT,
+                    preparation = Preparation.TAKEOUT,
                     description = "Caesar salad"
                 )
             )
@@ -324,7 +327,7 @@ class ItemRepositoryTest {
         assertEquals(waterItem.id, updatedFirst.id)
         assertEquals(waterItem.uuid, updatedFirst.uuid)
         assertEquals(0, updatedFirst.position)
-        assertEquals(Origin.DINING_OUT, updatedFirst.origin)
+        assertEquals(Preparation.DINING_OUT, updatedFirst.preparation)
         assertEquals("Iced matcha", updatedFirst.description)
         assertEquals(listOf("p3.enc", "p4.enc"), updatedFirst.photos.map { it.fileName })
         assertEquals(createdAt, updatedFirst.photos[0].createdAt)
@@ -332,7 +335,7 @@ class ItemRepositoryTest {
 
         val addedSecond = updated.items[1]
         assertEquals(1, addedSecond.position)
-        assertEquals(Origin.TAKEOUT, addedSecond.origin)
+        assertEquals(Preparation.TAKEOUT, addedSecond.preparation)
         assertEquals("Caesar salad", addedSecond.description)
     }
 
@@ -385,7 +388,7 @@ class ItemRepositoryTest {
 
         repository.appendItemToEntry(
             entryId = entryId,
-            item = NewItemInput(type = ItemType.DRINK, origin = Origin.HOMEMADE, description = "Black coffee")
+            item = NewItemInput(type = ItemType.DRINK, preparation = Preparation.HOMEMADE, description = "Black coffee")
         )
 
         val updated = repository.getEntry(entryId)!!
@@ -434,13 +437,13 @@ class ItemRepositoryTest {
             items = listOf(
                 NewItemInput(
                     type = ItemType.FOOD,
-                    origin = Origin.DINING_OUT,
+                    preparation = Preparation.DINING_OUT,
                     description = "Pho",
                     photoFileNames = listOf("pho1.enc", "pho2.enc")
                 ),
                 NewItemInput(
                     type = ItemType.DRINK,
-                    origin = Origin.DINING_OUT,
+                    preparation = Preparation.DINING_OUT,
                     description = "Iced tea"
                 )
             )

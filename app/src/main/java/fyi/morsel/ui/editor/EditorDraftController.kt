@@ -23,7 +23,7 @@ import kotlinx.coroutines.sync.withLock
  * tracking across process death.
  *
  * `SavedStateHandle` bundles cross Android IPC unencrypted, so only the opaque [draftId] and
- * opaque photo file names are stored there; slot, descriptions, origins, times, and location live
+ * opaque photo file names are stored there; slot, descriptions, preparations, times, and location live
  * in the encrypted database via [EntryDraftRepository].
  */
 internal class EditorDraftController(
@@ -106,7 +106,7 @@ internal class EditorDraftController(
                 EntryDraftItem(
                     itemId = item.existingItemId,
                     type = item.itemType,
-                    origin = item.origin,
+                    preparation = item.preparation,
                     description = item.description,
                     photoFileNames = item.photoFileNames
                 )

@@ -15,9 +15,9 @@ import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.LogEntry
 import fyi.morsel.data.NewItemInput
-import fyi.morsel.data.Origin
 import fyi.morsel.data.PlannedEntryRepository
 import fyi.morsel.data.PlannedEntryStatus
+import fyi.morsel.data.Preparation
 import fyi.morsel.data.UpdateItemInput
 import fyi.morsel.data.ai.AiPreferencesStore
 import fyi.morsel.data.ai.PhotoAnalyzer
@@ -82,7 +82,7 @@ data class EditorItemUiState(
     val localId: Int,
     val existingItemId: Long? = null,
     val itemType: ItemType = ItemType.FOOD,
-    val origin: Origin? = null,
+    val preparation: Preparation? = null,
     val description: String = "",
     val photoFileNames: List<String> = emptyList(),
     val canAnalyzePhotos: Boolean = false,
@@ -148,7 +148,7 @@ sealed interface EditorEvent {
 private data class BaselineItemSnapshot(
     val existingItemId: Long?,
     val type: ItemType,
-    val origin: Origin?,
+    val preparation: Preparation?,
     val description: String,
     val photoFileNames: List<String>
 )
@@ -195,7 +195,7 @@ class EditorViewModel(
         BaselineItemSnapshot(
             existingItemId = null,
             type = initialItemType,
-            origin = null,
+            preparation = null,
             description = "",
             photoFileNames = emptyList()
         )
@@ -517,9 +517,9 @@ class EditorViewModel(
         }
     }
 
-    fun onOriginChange(origin: Origin?, itemIndex: Int = 0) {
+    fun onPreparationChange(preparation: Preparation?, itemIndex: Int = 0) {
         updateItemAt(itemIndex) { item ->
-            item.copy(origin = origin)
+            item.copy(preparation = preparation)
         }
     }
 
@@ -776,7 +776,7 @@ class EditorViewModel(
                             items = state.items.map { item ->
                                 NewItemInput(
                                     type = item.itemType,
-                                    origin = item.origin,
+                                    preparation = item.preparation,
                                     description = item.description,
                                     photoFileNames = item.photoFileNames
                                 )
@@ -794,7 +794,7 @@ class EditorViewModel(
                             items = state.items.map { item ->
                                 NewItemInput(
                                     type = item.itemType,
-                                    origin = item.origin,
+                                    preparation = item.preparation,
                                     description = item.description,
                                     photoFileNames = item.photoFileNames
                                 )
@@ -813,7 +813,7 @@ class EditorViewModel(
                                 UpdateItemInput(
                                     id = item.existingItemId,
                                     type = item.itemType,
-                                    origin = item.origin,
+                                    preparation = item.preparation,
                                     description = item.description,
                                     photoFileNames = item.photoFileNames
                                 )
@@ -1014,7 +1014,7 @@ class EditorViewModel(
                 BaselineItemSnapshot(
                     existingItemId = null,
                     type = item.type,
-                    origin = null,
+                    preparation = null,
                     description = item.description.trim(),
                     photoFileNames = emptyList()
                 )
@@ -1030,7 +1030,7 @@ class EditorViewModel(
                         localId = nextLocalItemId++,
                         existingItemId = null,
                         itemType = item.type,
-                        origin = item.origin,
+                        preparation = item.preparation,
                         description = item.description,
                         photoFileNames = item.photoFileNames,
                         canAnalyzePhotos = photoAnalysisCoordinator.canAnalyze(item.photoFileNames)
@@ -1043,7 +1043,7 @@ class EditorViewModel(
                         localId = nextLocalItemId++,
                         existingItemId = null,
                         itemType = item.type,
-                        origin = null,
+                        preparation = null,
                         description = item.description,
                         photoFileNames = attachedPhotos,
                         canAnalyzePhotos = photoAnalysisCoordinator.canAnalyze(attachedPhotos)
@@ -1089,7 +1089,7 @@ class EditorViewModel(
                         localId = nextLocalItemId++,
                         existingItemId = null,
                         itemType = item.type,
-                        origin = item.origin,
+                        preparation = item.preparation,
                         description = item.description,
                         photoFileNames = item.photoFileNames,
                         canAnalyzePhotos = photoAnalysisCoordinator.canAnalyze(item.photoFileNames)
@@ -1140,7 +1140,7 @@ class EditorViewModel(
                 BaselineItemSnapshot(
                     existingItemId = item.id,
                     type = item.type,
-                    origin = item.origin,
+                    preparation = item.preparation,
                     description = item.description,
                     photoFileNames = item.photos.map { it.fileName }
                 )
@@ -1155,7 +1155,7 @@ class EditorViewModel(
                         localId = nextLocalItemId++,
                         existingItemId = item.itemId,
                         itemType = item.type,
-                        origin = item.origin,
+                        preparation = item.preparation,
                         description = item.description,
                         photoFileNames = item.photoFileNames,
                         canAnalyzePhotos = photoAnalysisCoordinator.canAnalyze(item.photoFileNames)
@@ -1168,7 +1168,7 @@ class EditorViewModel(
                         localId = nextLocalItemId++,
                         existingItemId = item.id,
                         itemType = item.type,
-                        origin = item.origin,
+                        preparation = item.preparation,
                         description = item.description,
                         photoFileNames = photos,
                         canAnalyzePhotos = photoAnalysisCoordinator.canAnalyze(photos)
@@ -1241,7 +1241,7 @@ class EditorViewModel(
             location != null ||
             items.size != 1 ||
             items.first().itemType != initialItemType ||
-            items.first().origin != null ||
+            items.first().preparation != null ||
             items.first().description.isNotBlank() ||
             items.first().photoFileNames.isNotEmpty()
     } else {
@@ -1252,7 +1252,7 @@ class EditorViewModel(
                 BaselineItemSnapshot(
                     existingItemId = it.existingItemId,
                     type = it.itemType,
-                    origin = it.origin,
+                    preparation = it.preparation,
                     description = it.description.trim(),
                     photoFileNames = it.photoFileNames
                 )

@@ -4,7 +4,7 @@ import fyi.morsel.data.EntryRepository
 import fyi.morsel.data.FakeEntryDao
 import fyi.morsel.data.MutableClock
 import fyi.morsel.data.NewItemInput
-import fyi.morsel.data.Origin
+import fyi.morsel.data.Preparation
 import fyi.morsel.data.RecordingTransactionRunner
 import fyi.morsel.data.goals.FakeGoalDao
 import fyi.morsel.data.goals.GoalRepository
@@ -44,7 +44,7 @@ class GoalsViewModelTest {
         val signals = RecordingSignalEventCollector()
 
         entryRepo.createEntry(
-            items = listOf(NewItemInput(origin = Origin.DINING_OUT, description = "Ramen"))
+            items = listOf(NewItemInput(preparation = Preparation.DINING_OUT, description = "Ramen"))
         )
 
         val viewModel = GoalsViewModel(
@@ -71,7 +71,7 @@ class GoalsViewModelTest {
         assertEquals(
             1,
             viewModel.uiState.value.activeGoals.first {
-                Origin.DINING_OUT in it.goal.origins
+                Preparation.DINING_OUT in it.goal.preparations
             }.currentPeriod.actualCount
         )
 

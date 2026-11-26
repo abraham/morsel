@@ -35,7 +35,7 @@ class EntryDraftRepository(
                         EntryDraftItem(
                             itemId = item.itemId,
                             type = ItemType.valueOf(item.type),
-                            origin = item.origin?.let(Origin::valueOf),
+                            preparation = item.origin?.let(Preparation::valueOf),
                             description = item.description,
                             photoFileNames = decodePhotoFileNames(item.photoFileNames)
                         )
@@ -73,7 +73,7 @@ class EntryDraftRepository(
                             itemId = item.itemId,
                             position = position,
                             type = item.type.name,
-                            origin = item.origin?.name,
+                            origin = item.preparation?.name,
                             description = item.description,
                             photoFileNames = encodePhotoFileNames(item.photoFileNames)
                         )

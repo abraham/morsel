@@ -12,10 +12,10 @@ import fyi.morsel.data.EntryRepository
 import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.NewItemInput
-import fyi.morsel.data.Origin
 import fyi.morsel.data.PlannedEntryRepository
 import fyi.morsel.data.PlannedEntryStatus
 import fyi.morsel.data.PlannedItemInput
+import fyi.morsel.data.Preparation
 import fyi.morsel.data.RoomTransactionRunner
 import fyi.morsel.data.autocomplete.RoomPersonalFoodHistorySource
 import fyi.morsel.data.crypto.KeyEncryptionKeys
@@ -814,12 +814,12 @@ class MorselDatabaseTest {
             GoalInput(
                 title = "Eat out at most twice per week",
                 motivationNote = "Save money",
-                category = GoalCategory.ORIGIN,
+                category = GoalCategory.PREPARATION,
                 operator = GoalOperator.AT_MOST,
                 targetCount = 2,
                 targetUnit = GoalTargetUnit.ENTRIES,
                 period = GoalPeriod.WEEKLY,
-                origins = setOf(Origin.DINING_OUT, Origin.TAKEOUT),
+                preparations = setOf(Preparation.DINING_OUT, Preparation.TAKEOUT),
                 startDate = LocalDate.of(2026, 11, 22),
                 status = GoalStatus.ACTIVE,
                 pinnedToHome = true
@@ -840,7 +840,7 @@ class MorselDatabaseTest {
         assertNotNull(loaded)
         assertEquals("Eat out at most twice per week", loaded!!.title)
         assertEquals("Save money", loaded.motivationNote)
-        assertEquals(setOf(Origin.DINING_OUT, Origin.TAKEOUT), loaded.origins)
+        assertEquals(setOf(Preparation.DINING_OUT, Preparation.TAKEOUT), loaded.preparations)
         assertTrue(loaded.pinnedToHome)
     }
 

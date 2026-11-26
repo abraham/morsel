@@ -155,7 +155,7 @@ object GoalsEvaluator {
             targetCount = input.targetCount.coerceAtLeast(1),
             targetUnit = input.targetUnit,
             period = input.period,
-            origins = input.origins,
+            preparations = input.preparations,
             slot = input.slot,
             maxDriftMinutes = input.maxDriftMinutes,
             cutoffMinute = input.cutoffMinute,
@@ -329,7 +329,7 @@ object GoalsEvaluator {
         val effectiveStart = maxOf(periodStart, goal.startDate)
         val effectiveEnd = minOf(periodEnd, goal.endDate ?: periodEnd)
 
-        val (actualCount, untaggedOriginCount) = countForRange(
+        val (actualCount, untaggedPreparationCount) = countForRange(
             goal = goal,
             rangeStart = effectiveStart,
             rangeEnd = effectiveEnd,
@@ -384,7 +384,7 @@ object GoalsEvaluator {
             remainingDays = remainingDays,
             isCurrentPeriod = isCurrentPeriod,
             status = status,
-            untaggedOriginCount = untaggedOriginCount
+            untaggedPreparationCount = untaggedPreparationCount
         )
     }
 
@@ -418,7 +418,7 @@ object GoalsEvaluator {
         }
     }
 
-    /** Returns `(actualCount, untaggedOriginCount)` for the inclusive date range `[rangeStart, rangeEnd]`. */
+    /** Returns `(actualCount, untaggedPreparationCount)` for the inclusive date range `[rangeStart, rangeEnd]`. */
     private fun countForRange(
         goal: Goal,
         rangeStart: LocalDate,
@@ -431,7 +431,7 @@ object GoalsEvaluator {
     ): Pair<Int, Int> {
         val range = rangeStart..rangeEnd
         return when (goal.category) {
-            GoalCategory.ORIGIN -> countOrigin(goal, projectedEntries.filter { it.calendarDate in range })
+            GoalCategory.PREPARATION -> countPreparation(goal, projectedEntries.filter { it.calendarDate in range })
 
             GoalCategory.MEAL_SLOT_CONSISTENCY ->
                 countMealSlotConsistency(goal, projectedEntries.filter { it.logicalDate in range }, reminderSchedule) to
@@ -533,7 +533,7 @@ object GoalsEvaluator {
         }
     }
 
-    private fun countOrigin(goal: Goal, entries: List<ProjectedGoalEntry>): Pair<Int, Int> {
+    private fun countPreparation(goal: Goal, entries: List<ProjectedGoalEntry>): Pair<Int, Int> {
         val typeFilter = goal.itemTypeFilter
         val matchingEntries = ArrayList<ProjectedGoalEntry>()
         var matchingItems = 0
@@ -548,12 +548,12 @@ object GoalsEvaluator {
             }
             if (filteredItems.isEmpty()) continue
 
-            val matchedInEntry = filteredItems.count { it.origin != null && it.origin in goal.origins }
+            val matchedInEntry = filteredItems.count { it.preparation != null && it.preparation in goal.preparations }
             if (matchedInEntry > 0) {
                 matchingEntries += projected
                 matchingItems += matchedInEntry
             }
-            val untaggedInEntry = filteredItems.count { it.origin == null }
+            val untaggedInEntry = filteredItems.count { it.preparation == null }
             if (untaggedInEntry > 0) {
                 untaggedItems += untaggedInEntry
                 if (matchedInEntry == 0) {

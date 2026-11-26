@@ -2,8 +2,8 @@ package fyi.morsel.data.ai
 
 import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.ItemType
-import fyi.morsel.data.Origin
 import fyi.morsel.data.ParseConfidence
+import fyi.morsel.data.Preparation
 import fyi.morsel.data.ai.AiJsonResponseParser.booleanOrNull
 import fyi.morsel.data.ai.AiJsonResponseParser.intOrNull
 import fyi.morsel.data.ai.AiJsonResponseParser.stringOrNull
@@ -50,8 +50,12 @@ object GoalAiPrompt {
 object GoalAiResponseParser {
     fun parse(rawOutput: String, today: LocalDate): GoalAiParseResult {
         val obj = AiJsonResponseParser.extractJsonObject(rawOutput) ?: return GoalAiParseResult.Failed
-        val category = obj.stringOrNull("category")?.let { enumOrNull<GoalCategory>(it) }
-            ?: return GoalAiParseResult.Failed
+        val rawCategory = obj.stringOrNull("category") ?: return GoalAiParseResult.Failed
+        val category = if (rawCategory.trim().equals("ORIGIN", ignoreCase = true)) {
+            GoalCategory.PREPARATION
+        } else {
+            enumOrNull<GoalCategory>(rawCategory)
+        } ?: return GoalAiParseResult.Failed
         val operator = obj.stringOrNull("operator")?.let { enumOrNull<GoalOperator>(it) } ?: GoalOperator.AT_LEAST
         val targetCount = (obj.intOrNull("targetCount") ?: 1)
             .coerceIn(GoalRepository.MIN_TARGET_COUNT, GoalRepository.MAX_TARGET_COUNT)
@@ -59,7 +63,7 @@ object GoalAiResponseParser {
         val targetUnit = if (rawUnit != null && rawUnit in category.allowedUnits()) rawUnit else category.defaultUnit()
         val period = obj.stringOrNull("period")?.let { enumOrNull<GoalPeriod>(it) } ?: GoalPeriod.WEEKLY
 
-        val origins = parseOrigins(obj["origins"] as? JsonArray)
+        val preparations = parsePreparations((obj["preparations"] ?: obj["origins"]) as? JsonArray)
         val slot = obj.stringOrNull("slot")?.let { enumOrNull<EntrySlot>(it) }
         val cutoffMinute = obj.intOrNull("cutoffMinute")?.takeIf { it in 0..1679 }
         val maxWindowMinutes = if (cutoffMinute == null) {
@@ -76,7 +80,7 @@ object GoalAiResponseParser {
 
         // Reject incomplete category-specific payloads instead of saving invalid goals.
         when (category) {
-            GoalCategory.ORIGIN -> if (origins.isEmpty()) return GoalAiParseResult.Failed
+            GoalCategory.PREPARATION -> if (preparations.isEmpty()) return GoalAiParseResult.Failed
 
             GoalCategory.MEAL_SLOT_CONSISTENCY -> if (slot == null) return GoalAiParseResult.Failed
 
@@ -104,7 +108,7 @@ object GoalAiResponseParser {
                 targetCount = targetCount,
                 targetUnit = targetUnit,
                 period = period,
-                origins = origins,
+                preparations = preparations,
                 slot = slot,
                 cutoffMinute = cutoffMinute,
                 maxWindowMinutes = maxWindowMinutes,
@@ -121,12 +125,12 @@ object GoalAiResponseParser {
                     targetCount = targetCount,
                     targetUnit = targetUnit,
                     period = period,
-                    origins = if (category == GoalCategory.ORIGIN) origins else emptySet(),
+                    preparations = if (category == GoalCategory.PREPARATION) preparations else emptySet(),
                     slot = if (category == GoalCategory.MEAL_SLOT_CONSISTENCY) slot else null,
                     cutoffMinute = if (category == GoalCategory.EATING_WINDOW) cutoffMinute else null,
                     maxWindowMinutes = if (category == GoalCategory.EATING_WINDOW) maxWindowMinutes else null,
                     keyword = if (category == GoalCategory.KEYWORD_FREQUENCY) keyword else null,
-                    itemTypeFilter = if (category == GoalCategory.ORIGIN ||
+                    itemTypeFilter = if (category == GoalCategory.PREPARATION ||
                         category == GoalCategory.KEYWORD_FREQUENCY
                     ) {
                         itemTypeFilter
@@ -148,12 +152,12 @@ object GoalAiResponseParser {
         )
     }
 
-    private fun parseOrigins(array: JsonArray?): Set<Origin> {
+    private fun parsePreparations(array: JsonArray?): Set<Preparation> {
         if (array == null) return emptySet()
         return buildSet {
             for (element in array) {
                 val token = (element as? JsonPrimitive)?.contentOrNull ?: continue
-                enumOrNull<Origin>(token)?.let(::add)
+                enumOrNull<Preparation>(token)?.let(::add)
             }
         }
     }

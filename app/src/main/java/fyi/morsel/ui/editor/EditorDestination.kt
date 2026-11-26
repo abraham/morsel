@@ -101,7 +101,9 @@ internal fun EditorDestination(
         callbacks = EditorCallbacks(
             onSlotChange = viewModel::onSlotChange,
             onItemTypeChange = { index, type -> viewModel.onItemTypeChange(type, itemIndex = index) },
-            onOriginChange = { index, origin -> viewModel.onOriginChange(origin, itemIndex = index) },
+            onPreparationChange = { index, preparation ->
+                viewModel.onPreparationChange(preparation, itemIndex = index)
+            },
             onDescriptionChange = { index, text -> viewModel.onDescriptionChange(text, itemIndex = index) },
             onItemFocusChanged = viewModel::onItemFocusChanged,
             onSelectAutocompleteSuggestion = viewModel::onSelectAutocompleteSuggestion,

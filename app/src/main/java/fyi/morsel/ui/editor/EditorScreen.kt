@@ -57,7 +57,7 @@ import coil3.ImageLoader
 import fyi.morsel.R
 import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.ItemType
-import fyi.morsel.data.Origin
+import fyi.morsel.data.Preparation
 import fyi.morsel.data.autocomplete.FoodAutocompleteSuggestion
 import fyi.morsel.ui.balance.LiveMealBalancePreview
 import fyi.morsel.ui.common.DateTimeFormatting
@@ -75,7 +75,7 @@ import java.time.ZoneOffset
 data class EditorCallbacks(
     val onSlotChange: (EntrySlot?) -> Unit = {},
     val onItemTypeChange: (Int, ItemType) -> Unit = { _, _ -> },
-    val onOriginChange: (Int, Origin?) -> Unit = { _, _ -> },
+    val onPreparationChange: (Int, Preparation?) -> Unit = { _, _ -> },
     val onDescriptionChange: (Int, String) -> Unit = { _, _ -> },
     val onItemFocusChanged: (Int, Boolean) -> Unit = { _, _ -> },
     val onSelectAutocompleteSuggestion: (Int, FoodAutocompleteSuggestion) -> Unit = { _, _ -> },
@@ -278,7 +278,7 @@ fun EditorScreen(
                             emptyList()
                         },
                         onItemTypeChange = { type -> callbacks.onItemTypeChange(index, type) },
-                        onOriginChange = { origin -> callbacks.onOriginChange(index, origin) },
+                        onPreparationChange = { preparation -> callbacks.onPreparationChange(index, preparation) },
                         onDescriptionChange = { text -> callbacks.onDescriptionChange(index, text) },
                         onFocusChanged = { focused -> callbacks.onItemFocusChanged(index, focused) },
                         onSelectAutocomplete = { suggestion ->
@@ -480,7 +480,7 @@ private fun EditorScreenNewItemPreview() {
                     EditorItemUiState(
                         localId = 0,
                         itemType = ItemType.FOOD,
-                        origin = Origin.HOMEMADE,
+                        preparation = Preparation.HOMEMADE,
                         description = "Pad thai with tofu"
                     )
                 ),
@@ -537,7 +537,7 @@ private fun EditorScreenEditWithErrorPreview() {
                         localId = 0,
                         existingItemId = 1L,
                         description = "Tonkotsu ramen",
-                        origin = Origin.DINING_OUT,
+                        preparation = Preparation.DINING_OUT,
                         photoFileNames = listOf("preview-1.enc", "preview-2.enc")
                     ),
                     EditorItemUiState(

@@ -263,14 +263,14 @@
         <item quantity="one">%1$d dinner</item>
         <item quantity="other">%1$d dinners</item>
     </plurals>
-    <string name="origin_homemade">Home made</string>
-    <string name="origin_pre_made">Pre-made</string>
-    <string name="origin_takeout">Takeout</string>
-    <string name="origin_dining_out">Dining out</string>
+    <string name="preparation_homemade">Home made</string>
+    <string name="preparation_pre_made">Pre-made</string>
+    <string name="preparation_takeout">Takeout</string>
+    <string name="preparation_dining_out">Dining out</string>
     <string name="editor_slot_chip_unset">Meal slot</string>
     <string name="editor_slot_clear">No meal slot</string>
     <string name="editor_slot_picker_cd">Select meal slot: %1$s</string>
-    <string name="editor_origin_label">Origin</string>
+    <string name="editor_preparation_label">Preparation</string>
     <string name="editor_time_cd">Change consumed time: %1$s</string>
     <string name="editor_title_new_entry">Log entry</string>
     <string name="editor_title_edit_entry">Edit entry</string>
@@ -515,11 +515,11 @@
     <string name="signals_places_split_home">Home %1$d%% · Other places %2$d%%</string>
     <string name="signals_places_split_primary">Most frequent (%1$s) %2$d%% · Other places %3$d%%</string>
     <string name="signals_places_split_bar_cd">%1$s accounts for %2$d%% of visits; other places account for %3$d%%</string>
-    <string name="signals_places_origin_prefix">Origin: %1$s</string>
-    <string name="signals_places_origin_item">%1$s %2$d%%</string>
+    <string name="signals_places_preparation_prefix">Preparation: %1$s</string>
+    <string name="signals_places_preparation_item">%1$s %2$d%%</string>
     <string name="signals_places_untagged">Tag places on entries to see dining habits.</string>
     <string name="signals_places_insufficient">Log entries in this window to see places and dining habits.</string>
-    <string name="signals_info_places_method">Counts place-tagged entries as visits (so a multi-item meal at one restaurant counts as one visit), groups matching locations by place identity, ranks your top 5 places, and summarizes Home vs. other places and optional item origins.</string>
+    <string name="signals_info_places_method">Counts place-tagged entries as visits (so a multi-item meal at one restaurant counts as one visit), groups matching locations by place identity, ranks your top 5 places, and summarizes Home vs. other places and optional item preparation tags.</string>
 
     <string name="signals_habits_title">Logging habits</string>
     <string name="signals_habits_timeliness">Median log delay: %1$s (%2$d%% in the moment · %3$s)</string>
@@ -637,8 +637,8 @@
     <string name="goals_progress_at_least_week">%1$d/%2$d · This week · %3$s left</string>
     <string name="goals_progress_at_least_day">%1$d/%2$d · Today</string>
     <string name="goals_progress_completed">Final period: %1$d/%2$d</string>
-    <string name="goals_counts_origins">Counts: %1$s</string>
-    <string name="goals_untagged_hint">Note: %1$s this period don’t have an origin tag</string>
+    <string name="goals_counts_preparations">Counts: %1$s</string>
+    <string name="goals_untagged_hint">Note: %1$s this period don’t have a preparation tag</string>
     <string name="goals_history_last_4_weeks">Last 4 wks:</string>
     <string name="goals_history_last_7_days">Last 7 days:</string>
     <string name="goals_history_no_completed_cd">No completed periods yet</string>
@@ -670,13 +670,13 @@
     <string name="goal_editor_section_measurable">Target (Measurable &amp; Achievable)</string>
     <string name="goal_editor_section_timebound">Schedule (Time-bound)</string>
     <string name="goal_editor_section_relevant">Details (Relevant)</string>
-    <string name="goal_category_origin">Origin</string>
+    <string name="goal_category_preparation">Preparation</string>
     <string name="goal_category_meal_timing">Meal timing</string>
     <string name="goal_category_eating_window">Eating window</string>
     <string name="goal_category_keyword">Food/drink keyword</string>
     <string name="goal_category_logging">Logging</string>
     <string name="goal_category_plans">Meal plans</string>
-    <string name="goal_editor_origins_label">Which origins count?</string>
+    <string name="goal_editor_preparations_label">Which preparations count?</string>
     <string name="goal_editor_slot_label">Which meal slot?</string>
     <string name="goal_editor_drift_label">Timing window (optional)</string>
     <string name="goal_editor_drift_any">Any time</string>

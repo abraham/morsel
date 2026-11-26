@@ -8,9 +8,9 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import fyi.morsel.data.EntryRepository
 import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.ItemType
-import fyi.morsel.data.Origin
 import fyi.morsel.data.ParseConfidence
 import fyi.morsel.data.PlannedEntryRepository
+import fyi.morsel.data.Preparation
 import fyi.morsel.data.ai.GoalAiParseResult
 import fyi.morsel.data.ai.GoalAiParser
 import fyi.morsel.data.autocomplete.FoodAutocompleteQueryContext
@@ -104,12 +104,12 @@ data class GoalEditorUiState(
     val canParseWithAi: Boolean = false,
     val isParsingWithAi: Boolean = false,
     val aiParseError: Boolean = false,
-    val category: GoalCategory = GoalCategory.ORIGIN,
+    val category: GoalCategory = GoalCategory.PREPARATION,
     val operator: GoalOperator = GoalOperator.AT_MOST,
     val targetCount: Int = 2,
     val targetUnit: GoalTargetUnit = GoalTargetUnit.ENTRIES,
     val period: GoalPeriod = GoalPeriod.WEEKLY,
-    val origins: Set<Origin> = setOf(Origin.DINING_OUT, Origin.TAKEOUT),
+    val preparations: Set<Preparation> = setOf(Preparation.DINING_OUT, Preparation.TAKEOUT),
     val slot: EntrySlot = EntrySlot.BREAKFAST,
     val maxDriftMinutes: Int? = null,
     val eatingWindowRuleType: EatingWindowRuleType = EatingWindowRuleType.BEFORE_CUTOFF,
@@ -145,7 +145,7 @@ data class GoalEditorUiState(
             if (targetUnit !in category.allowedUnits()) return false
             if (endDate != null && endDate.isBefore(startDate)) return false
             return when (category) {
-                GoalCategory.ORIGIN -> origins.isNotEmpty()
+                GoalCategory.PREPARATION -> preparations.isNotEmpty()
 
                 GoalCategory.MEAL_SLOT_CONSISTENCY -> true
 
@@ -193,12 +193,12 @@ class GoalEditorViewModel(
     private val _uiState = MutableStateFlow(
         if (goalId == null) {
             val defaultTitle = GoalTitleGenerator.generate(
-                category = GoalCategory.ORIGIN,
+                category = GoalCategory.PREPARATION,
                 operator = GoalOperator.AT_MOST,
                 targetCount = 2,
                 targetUnit = GoalTargetUnit.ENTRIES,
                 period = GoalPeriod.WEEKLY,
-                origins = setOf(Origin.DINING_OUT, Origin.TAKEOUT)
+                preparations = setOf(Preparation.DINING_OUT, Preparation.TAKEOUT)
             )
             GoalEditorUiState(
                 isEditMode = false,
@@ -254,7 +254,7 @@ class GoalEditorViewModel(
                     targetCount = loaded.targetCount,
                     targetUnit = loaded.targetUnit,
                     period = loaded.period,
-                    origins = loaded.origins.ifEmpty { setOf(Origin.DINING_OUT) },
+                    preparations = loaded.preparations.ifEmpty { setOf(Preparation.DINING_OUT) },
                     slot = loaded.slot ?: EntrySlot.BREAKFAST,
                     maxDriftMinutes = loaded.maxDriftMinutes,
                     eatingWindowRuleType = if (loaded.maxWindowMinutes != null && loaded.cutoffMinute == null) {
@@ -366,7 +366,7 @@ class GoalEditorViewModel(
             }
             val nextUnit = if (state.targetUnit in allowedUnits) state.targetUnit else allowedUnits.first()
             val nextOperator = when (category) {
-                GoalCategory.ORIGIN -> if (Origin.HOMEMADE in state.origins) {
+                GoalCategory.PREPARATION -> if (Preparation.HOMEMADE in state.preparations) {
                     GoalOperator.AT_LEAST
                 } else {
                     GoalOperator.AT_MOST
@@ -382,7 +382,7 @@ class GoalEditorViewModel(
                 GoalCategory.PLATE_BALANCE -> state.plateBalanceRuleType.defaultOperator()
             }
             val nextCount = when (category) {
-                GoalCategory.ORIGIN -> 2
+                GoalCategory.PREPARATION -> 2
 
                 GoalCategory.MEAL_SLOT_CONSISTENCY,
                 GoalCategory.EATING_WINDOW -> if (state.period == GoalPeriod.WEEKLY) 5 else 1
@@ -462,9 +462,13 @@ class GoalEditorViewModel(
 
     fun onPeriodChange(period: GoalPeriod) = updateRuleState { it.copy(period = period) }
 
-    fun onToggleOrigin(origin: Origin) = updateRuleState { state ->
-        val next = if (origin in state.origins) state.origins - origin else state.origins + origin
-        state.copy(origins = next)
+    fun onTogglePreparation(preparation: Preparation) = updateRuleState { state ->
+        val next = if (preparation in state.preparations) {
+            state.preparations - preparation
+        } else {
+            state.preparations + preparation
+        }
+        state.copy(preparations = next)
     }
 
     fun onSlotChange(slot: EntrySlot) = updateRuleState { it.copy(slot = slot) }
@@ -686,7 +690,7 @@ class GoalEditorViewModel(
                 targetCount = input.targetCount,
                 targetUnit = input.targetUnit,
                 period = input.period,
-                origins = if (input.origins.isNotEmpty()) input.origins else state.origins,
+                preparations = if (input.preparations.isNotEmpty()) input.preparations else state.preparations,
                 slot = input.slot ?: state.slot,
                 eatingWindowRuleType = if (input.maxWindowMinutes != null && input.cutoffMinute == null) {
                     EatingWindowRuleType.MAX_SPAN
@@ -739,7 +743,7 @@ class GoalEditorViewModel(
         targetCount = state.targetCount,
         targetUnit = state.targetUnit,
         period = state.period,
-        origins = state.origins,
+        preparations = state.preparations,
         slot = if (state.category == GoalCategory.PLATE_BALANCE) state.plateBalanceSlot else state.slot,
         cutoffMinute = if (state.eatingWindowRuleType == EatingWindowRuleType.BEFORE_CUTOFF) {
             state.cutoffMinute
@@ -806,7 +810,7 @@ class GoalEditorViewModel(
         targetCount = targetCount,
         targetUnit = targetUnit,
         period = period,
-        origins = if (category == GoalCategory.ORIGIN) origins else emptySet(),
+        preparations = if (category == GoalCategory.PREPARATION) preparations else emptySet(),
         slot = when (category) {
             GoalCategory.MEAL_SLOT_CONSISTENCY -> slot
 
@@ -835,7 +839,7 @@ class GoalEditorViewModel(
             GoalCategory.PLATE_BALANCE -> PlateBalanceGoalSpec(plateBalanceRuleType, plateBalanceCategory).encode()
             else -> null
         },
-        itemTypeFilter = if (category == GoalCategory.ORIGIN || category == GoalCategory.KEYWORD_FREQUENCY) {
+        itemTypeFilter = if (category == GoalCategory.PREPARATION || category == GoalCategory.KEYWORD_FREQUENCY) {
             itemTypeFilter
         } else {
             null

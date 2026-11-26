@@ -26,10 +26,10 @@ import fyi.morsel.data.ItemType
 import fyi.morsel.data.LocationSource
 import fyi.morsel.data.LogEntry
 import fyi.morsel.data.LogItem
-import fyi.morsel.data.Origin
 import fyi.morsel.data.PlannedEntry
 import fyi.morsel.data.PlannedEntryItem
 import fyi.morsel.data.PlannedEntryStatus
+import fyi.morsel.data.Preparation
 import fyi.morsel.data.goals.Goal
 import fyi.morsel.data.goals.GoalCategory
 import fyi.morsel.data.goals.GoalEvaluation
@@ -82,12 +82,12 @@ class UiStyleAccessibilityTest {
             id = 1L,
             uuid = "00000000-0000-4000-b000-000000000001",
             title = "Eat out at most twice per week",
-            category = GoalCategory.ORIGIN,
+            category = GoalCategory.PREPARATION,
             operator = GoalOperator.AT_MOST,
             targetCount = 2,
             targetUnit = GoalTargetUnit.ENTRIES,
             period = GoalPeriod.WEEKLY,
-            origins = setOf(Origin.DINING_OUT, Origin.TAKEOUT),
+            preparations = setOf(Preparation.DINING_OUT, Preparation.TAKEOUT),
             startDate = today,
             createdAt = now,
             updatedAt = now
@@ -164,7 +164,7 @@ class UiStyleAccessibilityTest {
                     entryId = 1L,
                     position = 0,
                     type = ItemType.FOOD,
-                    origin = Origin.HOMEMADE,
+                    preparation = Preparation.HOMEMADE,
                     description = "Granola with berries",
                     createdAt = now,
                     updatedAt = now,
@@ -176,7 +176,7 @@ class UiStyleAccessibilityTest {
                     entryId = 1L,
                     position = 1,
                     type = ItemType.DRINK,
-                    origin = Origin.TAKEOUT,
+                    preparation = Preparation.TAKEOUT,
                     description = "Iced matcha latte",
                     createdAt = now,
                     updatedAt = now,
@@ -267,7 +267,7 @@ class UiStyleAccessibilityTest {
                                     localId = 0,
                                     existingItemId = 1L,
                                     itemType = ItemType.FOOD,
-                                    origin = Origin.HOMEMADE,
+                                    preparation = Preparation.HOMEMADE,
                                     description = "Tonkotsu ramen"
                                 )
                             ),
