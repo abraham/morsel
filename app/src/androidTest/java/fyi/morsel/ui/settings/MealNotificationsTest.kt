@@ -130,6 +130,11 @@ class MealNotificationsTest {
             assertEquals(NotificationCompat.VISIBILITY_PRIVATE, notification.visibility)
             assertNull("Must not bypass Android lock-screen redaction with a publicVersion", notification.publicVersion)
             assertEquals(NotificationCompat.CATEGORY_REMINDER, notification.category)
+
+            val skipAction = notification.actions?.singleOrNull()
+            assertNotNull("Expected Skip action on ${slot.id} notification", skipAction)
+            assertEquals("Skip", skipAction!!.title.toString())
+            assertNotNull(skipAction.actionIntent)
         }
     }
 

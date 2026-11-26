@@ -80,6 +80,7 @@ import fyi.morsel.data.signals.SignalEventCollector
 import fyi.morsel.data.signals.SignalEventRepository
 import fyi.morsel.data.signals.SignalsPreferencesStore
 import java.time.Clock
+import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -337,6 +338,17 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             },
             postReminder = { slot ->
                 MealReminderNotifications.postReminder(appContext, slot)
+            },
+            skipPlannedForSlotToday = { entrySlot ->
+                if (storage.status.value != StorageStatus.Ready) {
+                    storage.checkIfNeeded()
+                }
+                if (storage.status.value != StorageStatus.Ready) {
+                    0
+                } else {
+                    val today = clock.instant().atZone(ZoneId.systemDefault()).toLocalDate()
+                    plannedEntryRepository.skipPlannedForDateAndSlot(today, entrySlot)
+                }
             },
             clock = clock,
             signalEventCollector = signalEventCollector

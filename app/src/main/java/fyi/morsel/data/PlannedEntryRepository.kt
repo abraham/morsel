@@ -330,6 +330,25 @@ class PlannedEntryRepository(
         }
     }
 
+    suspend fun skipPlannedForDateAndSlot(date: LocalDate, slot: EntrySlot): Int {
+        val nowMillis = clock.instant().toEpochMilli()
+        return transactionRunner.runInTransaction {
+            val matching = plannedEntryDao.getPlannedForDateAndSlot(date.toString(), slot.name)
+            var skippedCount = 0
+            for (entryWithItems in matching) {
+                if (entryWithItems.plannedEntry.status != PlannedEntryStatus.PLANNED.name) continue
+                val updated = plannedEntryDao.updatePlannedEntry(
+                    entryWithItems.plannedEntry.copy(
+                        status = PlannedEntryStatus.SKIPPED.name,
+                        updatedAt = nowMillis
+                    )
+                )
+                if (updated > 0) skippedCount += 1
+            }
+            skippedCount
+        }
+    }
+
     suspend fun unskipPlannedEntry(plannedEntryId: Long): Boolean {
         val nowMillis = clock.instant().toEpochMilli()
         return transactionRunner.runInTransaction {

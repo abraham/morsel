@@ -181,6 +181,7 @@
     <string name="meal_reminder_body_lunch">Time to log your lunch.</string>
     <string name="meal_reminder_body_afternoon_snack">Time to log your afternoon snack.</string>
     <string name="meal_reminder_body_dinner">Time to log your dinner.</string>
+    <string name="meal_reminder_action_skip">Skip</string>
     <string name="notification_channel_meal_reminders_name">Meal reminders</string>
     <string name="notification_channel_meal_reminders_description">Daily reminders to log meals and snacks</string>
     <string name="settings_ai_title">On-device AI</string>

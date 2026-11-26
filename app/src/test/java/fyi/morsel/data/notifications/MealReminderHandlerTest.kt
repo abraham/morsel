@@ -125,8 +125,86 @@ class MealReminderHandlerTest {
         assertEquals(true, event.boolFlag)
     }
 
+    @Test
+    fun skipActionWhenUnlocked_dismissesNotificationArmsTomorrowAndSkipsTodaysPlannedSlot() = runTest {
+        val store = InMemoryMealReminderStore()
+        store.setEnabled(MealReminderSlot.BREAKFAST, true)
+        val alarmClient = RecordingAlarmClient()
+        val scheduler = MealReminderScheduler(store, alarmClient, clock = clock)
+        val skippedPlannedSlots = mutableListOf<EntrySlot>()
+        val handler = MealReminderHandler(
+            store = store,
+            scheduler = scheduler,
+            hasRecentFoodInWindow = { _, _ -> false },
+            postReminder = {},
+            skipPlannedForSlotToday = { entrySlot ->
+                skippedPlannedSlots += entrySlot
+                1
+            },
+            clock = clock
+        )
+
+        handler.onReminderSkipped(MealReminderSlot.BREAKFAST, isDeviceLocked = false)
+
+        assertEquals(listOf(MealReminderSlot.BREAKFAST), alarmClient.cancelledNotifications)
+        assertEquals(listOf(MealReminderSlot.BREAKFAST), alarmClient.scheduled)
+        assertEquals(listOf(EntrySlot.BREAKFAST), skippedPlannedSlots)
+    }
+
+    @Test
+    fun skipActionWhenLocked_dismissesNotificationWithoutTouchingEncryptedPlannedEntries() = runTest {
+        val store = InMemoryMealReminderStore()
+        store.setEnabled(MealReminderSlot.LUNCH, true)
+        val alarmClient = RecordingAlarmClient()
+        val scheduler = MealReminderScheduler(store, alarmClient, clock = clock)
+        var touchedEncryptedDb = false
+        val handler = MealReminderHandler(
+            store = store,
+            scheduler = scheduler,
+            hasRecentFoodInWindow = { _, _ -> false },
+            postReminder = {},
+            skipPlannedForSlotToday = {
+                touchedEncryptedDb = true
+                1
+            },
+            clock = clock
+        )
+
+        handler.onReminderSkipped(MealReminderSlot.LUNCH, isDeviceLocked = true)
+
+        assertEquals(listOf(MealReminderSlot.LUNCH), alarmClient.cancelledNotifications)
+        assertEquals(listOf(MealReminderSlot.LUNCH), alarmClient.scheduled)
+        assertFalse(touchedEncryptedDb)
+    }
+
+    @Test
+    fun skipActionWhenSlotDisabled_dismissesNotificationWithoutSchedulingAlarm() = runTest {
+        val store = InMemoryMealReminderStore()
+        val alarmClient = RecordingAlarmClient()
+        val scheduler = MealReminderScheduler(store, alarmClient, clock = clock)
+        val skippedPlannedSlots = mutableListOf<EntrySlot>()
+        val handler = MealReminderHandler(
+            store = store,
+            scheduler = scheduler,
+            hasRecentFoodInWindow = { _, _ -> false },
+            postReminder = {},
+            skipPlannedForSlotToday = { entrySlot ->
+                skippedPlannedSlots += entrySlot
+                1
+            },
+            clock = clock
+        )
+
+        handler.onReminderSkipped(MealReminderSlot.DINNER, isDeviceLocked = false)
+
+        assertEquals(listOf(MealReminderSlot.DINNER), alarmClient.cancelledNotifications)
+        assertTrue(alarmClient.scheduled.isEmpty())
+        assertEquals(listOf(EntrySlot.DINNER), skippedPlannedSlots)
+    }
+
     private class RecordingAlarmClient(private val exact: Boolean = false) : MealAlarmClient {
         val scheduled = mutableListOf<MealReminderSlot>()
+        val cancelledNotifications = mutableListOf<MealReminderSlot>()
 
         override fun canScheduleExactAlarms(): Boolean = exact
 
@@ -140,6 +218,8 @@ class MealReminderHandlerTest {
 
         override fun cancelAlarm(slot: MealReminderSlot) = Unit
 
-        override fun cancelNotification(slot: MealReminderSlot) = Unit
+        override fun cancelNotification(slot: MealReminderSlot) {
+            cancelledNotifications += slot
+        }
     }
 }

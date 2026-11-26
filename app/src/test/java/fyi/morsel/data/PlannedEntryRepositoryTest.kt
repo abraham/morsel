@@ -420,6 +420,48 @@ class PlannedEntryRepositoryTest {
     }
 
     @Test
+    fun skipPlannedForDateAndSlot_skipsOnlyMatchingPlannedEntriesForThatDateAndSlot() = runTest {
+        val today = LocalDate.of(2026, 11, 22)
+        val tomorrow = today.plusDays(1)
+
+        val todayBreakfast1 = repository.createPlannedEntries(
+            dates = listOf(today),
+            slot = EntrySlot.BREAKFAST,
+            items = listOf(PlannedItemInput(description = "Oatmeal"))
+        ).plannedEntryIds.single()
+        val todayBreakfast2 = repository.createPlannedEntries(
+            dates = listOf(today),
+            slot = EntrySlot.BREAKFAST,
+            items = listOf(PlannedItemInput(description = "Banana"))
+        ).plannedEntryIds.single()
+        val todayBreakfastAlreadyLogged = repository.createPlannedEntries(
+            dates = listOf(today),
+            slot = EntrySlot.BREAKFAST,
+            items = listOf(PlannedItemInput(description = "Coffee"))
+        ).plannedEntryIds.single()
+        repository.logPlannedEntry(todayBreakfastAlreadyLogged)
+        val todayLunch = repository.createPlannedEntries(
+            dates = listOf(today),
+            slot = EntrySlot.LUNCH,
+            items = listOf(PlannedItemInput(description = "Salad"))
+        ).plannedEntryIds.single()
+        val tomorrowBreakfast = repository.createPlannedEntries(
+            dates = listOf(tomorrow),
+            slot = EntrySlot.BREAKFAST,
+            items = listOf(PlannedItemInput(description = "Yogurt"))
+        ).plannedEntryIds.single()
+
+        val skippedCount = repository.skipPlannedForDateAndSlot(today, EntrySlot.BREAKFAST)
+
+        assertEquals(2, skippedCount)
+        assertEquals(PlannedEntryStatus.SKIPPED, repository.getPlannedEntry(todayBreakfast1)!!.status)
+        assertEquals(PlannedEntryStatus.SKIPPED, repository.getPlannedEntry(todayBreakfast2)!!.status)
+        assertEquals(PlannedEntryStatus.LOGGED, repository.getPlannedEntry(todayBreakfastAlreadyLogged)!!.status)
+        assertEquals(PlannedEntryStatus.PLANNED, repository.getPlannedEntry(todayLunch)!!.status)
+        assertEquals(PlannedEntryStatus.PLANNED, repository.getPlannedEntry(tomorrowBreakfast)!!.status)
+    }
+
+    @Test
     fun observeVisiblePlannedEntries_includesYesterdayTodayAndFutureButHidesOlderUnresolvedAndNonPlanned() = runTest {
         val today = LocalDate.of(2026, 11, 22)
         val twoDaysAgo = today.minusDays(2)

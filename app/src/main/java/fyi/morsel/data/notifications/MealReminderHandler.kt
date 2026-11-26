@@ -1,10 +1,12 @@
 package fyi.morsel.data.notifications
 
+import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.signals.NoOpSignalEventCollector
 import fyi.morsel.data.signals.SignalEventCollector
 import fyi.morsel.data.signals.SignalEventDraft
 import java.time.Clock
 import java.time.Instant
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 
 /**
@@ -17,7 +19,7 @@ interface MealReminderEntryPoint {
 }
 
 /**
- * Orchestrates meal reminder trigger and reschedule events independently of Android's
+ * Orchestrates meal reminder trigger, skip, and reschedule events independently of Android's
  * `BroadcastReceiver` lifecycle so suppression and rescheduling rules can be unit-tested on JVM.
  */
 class MealReminderHandler(
@@ -25,6 +27,7 @@ class MealReminderHandler(
     private val scheduler: MealReminderScheduler,
     private val hasRecentFoodInWindow: suspend (windowStart: Instant, windowEnd: Instant) -> Boolean,
     private val postReminder: (MealReminderSlot) -> Unit,
+    private val skipPlannedForSlotToday: suspend (EntrySlot) -> Int = { 0 },
     private val clock: Clock = Clock.systemUTC(),
     private val signalEventCollector: SignalEventCollector = NoOpSignalEventCollector
 ) {
@@ -54,6 +57,26 @@ class MealReminderHandler(
                         exactAlarm = scheduler.canScheduleExactAlarms()
                     )
                 )
+            }
+        }
+    }
+
+    suspend fun onReminderSkipped(slot: MealReminderSlot, isDeviceLocked: Boolean) {
+        scheduler.dismissNotification(slot)
+
+        val config = store.getSchedule().configFor(slot)
+        if (config.enabled) {
+            scheduler.rescheduleSlot(slot, skipToday = true)
+        }
+
+        // Only update the encrypted planned_entries table when the device is unlocked.
+        if (!isDeviceLocked) {
+            try {
+                skipPlannedForSlotToday(slot.toEntrySlot())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Best-effort: notification is already dismissed and next day's alarm is armed.
             }
         }
     }

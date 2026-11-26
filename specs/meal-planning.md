@@ -336,6 +336,8 @@ Added via an additive, lossless Room migration (`MIGRATION_<V>_<V+1>` from the c
    - If no `PLANNED` entry exists for that slot today, behavior is 100% identical to existing [`meal-notifications.md`](./meal-notifications.md) (preselecting `initialSlot = slot.toEntrySlot()`).
 4. **Dismiss active slot reminder on log:**
    - When logging a planned entry for today (via one-tap check-off or editor save), Morsel dismisses any still-present reminder notification for that slot (`MealReminderScheduler.dismissNotification`). Logging a catch-up plan for yesterday or a future plan does not dismiss today's active reminder notification unless the logged entry is saved for today.
+5. **Skip action on reminder notification:**
+   - Tapping the notification's **`Skip`** action immediately dismisses the reminder notification, keeps tomorrow's alarm armed, and (when the device is unlocked and encrypted storage is open) marks any matching `PLANNED` entries for that slot today as `SKIPPED`. While locked, the notification is dismissed without accessing encrypted storage.
 
 ### 6.2 Signals Integration (`signals.md`)
 
