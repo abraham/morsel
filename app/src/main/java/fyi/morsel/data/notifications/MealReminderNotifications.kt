@@ -21,6 +21,7 @@ object MealReminderNotifications {
     const val CHANNEL_ID = "meal_reminders"
     const val ACTION_LOG_FOOD_REMINDER = "fyi.morsel.action.LOG_FOOD_REMINDER"
     const val EXTRA_SLOT_ID = "fyi.morsel.extra.MEAL_REMINDER_SLOT"
+    private const val SKIP_ACTION_REQUEST_CODE_OFFSET = 1_000
 
     suspend fun ensureChannelOffMain(context: Context, ioDispatcher: CoroutineDispatcher = Dispatchers.IO) {
         withContext(ioDispatcher) { ensureChannel(context) }
@@ -53,6 +54,24 @@ object MealReminderNotifications {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val skipIntent = Intent(context, MealReminderReceiver::class.java).apply {
+            action = MealReminderReceiver.ACTION_SKIP_MEAL_REMINDER
+            putExtra(EXTRA_SLOT_ID, slot.id)
+        }
+        val skipPendingIntent = PendingIntent.getBroadcast(
+            context,
+            slot.notificationId + SKIP_ACTION_REQUEST_CODE_OFFSET,
+            skipIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val skipAction = NotificationCompat.Action.Builder(
+            0,
+            context.getString(R.string.meal_reminder_action_skip),
+            skipPendingIntent
+        )
+            .setShowsUserInterface(false)
+            .build()
+
         // VISIBILITY_PRIVATE with no publicVersion override ensures Android automatically redacts
         // meal reminder text on locked screens when the user hides sensitive notifications.
         return NotificationCompat.Builder(context, CHANNEL_ID)
@@ -63,6 +82,7 @@ object MealReminderNotifications {
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setAutoCancel(true)
             .setContentIntent(contentIntent)
+            .addAction(skipAction)
             .build()
     }
 

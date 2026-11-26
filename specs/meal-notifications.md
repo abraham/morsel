@@ -310,6 +310,10 @@ Each slot uses concise, generic, locale-translatable copy with zero user data:
 - **Category:** `NotificationCompat.CATEGORY_REMINDER`.
 - **Visibility / sensitivity:** MUST call `setVisibility(NotificationCompat.VISIBILITY_PRIVATE)` and MUST NOT attach a `setPublicVersion(...)` containing meal- or food-logging text. When the user enables Android's lock-screen **Sensitive notifications** redaction (or hides sensitive content for the `meal_reminders` channel), Android automatically hides the reminder title/body on the lock screen until unlocked; when the user allows sensitive notifications on the lock screen, Android displays the generic reminder text normally.
 - **Single active notification per slot:** Reuses `slot.notificationId`, so reminders never pile up indefinitely.
+- **Skip action button (`Skip`):** Each reminder notification includes a non-UI (`setShowsUserInterface(false)`) **`Skip`** action targeting the internal, non-exported `MealReminderReceiver` (`ACTION_SKIP_MEAL_REMINDER` with `EXTRA_SLOT_ID` and `PendingIntent.FLAG_IMMUTABLE`). Tapping **Skip**:
+  1. Immediately dismisses the notification for that slot (`NotificationManagerCompat.cancel(slot.notificationId)`).
+  2. Keeps tomorrow's occurrence armed if the slot is enabled (`rescheduleSlot(slot, skipToday = true)`).
+  3. When the device is unlocked and encrypted storage is healthy, marks any matching `PLANNED` entries for `(today, slot)` as `SKIPPED` via `PlannedEntryRepository.skipPlannedForDateAndSlot`. When the device is locked, fails closed without touching the encrypted database.
 
 ### 7.2 Tap Destination (`Log food` Flow)
 
