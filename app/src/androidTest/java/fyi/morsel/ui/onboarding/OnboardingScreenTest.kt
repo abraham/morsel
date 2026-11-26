@@ -157,5 +157,33 @@ class OnboardingScreenTest {
 
         composeRule.onNodeWithText("Welcome guide").performScrollTo().performClick()
         assertEquals(1, openedGuide)
+
+        composeRule.onNodeWithText("Privacy policy").performScrollTo().performClick()
+        composeRule.onNodeWithText("Open on morsel.fyi").assertIsDisplayed()
+        composeRule.onNodeWithText("Close").performClick()
+
+        composeRule.onNodeWithText("Terms of service").performScrollTo().performClick()
+        composeRule.onNodeWithText("Open on morsel.fyi").assertIsDisplayed()
+        composeRule.onNodeWithText("Close").performClick()
+    }
+
+    @Test
+    fun onboardingStepOne_opensBundledPrivacyPolicyAndTermsSheets() {
+        composeRule.setContent {
+            MorselTheme(dynamicColor = false) {
+                OnboardingScreen(
+                    uiState = OnboardingUiState(isReplay = false),
+                    callbacks = OnboardingCallbacks()
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Privacy policy").performScrollTo().performClick()
+        composeRule.onNodeWithText("Open on morsel.fyi").assertIsDisplayed()
+        composeRule.onNodeWithText("Close").performClick()
+
+        composeRule.onNodeWithText("Terms of service").performScrollTo().performClick()
+        composeRule.onNodeWithText("Open on morsel.fyi").assertIsDisplayed()
+        composeRule.onNodeWithText("Close").performClick()
     }
 }

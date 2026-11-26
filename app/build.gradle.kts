@@ -2,6 +2,14 @@ import com.android.build.api.artifact.SingleArtifact
 import java.io.StringReader
 import java.util.Properties
 import javax.xml.parsers.DocumentBuilderFactory
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
 import org.w3c.dom.Element
 
 plugins {
@@ -187,7 +195,38 @@ dependencies {
     androidTestImplementation(libs.kotlinx.coroutines.test)
 }
 
+abstract class SyncLegalAssetsTask : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val privacyPolicyFile: RegularFileProperty
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val termsOfServiceFile: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun sync() {
+        val legalDir = outputDir.dir("legal").get().asFile
+        legalDir.mkdirs()
+        privacyPolicyFile.get().asFile.copyTo(legalDir.resolve("PRIVACY.md"), overwrite = true)
+        termsOfServiceFile.get().asFile.copyTo(legalDir.resolve("TERMS.md"), overwrite = true)
+    }
+}
+
 androidComponents {
+    onVariants { variant ->
+        val taskName = "sync${variant.name.replaceFirstChar { it.uppercase() }}LegalAssets"
+        val syncLegalAssets = tasks.register<SyncLegalAssetsTask>(taskName) {
+            privacyPolicyFile.set(rootProject.layout.projectDirectory.file("PRIVACY.md"))
+            termsOfServiceFile.set(rootProject.layout.projectDirectory.file("TERMS.md"))
+            outputDir.set(layout.buildDirectory.dir("generated/legalAssets/${variant.name}"))
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(syncLegalAssets, SyncLegalAssetsTask::outputDir)
+    }
+
     onVariants(selector().withBuildType("release")) { variant ->
         tasks.register("verifyReleaseManifestPrivacy") {
             group = "verification"
