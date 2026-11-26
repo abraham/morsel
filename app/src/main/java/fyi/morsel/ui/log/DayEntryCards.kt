@@ -68,10 +68,10 @@ import fyi.morsel.data.ItemType
 import fyi.morsel.data.LocationSource
 import fyi.morsel.data.LogEntry
 import fyi.morsel.data.LogItem
-import fyi.morsel.data.Origin
 import fyi.morsel.data.PlannedEntry
 import fyi.morsel.data.PlannedEntryItem
 import fyi.morsel.data.PlannedEntryStatus
+import fyi.morsel.data.Preparation
 import fyi.morsel.data.balance.ParsedItemBalance
 import fyi.morsel.data.balance.PlateCategory
 import fyi.morsel.data.balance.SlotBalanceStatus
@@ -634,7 +634,7 @@ private fun EntryTopRail(
 
 @Composable
 private fun SingleItemBody(item: LogItem, parsedItem: ParsedItemBalance?, imageLoader: ImageLoader?) {
-    val originLabel = item.origin?.let { stringResource(it.labelRes()) }
+    val preparationLabel = item.preparation?.let { stringResource(it.labelRes()) }
     val firstPhoto = item.photos.firstOrNull()
 
     Row(
@@ -654,8 +654,8 @@ private fun SingleItemBody(item: LogItem, parsedItem: ParsedItemBalance?, imageL
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis
             )
-            if (originLabel != null) {
-                OriginPill(label = originLabel)
+            if (preparationLabel != null) {
+                PreparationPill(label = preparationLabel)
             }
         }
 
@@ -674,7 +674,7 @@ private fun SingleItemBody(item: LogItem, parsedItem: ParsedItemBalance?, imageL
 
 @Composable
 private fun MultiItemChildRow(item: LogItem, parsedItem: ParsedItemBalance?, imageLoader: ImageLoader?) {
-    val originLabel = item.origin?.let { stringResource(it.labelRes()) }
+    val preparationLabel = item.preparation?.let { stringResource(it.labelRes()) }
     val firstPhoto = item.photos.firstOrNull()
 
     Row(
@@ -701,8 +701,8 @@ private fun MultiItemChildRow(item: LogItem, parsedItem: ParsedItemBalance?, ima
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis
             )
-            if (originLabel != null) {
-                OriginPill(label = originLabel)
+            if (preparationLabel != null) {
+                PreparationPill(label = preparationLabel)
             }
         }
 
@@ -808,7 +808,7 @@ private fun ItemTypeBadge(itemType: ItemType, badgeSize: Dp, iconSize: Dp, modif
 }
 
 @Composable
-private fun OriginPill(label: String, modifier: Modifier = Modifier) {
+private fun PreparationPill(label: String, modifier: Modifier = Modifier) {
     Surface(
         shape = MaterialTheme.shapes.extraSmall,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -912,7 +912,7 @@ private fun DayEntryCardsPreview() {
                 entryId = 1L,
                 position = 0,
                 type = ItemType.DRINK,
-                origin = Origin.TAKEOUT,
+                preparation = Preparation.TAKEOUT,
                 description = "Oat milk cortado",
                 createdAt = now,
                 updatedAt = now,
@@ -935,7 +935,7 @@ private fun DayEntryCardsPreview() {
                 entryId = 2L,
                 position = 0,
                 type = ItemType.FOOD,
-                origin = Origin.HOMEMADE,
+                preparation = Preparation.HOMEMADE,
                 description = "Sourdough avocado toast with poached egg and chili flakes",
                 createdAt = now,
                 updatedAt = now,
@@ -962,7 +962,7 @@ private fun DayEntryCardsPreview() {
                 entryId = 3L,
                 position = 0,
                 type = ItemType.FOOD,
-                origin = Origin.HOMEMADE,
+                preparation = Preparation.HOMEMADE,
                 description = "Granola with Greek yogurt and berries",
                 createdAt = now,
                 updatedAt = now,
@@ -974,7 +974,7 @@ private fun DayEntryCardsPreview() {
                 entryId = 3L,
                 position = 1,
                 type = ItemType.DRINK,
-                origin = Origin.TAKEOUT,
+                preparation = Preparation.TAKEOUT,
                 description = "Iced matcha latte",
                 createdAt = now,
                 updatedAt = now,

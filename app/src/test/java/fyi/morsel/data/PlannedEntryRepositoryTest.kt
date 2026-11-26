@@ -258,7 +258,7 @@ class PlannedEntryRepositoryTest {
             items = listOf(
                 NewItemInput(
                     type = ItemType.FOOD,
-                    origin = Origin.TAKEOUT,
+                    preparation = Preparation.TAKEOUT,
                     description = "Harvest bowl",
                     photoFileNames = listOf("bowl.enc")
                 )

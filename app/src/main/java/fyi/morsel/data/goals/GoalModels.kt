@@ -3,7 +3,7 @@ package fyi.morsel.data.goals
 import androidx.annotation.Keep
 import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.ItemType
-import fyi.morsel.data.Origin
+import fyi.morsel.data.Preparation
 import fyi.morsel.data.balance.PlateCategory
 import java.time.Instant
 import java.time.LocalDate
@@ -73,7 +73,7 @@ data class PlateBalanceGoalSpec(val ruleType: PlateBalanceGoalRuleType, val cate
 
 @Keep
 enum class GoalCategory {
-    ORIGIN,
+    PREPARATION,
     MEAL_SLOT_CONSISTENCY,
     EATING_WINDOW,
     KEYWORD_FREQUENCY,
@@ -82,7 +82,7 @@ enum class GoalCategory {
     PLATE_BALANCE;
 
     fun allowedUnits(): List<GoalTargetUnit> = when (this) {
-        ORIGIN -> listOf(GoalTargetUnit.ENTRIES, GoalTargetUnit.ITEMS, GoalTargetUnit.DAYS)
+        PREPARATION -> listOf(GoalTargetUnit.ENTRIES, GoalTargetUnit.ITEMS, GoalTargetUnit.DAYS)
         MEAL_SLOT_CONSISTENCY -> listOf(GoalTargetUnit.DAYS)
         EATING_WINDOW -> listOf(GoalTargetUnit.DAYS)
         KEYWORD_FREQUENCY -> listOf(GoalTargetUnit.ITEMS, GoalTargetUnit.ENTRIES, GoalTargetUnit.DAYS)
@@ -141,7 +141,7 @@ data class Goal(
     val targetCount: Int,
     val targetUnit: GoalTargetUnit,
     val period: GoalPeriod,
-    val origins: Set<Origin> = emptySet(),
+    val preparations: Set<Preparation> = emptySet(),
     val slot: EntrySlot? = null,
     val maxDriftMinutes: Int? = null,
     val cutoffMinute: Int? = null,
@@ -167,7 +167,7 @@ data class GoalInput(
     val targetCount: Int,
     val targetUnit: GoalTargetUnit = category.defaultUnit(),
     val period: GoalPeriod = GoalPeriod.WEEKLY,
-    val origins: Set<Origin> = emptySet(),
+    val preparations: Set<Preparation> = emptySet(),
     val slot: EntrySlot? = null,
     val maxDriftMinutes: Int? = null,
     val cutoffMinute: Int? = null,
@@ -189,7 +189,7 @@ data class GoalPeriodEvaluation(
     val remainingDays: Int,
     val isCurrentPeriod: Boolean,
     val status: GoalPeriodStatus,
-    val untaggedOriginCount: Int = 0
+    val untaggedPreparationCount: Int = 0
 )
 
 data class GoalEvaluation(
@@ -224,12 +224,12 @@ object GoalStarterTemplates {
             input = { today ->
                 GoalInput(
                     title = "Eat out at most twice per week",
-                    category = GoalCategory.ORIGIN,
+                    category = GoalCategory.PREPARATION,
                     operator = GoalOperator.AT_MOST,
                     targetCount = 2,
                     targetUnit = GoalTargetUnit.ENTRIES,
                     period = GoalPeriod.WEEKLY,
-                    origins = setOf(Origin.DINING_OUT, Origin.TAKEOUT),
+                    preparations = setOf(Preparation.DINING_OUT, Preparation.TAKEOUT),
                     startDate = today
                 )
             }
@@ -240,12 +240,12 @@ object GoalStarterTemplates {
             input = { today ->
                 GoalInput(
                     title = "Home made meals at least 10 times per week",
-                    category = GoalCategory.ORIGIN,
+                    category = GoalCategory.PREPARATION,
                     operator = GoalOperator.AT_LEAST,
                     targetCount = 10,
                     targetUnit = GoalTargetUnit.ENTRIES,
                     period = GoalPeriod.WEEKLY,
-                    origins = setOf(Origin.HOMEMADE),
+                    preparations = setOf(Preparation.HOMEMADE),
                     startDate = today
                 )
             }
@@ -363,7 +363,7 @@ object GoalTitleGenerator {
         targetCount: Int,
         targetUnit: GoalTargetUnit,
         period: GoalPeriod,
-        origins: Set<Origin> = emptySet(),
+        preparations: Set<Preparation> = emptySet(),
         slot: EntrySlot? = null,
         cutoffMinute: Int? = null,
         maxWindowMinutes: Int? = null,
@@ -375,16 +375,17 @@ object GoalTitleGenerator {
         val countAndUnit = formatCountAndUnit(targetCount, targetUnit)
 
         return when (category) {
-            GoalCategory.ORIGIN -> {
+            GoalCategory.PREPARATION -> {
                 val subject = when {
-                    origins == setOf(Origin.DINING_OUT) || origins == setOf(Origin.DINING_OUT, Origin.TAKEOUT) ->
+                    preparations == setOf(Preparation.DINING_OUT) ||
+                        preparations == setOf(Preparation.DINING_OUT, Preparation.TAKEOUT) ->
                         "Eat out"
 
-                    origins == setOf(Origin.TAKEOUT) -> "Get takeout"
+                    preparations == setOf(Preparation.TAKEOUT) -> "Get takeout"
 
-                    origins == setOf(Origin.HOMEMADE) -> "Home made meals"
+                    preparations == setOf(Preparation.HOMEMADE) -> "Home made meals"
 
-                    origins == setOf(Origin.PRE_MADE) -> "Pre-made meals"
+                    preparations == setOf(Preparation.PRE_MADE) -> "Pre-made meals"
 
                     else -> "Tagged meals"
                 }

@@ -7,10 +7,10 @@ import fyi.morsel.data.FakeEntryDao
 import fyi.morsel.data.FakePlannedEntryDao
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.MutableClock
-import fyi.morsel.data.Origin
 import fyi.morsel.data.PlannedEntryRepository
 import fyi.morsel.data.PlannedEntryStatus
 import fyi.morsel.data.PlannedItemInput
+import fyi.morsel.data.Preparation
 import fyi.morsel.data.RecordingTransactionRunner
 import fyi.morsel.ui.MainDispatcherRule
 import java.time.Instant
@@ -136,7 +136,7 @@ class EditorViewModelPlanningTest {
 
         assertFalse(vm.uiState.value.hasUnsavedChanges)
         vm.onDescriptionChange("Roasted chicken grain bowl", itemIndex = 0)
-        vm.onOriginChange(Origin.HOMEMADE, itemIndex = 0)
+        vm.onPreparationChange(Preparation.HOMEMADE, itemIndex = 0)
         assertTrue(vm.uiState.value.hasUnsavedChanges)
 
         vm.save()
@@ -148,7 +148,7 @@ class EditorViewModelPlanningTest {
         assertEquals(false, updatedPlan.loggedAsPlanned)
         val loggedEntry = entryRepository.getEntry(updatedPlan.loggedEntryId!!)!!
         assertEquals("Roasted chicken grain bowl", loggedEntry.items.single().description)
-        assertEquals(Origin.HOMEMADE, loggedEntry.items.single().origin)
+        assertEquals(Preparation.HOMEMADE, loggedEntry.items.single().preparation)
     }
 
     @Test

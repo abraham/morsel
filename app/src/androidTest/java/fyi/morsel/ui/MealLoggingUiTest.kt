@@ -27,8 +27,8 @@ import fyi.morsel.data.EntryRepository
 import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.NewItemInput
-import fyi.morsel.data.Origin
 import fyi.morsel.data.OsmElementType
+import fyi.morsel.data.Preparation
 import fyi.morsel.data.RoomTransactionRunner
 import fyi.morsel.data.SavedPlaceRepository
 import fyi.morsel.data.db.MorselDatabase
@@ -347,7 +347,7 @@ class MealLoggingUiTest {
 
         val savedEntry = runBlocking { repository.observeEntries().first().single() }
         assertEquals(EntrySlot.BREAKFAST, savedEntry.slot)
-        assertEquals(listOf(Origin.HOMEMADE, Origin.TAKEOUT), savedEntry.items.map { it.origin })
+        assertEquals(listOf(Preparation.HOMEMADE, Preparation.TAKEOUT), savedEntry.items.map { it.preparation })
     }
 
     @Test

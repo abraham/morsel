@@ -7,8 +7,8 @@ import fyi.morsel.data.ItemType
 import fyi.morsel.data.LocationSource
 import fyi.morsel.data.LogEntry
 import fyi.morsel.data.LogItem
-import fyi.morsel.data.Origin
 import fyi.morsel.data.OsmElementType
+import fyi.morsel.data.Preparation
 import fyi.morsel.data.SavedPlace
 import fyi.morsel.data.notifications.MealReminderConfig
 import fyi.morsel.data.notifications.MealReminderSchedule
@@ -390,14 +390,14 @@ class SignalsCalculatorTest {
                 consumedAt = today.minusDays(4).atTime(18, 0).atZone(utc).toInstant(),
                 itemTypes = listOf(ItemType.FOOD, ItemType.FOOD, ItemType.DRINK),
                 location = homeLoc,
-                origin = Origin.HOMEMADE
+                preparation = Preparation.HOMEMADE
             ),
-            foodEntry(today.minusDays(3), 8, 0, location = homeLoc, origin = Origin.HOMEMADE),
+            foodEntry(today.minusDays(3), 8, 0, location = homeLoc, preparation = Preparation.HOMEMADE),
             // Two visits to same OSM place (latest label "Blue Bottle Coffee" should be displayed).
-            drinkEntry(today.minusDays(2), 9, 0, location = cafeOsm1, origin = Origin.DINING_OUT),
-            drinkEntry(today.minusDays(1), 9, 0, location = cafeOsmRenamed, origin = Origin.DINING_OUT),
+            drinkEntry(today.minusDays(2), 9, 0, location = cafeOsm1, preparation = Preparation.DINING_OUT),
+            drinkEntry(today.minusDays(1), 9, 0, location = cafeOsmRenamed, preparation = Preparation.DINING_OUT),
             // Tie on count=2 between Home and Blue Bottle Coffee -> Blue Bottle Coffee is more recent!
-            foodEntry(today.minusDays(1), 12, 30, location = workLoc, origin = Origin.TAKEOUT),
+            foodEntry(today.minusDays(1), 12, 30, location = workLoc, preparation = Preparation.TAKEOUT),
             // Untagged entry.
             foodEntry(today, 12, 0, location = null)
         )
@@ -422,7 +422,7 @@ class SignalsCalculatorTest {
         assertEquals(3, homeSplit.otherCount)
         assertEquals(40, homeSplit.primaryPercent)
         assertEquals(60, homeSplit.otherPercent)
-        assertEquals(3, places.originMix.size)
+        assertEquals(3, places.preparationMix.size)
 
         // Without "Home" (neither logged nor saved), falls back to #1 most frequent place when >= 2 places exist.
         val noHomeEntries = listOf(
@@ -593,7 +593,7 @@ class SignalsCalculatorTest {
         withPhoto: Boolean = false,
         itemCount: Int = 1,
         location: EntryLocation? = null,
-        origin: Origin? = null,
+        preparation: Preparation? = null,
         createdDelayMinutes: Long = 0L
     ): LogEntry = makeEntry(
         consumedAt = date.atTime(hour, minute).atZone(zoneId).toInstant(),
@@ -601,7 +601,7 @@ class SignalsCalculatorTest {
         itemTypes = List(itemCount) { ItemType.FOOD },
         withPhoto = withPhoto,
         location = location,
-        origin = origin,
+        preparation = preparation,
         createdDelayMinutes = createdDelayMinutes
     )
 
@@ -612,13 +612,13 @@ class SignalsCalculatorTest {
         slot: EntrySlot? = null,
         zoneId: ZoneId = utc,
         location: EntryLocation? = null,
-        origin: Origin? = null
+        preparation: Preparation? = null
     ): LogEntry = makeEntry(
         consumedAt = date.atTime(hour, minute).atZone(zoneId).toInstant(),
         slot = slot,
         itemTypes = listOf(ItemType.DRINK),
         location = location,
-        origin = origin
+        preparation = preparation
     )
 
     private fun makeEntry(
@@ -627,7 +627,7 @@ class SignalsCalculatorTest {
         itemTypes: List<ItemType>,
         withPhoto: Boolean = false,
         location: EntryLocation? = null,
-        origin: Origin? = null,
+        preparation: Preparation? = null,
         createdDelayMinutes: Long = 0L
     ): LogEntry {
         val entryId = nextEntryId++
@@ -640,7 +640,7 @@ class SignalsCalculatorTest {
                 entryId = entryId,
                 position = index,
                 type = type,
-                origin = origin,
+                preparation = preparation,
                 description = "Item $itemId",
                 createdAt = createdAt,
                 updatedAt = createdAt,

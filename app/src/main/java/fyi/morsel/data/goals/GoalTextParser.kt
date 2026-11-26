@@ -2,8 +2,8 @@ package fyi.morsel.data.goals
 
 import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.ItemType
-import fyi.morsel.data.Origin
 import fyi.morsel.data.ParseConfidence
+import fyi.morsel.data.Preparation
 import fyi.morsel.data.parser.ItemTextPipeline
 import java.time.LocalDate
 import java.util.Locale
@@ -125,10 +125,10 @@ object GoalTextParser {
 
         val count = extractTargetCount(withoutDuration)
 
-        // 2. Origin goals ("eat out", "dining out", "takeout", "home made", "cook at home", "pre-made").
-        val origins = parseOrigins(withoutDuration)
-        if (origins.isNotEmpty()) {
-            val defaultOp = if (Origin.HOMEMADE in origins) GoalOperator.AT_LEAST else GoalOperator.AT_MOST
+        // 2. Preparation goals ("eat out", "dining out", "takeout", "home made", "cook at home", "pre-made").
+        val preparations = parsePreparations(withoutDuration)
+        if (preparations.isNotEmpty()) {
+            val defaultOp = if (Preparation.HOMEMADE in preparations) GoalOperator.AT_LEAST else GoalOperator.AT_MOST
             val operator = explicitOperator ?: defaultOp
             val resolvedCount = count ?: if (operator == GoalOperator.AT_MOST) 2 else 5
             val unit = when {
@@ -138,19 +138,19 @@ object GoalTextParser {
             }
             val input = GoalInput(
                 title = GoalTitleGenerator.generate(
-                    category = GoalCategory.ORIGIN,
+                    category = GoalCategory.PREPARATION,
                     operator = operator,
                     targetCount = resolvedCount,
                     targetUnit = unit,
                     period = resolvedPeriod,
-                    origins = origins
+                    preparations = preparations
                 ),
-                category = GoalCategory.ORIGIN,
+                category = GoalCategory.PREPARATION,
                 operator = operator,
                 targetCount = resolvedCount,
                 targetUnit = unit,
                 period = resolvedPeriod,
-                origins = origins,
+                preparations = preparations,
                 startDate = today,
                 endDate = endDate
             )
@@ -359,24 +359,24 @@ object GoalTextParser {
         return logicalMinute to null
     }
 
-    private fun parseOrigins(text: String): Set<Origin> = buildSet {
+    private fun parsePreparations(text: String): Set<Preparation> = buildSet {
         if (text.contains("eat out") || text.contains("eating out") || text.contains("dining out") ||
             text.contains("restaurant")
         ) {
-            add(Origin.DINING_OUT)
+            add(Preparation.DINING_OUT)
         }
         if (text.contains("takeout") || text.contains("take-out") || text.contains("take out") ||
             text.contains("delivery")
         ) {
-            add(Origin.TAKEOUT)
+            add(Preparation.TAKEOUT)
         }
         if (text.contains("home made") || text.contains("homemade") || text.contains("home-made") ||
             text.contains("cook at home") || text.contains("cooking at home")
         ) {
-            add(Origin.HOMEMADE)
+            add(Preparation.HOMEMADE)
         }
         if (text.contains("pre-made") || text.contains("premade") || text.contains("pre made")) {
-            add(Origin.PRE_MADE)
+            add(Preparation.PRE_MADE)
         }
     }
 

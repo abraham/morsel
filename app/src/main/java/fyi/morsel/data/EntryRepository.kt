@@ -79,7 +79,7 @@ class EntryRepository(
             ValidatedNewItem(
                 uuid = validateUuid(input.uuid ?: UUID.randomUUID().toString()),
                 type = input.type,
-                origin = input.origin,
+                preparation = input.preparation,
                 description = validateDescription(input.description),
                 photoFileNames = validatePhotoFileNames(input.photoFileNames)
             )
@@ -181,7 +181,7 @@ class EntryRepository(
                 id = input.id,
                 uuid = input.uuid?.let(::validateUuid),
                 type = input.type,
-                origin = input.origin,
+                preparation = input.preparation,
                 description = validateDescription(input.description),
                 photoFileNames = validatePhotoFileNames(input.photoFileNames)
             )
@@ -297,7 +297,7 @@ class EntryRepository(
                     loggedItems = validatedItems.map { item ->
                         NewItemInput(
                             type = item.type,
-                            origin = item.origin,
+                            preparation = item.preparation,
                             description = item.description,
                             photoFileNames = item.photoFileNames
                         )
@@ -340,7 +340,7 @@ class EntryRepository(
                     entryId = entryId,
                     position = startPosition + index,
                     type = item.type.name,
-                    origin = item.origin?.name,
+                    origin = item.preparation?.name,
                     description = item.description,
                     createdAt = nowMillis,
                     updatedAt = nowMillis
@@ -377,7 +377,7 @@ class EntryRepository(
                     existingItemWithPhotos.photos.associate { it.fileName to it.createdAt }
                 val existingOrder = existingItemWithPhotos.photos.sortedBy { it.position }.map { it.fileName }
                 val contentChanged = existingEntity.type != itemInput.type.name ||
-                    existingEntity.origin != itemInput.origin?.name ||
+                    existingEntity.origin != itemInput.preparation?.name ||
                     existingEntity.description != itemInput.description ||
                     existingOrder != itemInput.photoFileNames
                 entryDao.updateItem(
@@ -385,7 +385,7 @@ class EntryRepository(
                         entryId = targetEntryId,
                         position = position,
                         type = itemInput.type.name,
-                        origin = itemInput.origin?.name,
+                        origin = itemInput.preparation?.name,
                         description = itemInput.description,
                         updatedAt = if (contentChanged) nowMillis else existingEntity.updatedAt
                     )
@@ -412,7 +412,7 @@ class EntryRepository(
                         entryId = targetEntryId,
                         position = position,
                         type = itemInput.type.name,
-                        origin = itemInput.origin?.name,
+                        origin = itemInput.preparation?.name,
                         description = itemInput.description,
                         createdAt = nowMillis,
                         updatedAt = nowMillis
@@ -473,7 +473,7 @@ class EntryRepository(
         val validatedItem = ValidatedNewItem(
             uuid = validateUuid(item.uuid ?: UUID.randomUUID().toString()),
             type = item.type,
-            origin = item.origin,
+            preparation = item.preparation,
             description = validateDescription(item.description),
             photoFileNames = validatePhotoFileNames(item.photoFileNames)
         )
@@ -490,7 +490,7 @@ class EntryRepository(
                     entryId = entryId,
                     position = nextPosition,
                     type = validatedItem.type.name,
-                    origin = validatedItem.origin?.name,
+                    origin = validatedItem.preparation?.name,
                     description = validatedItem.description,
                     createdAt = nowMillis,
                     updatedAt = nowMillis
@@ -561,7 +561,7 @@ class EntryRepository(
                         entryId = entryId,
                         position = position,
                         type = item.type.name,
-                        origin = item.origin?.name,
+                        origin = item.preparation?.name,
                         description = validateDescription(item.description),
                         createdAt = item.createdAt.toEpochMilli(),
                         updatedAt = item.updatedAt.toEpochMilli()
@@ -635,7 +635,7 @@ class EntryRepository(
                     entryId = entity.entryId,
                     position = entity.position,
                     type = ItemType.valueOf(entity.type),
-                    origin = entity.origin?.let(Origin::valueOf),
+                    preparation = entity.origin?.let(Preparation::valueOf),
                     description = entity.description,
                     createdAt = Instant.ofEpochMilli(entity.createdAt),
                     updatedAt = Instant.ofEpochMilli(entity.updatedAt),
@@ -667,7 +667,7 @@ class EntryRepository(
     private data class ValidatedNewItem(
         val uuid: String,
         val type: ItemType,
-        val origin: Origin?,
+        val preparation: Preparation?,
         val description: String,
         val photoFileNames: List<String>
     )
@@ -676,7 +676,7 @@ class EntryRepository(
         val id: Long?,
         val uuid: String?,
         val type: ItemType,
-        val origin: Origin?,
+        val preparation: Preparation?,
         val description: String,
         val photoFileNames: List<String>
     )

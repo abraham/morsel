@@ -66,7 +66,7 @@ internal fun GoalEditorDestination(
             onTargetCountChange = viewModel::onTargetCountChange,
             onTargetUnitChange = viewModel::onTargetUnitChange,
             onPeriodChange = viewModel::onPeriodChange,
-            onToggleOrigin = viewModel::onToggleOrigin,
+            onTogglePreparation = viewModel::onTogglePreparation,
             onSlotChange = viewModel::onSlotChange,
             onMaxDriftMinutesChange = viewModel::onMaxDriftMinutesChange,
             onEatingWindowRuleTypeChange = viewModel::onEatingWindowRuleTypeChange,

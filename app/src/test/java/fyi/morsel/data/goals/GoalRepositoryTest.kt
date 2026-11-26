@@ -2,7 +2,7 @@ package fyi.morsel.data.goals
 
 import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.MutableClock
-import fyi.morsel.data.Origin
+import fyi.morsel.data.Preparation
 import fyi.morsel.data.RecordingTransactionRunner
 import java.time.Instant
 import java.time.LocalDate
@@ -27,12 +27,12 @@ class GoalRepositoryTest {
             GoalInput(
                 title = "Eat out at most twice per week",
                 motivationNote = "Cook more at home",
-                category = GoalCategory.ORIGIN,
+                category = GoalCategory.PREPARATION,
                 operator = GoalOperator.AT_MOST,
                 targetCount = 2,
                 targetUnit = GoalTargetUnit.ENTRIES,
                 period = GoalPeriod.WEEKLY,
-                origins = setOf(Origin.DINING_OUT, Origin.TAKEOUT),
+                preparations = setOf(Preparation.DINING_OUT, Preparation.TAKEOUT),
                 startDate = today,
                 pinnedToHome = true
             )
@@ -95,5 +95,32 @@ class GoalRepositoryTest {
         repo.restoreGoal(deleted!!)
         assertEquals(4, repo.observeAllGoals().first().size)
         assertEquals(3, repo.observeActiveGoalCount().first())
+    }
+
+    @Test
+    fun legacyOriginCategoryRow_deserializesIntoPreparationGoal() = runTest {
+        val dao = FakeGoalDao()
+        val now = Instant.parse("2026-11-22T12:00:00Z")
+        val repo = GoalRepository(dao, RecordingTransactionRunner(), MutableClock(now, ZoneOffset.UTC))
+
+        val legacyId = dao.insertGoal(
+            fyi.morsel.data.db.GoalEntity(
+                uuid = "00000000-0000-4000-b000-000000000099",
+                title = "Eat out at most twice per week",
+                category = "ORIGIN",
+                operator = GoalOperator.AT_MOST.name,
+                targetCount = 2,
+                targetUnit = GoalTargetUnit.ENTRIES.name,
+                period = GoalPeriod.WEEKLY.name,
+                originsCsv = "DINING_OUT,TAKEOUT",
+                startDate = "2026-11-22",
+                createdAt = now.toEpochMilli(),
+                updatedAt = now.toEpochMilli()
+            )
+        )
+
+        val loaded = repo.getGoal(legacyId)!!
+        assertEquals(GoalCategory.PREPARATION, loaded.category)
+        assertEquals(setOf(Preparation.DINING_OUT, Preparation.TAKEOUT), loaded.preparations)
     }
 }

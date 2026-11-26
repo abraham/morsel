@@ -86,10 +86,10 @@ class EditorScreenTest {
                                     }
                                 )
                             },
-                            onOriginChange = { idx, origin ->
+                            onPreparationChange = { idx, preparation ->
                                 uiState = uiState.copy(
                                     items = uiState.items.mapIndexed { i, it ->
-                                        if (i == idx) it.copy(origin = origin) else it
+                                        if (i == idx) it.copy(preparation = preparation) else it
                                     }
                                 )
                             },
@@ -358,7 +358,9 @@ class EditorScreenTest {
                         callbacks = EditorCallbacks(
                             onSlotChange = viewModel::onSlotChange,
                             onItemTypeChange = { idx, type -> viewModel.onItemTypeChange(type, idx) },
-                            onOriginChange = { idx, origin -> viewModel.onOriginChange(origin, idx) },
+                            onPreparationChange = { idx, preparation ->
+                                viewModel.onPreparationChange(preparation, idx)
+                            },
                             onDescriptionChange = { idx, text -> viewModel.onDescriptionChange(text, idx) },
                             onConsumedAtChange = viewModel::onConsumedAtChange,
                             onRemovePhoto = { idx, file -> viewModel.onRemovePhoto(file, idx) },

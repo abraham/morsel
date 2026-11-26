@@ -1,8 +1,8 @@
 package fyi.morsel.data.signals
 
 import fyi.morsel.data.EntrySlot
-import fyi.morsel.data.Origin
 import fyi.morsel.data.PlaceKey
+import fyi.morsel.data.Preparation
 import fyi.morsel.data.balance.PlateSection
 import java.time.Instant
 import java.time.LocalDate
@@ -138,7 +138,7 @@ data class PrimaryPlaceSplit(
     val otherPercent: Int
 )
 
-data class OriginShare(val origin: Origin, val count: Int, val sharePercent: Int)
+data class PreparationShare(val preparation: Preparation, val count: Int, val sharePercent: Int)
 
 data class PlacesHabitsSignal(
     val totalEntries: Int,
@@ -146,7 +146,7 @@ data class PlacesHabitsSignal(
     val taggedPercent: Int,
     val topPlaces: List<PlaceHabitSummary>,
     val primaryPlaceSplit: PrimaryPlaceSplit?,
-    val originMix: List<OriginShare>
+    val preparationMix: List<PreparationShare>
 )
 
 data class LogTimelinessSummary(

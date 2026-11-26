@@ -2,7 +2,7 @@ package fyi.morsel.data.goals
 
 import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.ItemType
-import fyi.morsel.data.Origin
+import fyi.morsel.data.Preparation
 import fyi.morsel.data.TransactionRunner
 import fyi.morsel.data.db.GoalDao
 import fyi.morsel.data.db.GoalEntity
@@ -136,7 +136,7 @@ class GoalRepository(
             targetCount = goal.targetCount,
             targetUnit = goal.targetUnit.name,
             period = goal.period.name,
-            originsCsv = encodeOrigins(goal.origins),
+            originsCsv = encodePreparations(goal.preparations),
             slotId = goal.slot?.name,
             maxDriftMinutes = goal.maxDriftMinutes,
             cutoffMinute = goal.cutoffMinute,
@@ -173,7 +173,7 @@ class GoalRepository(
             "Goal endDate must not precede startDate"
         }
 
-        val origins = if (input.category == GoalCategory.ORIGIN) input.origins else emptySet()
+        val preparations = if (input.category == GoalCategory.PREPARATION) input.preparations else emptySet()
         val slot = if (input.category == GoalCategory.MEAL_SLOT_CONSISTENCY ||
             input.category == GoalCategory.PLATE_BALANCE
         ) {
@@ -203,7 +203,7 @@ class GoalRepository(
         } else {
             null
         }
-        val itemTypeFilter = if (input.category == GoalCategory.ORIGIN ||
+        val itemTypeFilter = if (input.category == GoalCategory.PREPARATION ||
             input.category == GoalCategory.KEYWORD_FREQUENCY
         ) {
             input.itemTypeFilter
@@ -219,7 +219,9 @@ class GoalRepository(
         }
 
         when (input.category) {
-            GoalCategory.ORIGIN -> require(origins.isNotEmpty()) { "ORIGIN goal requires at least one origin" }
+            GoalCategory.PREPARATION -> require(preparations.isNotEmpty()) {
+                "PREPARATION goal requires at least one preparation"
+            }
 
             GoalCategory.MEAL_SLOT_CONSISTENCY -> require(slot != null) { "MEAL_SLOT_CONSISTENCY requires a slot" }
 
@@ -248,7 +250,7 @@ class GoalRepository(
         return input.copy(
             title = title,
             motivationNote = motivation,
-            origins = origins,
+            preparations = preparations,
             slot = slot,
             maxDriftMinutes = maxDrift,
             cutoffMinute = cutoffMinute,
@@ -286,7 +288,7 @@ private fun GoalInput.toEntity(
     targetCount = targetCount,
     targetUnit = targetUnit.name,
     period = period.name,
-    originsCsv = encodeOrigins(origins),
+    originsCsv = encodePreparations(preparations),
     slotId = slot?.name,
     maxDriftMinutes = maxDriftMinutes,
     cutoffMinute = cutoffMinute,
@@ -302,21 +304,25 @@ private fun GoalInput.toEntity(
     updatedAt = updatedAt
 )
 
-private fun encodeOrigins(origins: Set<Origin>): String? = origins
+private fun encodePreparations(preparations: Set<Preparation>): String? = preparations
     .takeIf { it.isNotEmpty() }
     ?.map { it.name }
     ?.sorted()
     ?.joinToString(",")
 
-private fun decodeOrigins(csv: String?): Set<Origin> {
+private fun decodePreparations(csv: String?): Set<Preparation> {
     if (csv.isNullOrBlank()) return emptySet()
     return csv.split(",")
-        .mapNotNull { token -> enumValueOfOrNull<Origin>(token.trim()) }
+        .mapNotNull { token -> enumValueOfOrNull<Preparation>(token.trim()) }
         .toSet()
 }
 
 private fun GoalEntity.toDomainOrNull(): Goal? {
-    val parsedCategory = enumValueOfOrNull<GoalCategory>(category) ?: return null
+    val parsedCategory = if (category == "ORIGIN") {
+        GoalCategory.PREPARATION
+    } else {
+        enumValueOfOrNull<GoalCategory>(category)
+    } ?: return null
     val parsedOperator = enumValueOfOrNull<GoalOperator>(operator) ?: return null
     val parsedUnit = enumValueOfOrNull<GoalTargetUnit>(targetUnit) ?: return null
     val parsedPeriod = enumValueOfOrNull<GoalPeriod>(period) ?: return null
@@ -334,7 +340,7 @@ private fun GoalEntity.toDomainOrNull(): Goal? {
         targetCount = targetCount,
         targetUnit = parsedUnit,
         period = parsedPeriod,
-        origins = decodeOrigins(originsCsv),
+        preparations = decodePreparations(originsCsv),
         slot = slotId?.let { enumValueOfOrNull<EntrySlot>(it) },
         maxDriftMinutes = maxDriftMinutes,
         cutoffMinute = cutoffMinute,

@@ -4,7 +4,7 @@ import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import fyi.morsel.R
 import fyi.morsel.data.EntrySlot
-import fyi.morsel.data.Origin
+import fyi.morsel.data.Preparation
 
 @StringRes
 fun EntrySlot.labelRes(): Int = when (this) {
@@ -25,9 +25,9 @@ fun EntrySlot.countPluralsRes(): Int = when (this) {
 }
 
 @StringRes
-fun Origin.labelRes(): Int = when (this) {
-    Origin.HOMEMADE -> R.string.origin_homemade
-    Origin.PRE_MADE -> R.string.origin_pre_made
-    Origin.TAKEOUT -> R.string.origin_takeout
-    Origin.DINING_OUT -> R.string.origin_dining_out
+fun Preparation.labelRes(): Int = when (this) {
+    Preparation.HOMEMADE -> R.string.preparation_homemade
+    Preparation.PRE_MADE -> R.string.preparation_pre_made
+    Preparation.TAKEOUT -> R.string.preparation_takeout
+    Preparation.DINING_OUT -> R.string.preparation_dining_out
 }

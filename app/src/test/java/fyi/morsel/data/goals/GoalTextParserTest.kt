@@ -2,8 +2,8 @@ package fyi.morsel.data.goals
 
 import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.ItemType
-import fyi.morsel.data.Origin
 import fyi.morsel.data.ParseConfidence
+import fyi.morsel.data.Preparation
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -16,8 +16,8 @@ class GoalTextParserTest {
     fun parsesAllSpecExamplesDeterministically() {
         val eatOut = GoalTextParser.parse("eat out at most twice per week", today)
         assertEquals(ParseConfidence.HIGH, eatOut.confidence)
-        assertEquals(GoalCategory.ORIGIN, eatOut.input.category)
-        assertEquals(setOf(Origin.DINING_OUT), eatOut.input.origins)
+        assertEquals(GoalCategory.PREPARATION, eatOut.input.category)
+        assertEquals(setOf(Preparation.DINING_OUT), eatOut.input.preparations)
         assertEquals(GoalOperator.AT_MOST, eatOut.input.operator)
         assertEquals(2, eatOut.input.targetCount)
         assertEquals(GoalTargetUnit.ENTRIES, eatOut.input.targetUnit)
@@ -25,13 +25,13 @@ class GoalTextParserTest {
 
         val takeout = GoalTextParser.parse("takeout max 1 time a week", today)
         assertEquals(ParseConfidence.HIGH, takeout.confidence)
-        assertEquals(setOf(Origin.TAKEOUT), takeout.input.origins)
+        assertEquals(setOf(Preparation.TAKEOUT), takeout.input.preparations)
         assertEquals(GoalOperator.AT_MOST, takeout.input.operator)
         assertEquals(1, takeout.input.targetCount)
 
         val homemade = GoalTextParser.parse("home made meals at least 10 times a week", today)
         assertEquals(ParseConfidence.HIGH, homemade.confidence)
-        assertEquals(setOf(Origin.HOMEMADE), homemade.input.origins)
+        assertEquals(setOf(Preparation.HOMEMADE), homemade.input.preparations)
         assertEquals(GoalOperator.AT_LEAST, homemade.input.operator)
         assertEquals(10, homemade.input.targetCount)
 

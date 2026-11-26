@@ -5,10 +5,10 @@ import fyi.morsel.data.ItemPhoto
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.LogEntry
 import fyi.morsel.data.LogItem
-import fyi.morsel.data.Origin
 import fyi.morsel.data.PlannedEntry
 import fyi.morsel.data.PlannedEntryItem
 import fyi.morsel.data.PlannedEntryStatus
+import fyi.morsel.data.Preparation
 import fyi.morsel.data.notifications.MealReminderSchedule
 import java.time.Instant
 import java.time.LocalDate
@@ -32,14 +32,14 @@ class GoalsEvaluatorTest {
     private var nextId = 1L
 
     @Test
-    fun originGoal_countsEntriesVsItemsExcludesUntaggedAndReportsUntaggedHint() {
+    fun preparationGoal_countsEntriesVsItemsExcludesUntaggedAndReportsUntaggedHint() {
         val goalEntries = goal(
-            category = GoalCategory.ORIGIN,
+            category = GoalCategory.PREPARATION,
             operator = GoalOperator.AT_MOST,
             targetCount = 2,
             targetUnit = GoalTargetUnit.ENTRIES,
             period = GoalPeriod.WEEKLY,
-            origins = setOf(Origin.DINING_OUT),
+            preparations = setOf(Preparation.DINING_OUT),
             startDate = LocalDate.of(2026, 11, 1)
         )
         val entries = listOf(
@@ -49,8 +49,8 @@ class GoalsEvaluatorTest {
                 19,
                 0,
                 items = listOf(
-                    ItemSpec(ItemType.FOOD, "Pasta", Origin.DINING_OUT),
-                    ItemSpec(ItemType.DRINK, "Wine", Origin.DINING_OUT)
+                    ItemSpec(ItemType.FOOD, "Pasta", Preparation.DINING_OUT),
+                    ItemSpec(ItemType.DRINK, "Wine", Preparation.DINING_OUT)
                 )
             ),
             // Mixed HOMEMADE + DINING_OUT -> matches {DINING_OUT}.
@@ -59,8 +59,8 @@ class GoalsEvaluatorTest {
                 12,
                 30,
                 items = listOf(
-                    ItemSpec(ItemType.FOOD, "Salad", Origin.HOMEMADE),
-                    ItemSpec(ItemType.FOOD, "Soup", Origin.DINING_OUT)
+                    ItemSpec(ItemType.FOOD, "Salad", Preparation.HOMEMADE),
+                    ItemSpec(ItemType.FOOD, "Soup", Preparation.DINING_OUT)
                 )
             ),
             // Takeout does not match {DINING_OUT}, does not count as untagged.
@@ -68,9 +68,9 @@ class GoalsEvaluatorTest {
                 LocalDate.of(2026, 11, 18),
                 13,
                 0,
-                items = listOf(ItemSpec(ItemType.FOOD, "Burrito", Origin.TAKEOUT))
+                items = listOf(ItemSpec(ItemType.FOOD, "Burrito", Preparation.TAKEOUT))
             ),
-            // Untagged entry -> does NOT match, increments untaggedOriginCount hint.
+            // Untagged entry -> does NOT match, increments untaggedPreparationCount hint.
             entry(
                 LocalDate.of(2026, 11, 18),
                 8,
@@ -82,10 +82,11 @@ class GoalsEvaluatorTest {
         val evalAtLimit = evaluate(goalEntries, entries)
         assertEquals(2, evalAtLimit.currentPeriod.actualCount)
         assertEquals(GoalPeriodStatus.AT_LIMIT, evalAtLimit.currentPeriod.status)
-        assertEquals(1, evalAtLimit.currentPeriod.untaggedOriginCount)
+        assertEquals(1, evalAtLimit.currentPeriod.untaggedPreparationCount)
 
-        // Adding Takeout to origins pushes actualCount to 3 -> OVER_LIMIT.
-        val evalOverLimit = evaluate(goalEntries.copy(origins = setOf(Origin.DINING_OUT, Origin.TAKEOUT)), entries)
+        // Adding Takeout to preparations pushes actualCount to 3 -> OVER_LIMIT.
+        val evalOverLimit =
+            evaluate(goalEntries.copy(preparations = setOf(Preparation.DINING_OUT, Preparation.TAKEOUT)), entries)
         assertEquals(3, evalOverLimit.currentPeriod.actualCount)
         assertEquals(GoalPeriodStatus.OVER_LIMIT, evalOverLimit.currentPeriod.status)
 
@@ -232,12 +233,12 @@ class GoalsEvaluatorTest {
         // Baseline requires >= 7 active days in the past 28 days.
         val input = GoalInput(
             title = "Dining out",
-            category = GoalCategory.ORIGIN,
+            category = GoalCategory.PREPARATION,
             operator = GoalOperator.AT_MOST,
             targetCount = 2,
             targetUnit = GoalTargetUnit.ENTRIES,
             period = GoalPeriod.WEEKLY,
-            origins = setOf(Origin.DINING_OUT),
+            preparations = setOf(Preparation.DINING_OUT),
             startDate = wednesday
         )
         assertNull(
@@ -255,7 +256,7 @@ class GoalsEvaluatorTest {
                 wednesday.minusDays(offset),
                 12,
                 0,
-                items = listOf(ItemSpec(ItemType.FOOD, "Meal", Origin.DINING_OUT))
+                items = listOf(ItemSpec(ItemType.FOOD, "Meal", Preparation.DINING_OUT))
             )
         }
         val baseline = GoalsEvaluator.computeBaseline(
@@ -369,7 +370,7 @@ class GoalsEvaluatorTest {
         assertEquals(0, evaluate(teaGoal, entries).currentPeriod.actualCount)
     }
 
-    private data class ItemSpec(val type: ItemType, val description: String, val origin: Origin? = null)
+    private data class ItemSpec(val type: ItemType, val description: String, val preparation: Preparation? = null)
 
     private fun evaluate(
         goal: Goal,
@@ -392,7 +393,7 @@ class GoalsEvaluatorTest {
         targetCount: Int,
         targetUnit: GoalTargetUnit,
         period: GoalPeriod,
-        origins: Set<Origin> = emptySet(),
+        preparations: Set<Preparation> = emptySet(),
         slot: EntrySlot? = null,
         maxDriftMinutes: Int? = null,
         cutoffMinute: Int? = null,
@@ -409,7 +410,7 @@ class GoalsEvaluatorTest {
         targetCount = targetCount,
         targetUnit = targetUnit,
         period = period,
-        origins = origins,
+        preparations = preparations,
         slot = slot,
         maxDriftMinutes = maxDriftMinutes,
         cutoffMinute = cutoffMinute,
@@ -447,7 +448,7 @@ class GoalsEvaluatorTest {
                     entryId = entryId,
                     position = idx,
                     type = spec.type,
-                    origin = spec.origin,
+                    preparation = spec.preparation,
                     description = spec.description,
                     createdAt = instant,
                     updatedAt = instant,

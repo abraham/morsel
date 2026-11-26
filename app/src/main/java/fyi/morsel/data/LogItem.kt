@@ -23,7 +23,7 @@ enum class ItemType {
 }
 
 @Keep
-enum class Origin {
+enum class Preparation {
     HOMEMADE,
     PRE_MADE,
     TAKEOUT,
@@ -84,7 +84,7 @@ data class LogItem(
     val entryId: Long,
     val position: Int,
     val type: ItemType,
-    val origin: Origin? = null,
+    val preparation: Preparation? = null,
     val description: String,
     val createdAt: Instant,
     val updatedAt: Instant,
@@ -107,7 +107,7 @@ data class SavedPlace(
 
 data class NewItemInput(
     val type: ItemType = ItemType.FOOD,
-    val origin: Origin? = null,
+    val preparation: Preparation? = null,
     val description: String,
     val photoFileNames: List<String> = emptyList(),
     val uuid: String? = null
@@ -116,7 +116,7 @@ data class NewItemInput(
 data class UpdateItemInput(
     val id: Long? = null,
     val type: ItemType = ItemType.FOOD,
-    val origin: Origin? = null,
+    val preparation: Preparation? = null,
     val description: String,
     val photoFileNames: List<String> = emptyList(),
     val uuid: String? = null
@@ -138,7 +138,7 @@ data class EntryDraft(
 data class EntryDraftItem(
     val itemId: Long? = null,
     val type: ItemType = ItemType.FOOD,
-    val origin: Origin? = null,
+    val preparation: Preparation? = null,
     val description: String = "",
     val photoFileNames: List<String> = emptyList()
 )

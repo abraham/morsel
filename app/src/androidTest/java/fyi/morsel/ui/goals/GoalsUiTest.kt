@@ -18,8 +18,8 @@ import fyi.morsel.AppDependencies
 import fyi.morsel.MorselApp
 import fyi.morsel.data.EntryRepository
 import fyi.morsel.data.NewItemInput
-import fyi.morsel.data.Origin
 import fyi.morsel.data.PlannedEntryRepository
+import fyi.morsel.data.Preparation
 import fyi.morsel.data.RoomTransactionRunner
 import fyi.morsel.data.db.MorselDatabase
 import fyi.morsel.data.goals.GoalCategory
@@ -139,10 +139,10 @@ class GoalsUiTest {
 
         runBlocking {
             entryRepository.createEntry(
-                items = listOf(NewItemInput(origin = Origin.DINING_OUT, description = "Ramen"))
+                items = listOf(NewItemInput(preparation = Preparation.DINING_OUT, description = "Ramen"))
             )
             entryRepository.createEntry(
-                items = listOf(NewItemInput(origin = Origin.TAKEOUT, description = "Burrito"))
+                items = listOf(NewItemInput(preparation = Preparation.TAKEOUT, description = "Burrito"))
             )
         }
 
@@ -244,12 +244,12 @@ class GoalsUiTest {
             goalRepository.createGoal(
                 GoalInput(
                     title = "Eat out at most twice per week",
-                    category = GoalCategory.ORIGIN,
+                    category = GoalCategory.PREPARATION,
                     operator = GoalOperator.AT_MOST,
                     targetCount = 2,
                     targetUnit = GoalTargetUnit.ENTRIES,
                     period = GoalPeriod.WEEKLY,
-                    origins = setOf(Origin.DINING_OUT, Origin.TAKEOUT),
+                    preparations = setOf(Preparation.DINING_OUT, Preparation.TAKEOUT),
                     startDate = today
                 )
             )
@@ -289,12 +289,12 @@ class GoalsUiTest {
             goalRepository.createGoal(
                 GoalInput(
                     title = "Eat out at most twice per week",
-                    category = GoalCategory.ORIGIN,
+                    category = GoalCategory.PREPARATION,
                     operator = GoalOperator.AT_MOST,
                     targetCount = 2,
                     targetUnit = GoalTargetUnit.ENTRIES,
                     period = GoalPeriod.WEEKLY,
-                    origins = setOf(Origin.DINING_OUT, Origin.TAKEOUT),
+                    preparations = setOf(Preparation.DINING_OUT, Preparation.TAKEOUT),
                     startDate = today,
                     pinnedToHome = true
                 )

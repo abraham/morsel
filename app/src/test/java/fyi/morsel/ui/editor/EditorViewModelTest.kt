@@ -15,7 +15,7 @@ import fyi.morsel.data.ItemType
 import fyi.morsel.data.LocationSource
 import fyi.morsel.data.MutableClock
 import fyi.morsel.data.NewItemInput
-import fyi.morsel.data.Origin
+import fyi.morsel.data.Preparation
 import fyi.morsel.data.RecordingTransactionRunner
 import fyi.morsel.data.TransactionRunner
 import fyi.morsel.data.autocomplete.EmptyPersonalFoodHistorySource
@@ -112,7 +112,7 @@ class EditorViewModelTest {
 
         val customConsumedAt = Instant.parse("2026-11-21T16:30:00Z")
         viewModel.onSlotChange(EntrySlot.LUNCH)
-        viewModel.onOriginChange(Origin.HOMEMADE, itemIndex = 0)
+        viewModel.onPreparationChange(Preparation.HOMEMADE, itemIndex = 0)
         viewModel.onDescriptionChange("  Tacos al pastor  ", itemIndex = 0)
         viewModel.onConsumedAtChange(customConsumedAt)
         assertTrue(viewModel.uiState.value.canSave)
@@ -120,7 +120,7 @@ class EditorViewModelTest {
         // Adding a second blank item disables Save until filled.
         viewModel.onAddItem(ItemType.DRINK)
         assertFalse(viewModel.uiState.value.canSave)
-        viewModel.onOriginChange(Origin.TAKEOUT, itemIndex = 1)
+        viewModel.onPreparationChange(Preparation.TAKEOUT, itemIndex = 1)
         viewModel.onDescriptionChange("Horchata", itemIndex = 1)
         assertTrue(viewModel.uiState.value.canSave)
 
@@ -133,7 +133,7 @@ class EditorViewModelTest {
         assertEquals(EntrySlot.LUNCH, saved.slot)
         assertEquals(customConsumedAt, saved.consumedAt)
         assertEquals(listOf("Tacos al pastor", "Horchata"), saved.items.map { it.description })
-        assertEquals(listOf(Origin.HOMEMADE, Origin.TAKEOUT), saved.items.map { it.origin })
+        assertEquals(listOf(Preparation.HOMEMADE, Preparation.TAKEOUT), saved.items.map { it.preparation })
     }
 
     @Test
@@ -145,7 +145,7 @@ class EditorViewModelTest {
             items = listOf(
                 NewItemInput(
                     type = ItemType.DRINK,
-                    origin = Origin.DINING_OUT,
+                    preparation = Preparation.DINING_OUT,
                     description = "Original matcha",
                     photoFileNames = listOf("photo1.enc")
                 )
@@ -165,7 +165,7 @@ class EditorViewModelTest {
         assertFalse(viewModel.uiState.value.hasUnsavedChanges)
         assertEquals(EntrySlot.MORNING_SNACK, viewModel.uiState.value.slot)
         assertEquals(ItemType.DRINK, viewModel.uiState.value.primaryItem.itemType)
-        assertEquals(Origin.DINING_OUT, viewModel.uiState.value.primaryItem.origin)
+        assertEquals(Preparation.DINING_OUT, viewModel.uiState.value.primaryItem.preparation)
         assertEquals(location, viewModel.uiState.value.location)
         assertEquals("Original matcha", viewModel.uiState.value.primaryItem.description)
         assertEquals(createdAt, viewModel.uiState.value.createdAt)
@@ -180,7 +180,7 @@ class EditorViewModelTest {
         assertEquals(EntrySlot.MORNING_SNACK, updated.slot)
         assertEquals(location, updated.location)
         assertEquals(ItemType.DRINK, updated.items.single().type)
-        assertEquals(Origin.DINING_OUT, updated.items.single().origin)
+        assertEquals(Preparation.DINING_OUT, updated.items.single().preparation)
         assertEquals("Iced matcha", updated.items.single().description)
         assertEquals(createdAt, updated.createdAt)
         assertEquals(clock.instant(), updated.updatedAt)
@@ -376,7 +376,7 @@ class EditorViewModelTest {
         )
         original.onSlotChange(EntrySlot.DINNER)
         original.onItemTypeChange(ItemType.DRINK, itemIndex = 0)
-        original.onOriginChange(Origin.TAKEOUT, itemIndex = 0)
+        original.onPreparationChange(Preparation.TAKEOUT, itemIndex = 0)
         original.onDescriptionChange("Ramen broth", itemIndex = 0)
         original.onConsumedAtChange(consumedAt)
         original.onLocationChange(location)
@@ -402,7 +402,7 @@ class EditorViewModelTest {
         assertEquals(location, state.location)
         assertEquals(2, state.items.size)
         assertEquals(ItemType.DRINK, state.items[0].itemType)
-        assertEquals(Origin.TAKEOUT, state.items[0].origin)
+        assertEquals(Preparation.TAKEOUT, state.items[0].preparation)
         assertEquals("Ramen broth", state.items[0].description)
         assertEquals(listOf("picked.enc", "camera.enc"), state.items[0].photoFileNames)
         assertEquals("Gyoza", state.items[1].description)
@@ -643,7 +643,7 @@ class EditorViewModelTest {
             savedStateHandle = SavedStateHandle(),
             foodAutocompleteRepository = autocompleteRepo
         )
-        vm.onOriginChange(Origin.HOMEMADE, itemIndex = 0)
+        vm.onPreparationChange(Preparation.HOMEMADE, itemIndex = 0)
         vm.onItemFocusChanged(0, focused = true)
         vm.onDescriptionChange("gr yog", itemIndex = 0)
         advanceUntilIdle()
@@ -655,7 +655,7 @@ class EditorViewModelTest {
         advanceUntilIdle()
 
         assertEquals("Greek yogurt", vm.uiState.value.primaryItem.description)
-        assertEquals(Origin.HOMEMADE, vm.uiState.value.primaryItem.origin)
+        assertEquals(Preparation.HOMEMADE, vm.uiState.value.primaryItem.preparation)
         assertTrue(vm.uiState.value.autocompleteSuggestions.isEmpty())
         assertTrue(repository.observeEntries().first().isEmpty())
     }

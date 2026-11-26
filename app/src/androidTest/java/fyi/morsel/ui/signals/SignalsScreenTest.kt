@@ -28,7 +28,7 @@ import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.LocationSource
 import fyi.morsel.data.NewItemInput
-import fyi.morsel.data.Origin
+import fyi.morsel.data.Preparation
 import fyi.morsel.data.RoomTransactionRunner
 import fyi.morsel.data.SavedPlaceRepository
 import fyi.morsel.data.db.MorselDatabase
@@ -269,8 +269,8 @@ class SignalsScreenTest {
                 consumedAt = day.atTime(8, 15).atZone(utc).toInstant(),
                 location = home,
                 items = listOf(
-                    NewItemInput(type = ItemType.FOOD, origin = Origin.HOMEMADE, description = "Oatmeal"),
-                    NewItemInput(type = ItemType.DRINK, origin = Origin.HOMEMADE, description = "Coffee")
+                    NewItemInput(type = ItemType.FOOD, preparation = Preparation.HOMEMADE, description = "Oatmeal"),
+                    NewItemInput(type = ItemType.DRINK, preparation = Preparation.HOMEMADE, description = "Coffee")
                 )
             )
             entryRepository.createEntry(
@@ -278,8 +278,8 @@ class SignalsScreenTest {
                 consumedAt = day.atTime(12, 30).atZone(utc).toInstant(),
                 location = cafe,
                 items = listOf(
-                    NewItemInput(type = ItemType.FOOD, origin = Origin.DINING_OUT, description = "Sandwich"),
-                    NewItemInput(type = ItemType.DRINK, origin = Origin.DINING_OUT, description = "Iced tea")
+                    NewItemInput(type = ItemType.FOOD, preparation = Preparation.DINING_OUT, description = "Sandwich"),
+                    NewItemInput(type = ItemType.DRINK, preparation = Preparation.DINING_OUT, description = "Iced tea")
                 )
             )
             entryRepository.createEntry(
@@ -287,7 +287,7 @@ class SignalsScreenTest {
                 consumedAt = day.atTime(18, 45).atZone(utc).toInstant(),
                 location = home,
                 items = listOf(
-                    NewItemInput(type = ItemType.FOOD, origin = Origin.HOMEMADE, description = "Pasta")
+                    NewItemInput(type = ItemType.FOOD, preparation = Preparation.HOMEMADE, description = "Pasta")
                 )
             )
         }

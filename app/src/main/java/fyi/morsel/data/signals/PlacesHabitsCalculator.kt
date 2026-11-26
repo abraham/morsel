@@ -1,8 +1,8 @@
 package fyi.morsel.data.signals
 
 import fyi.morsel.data.LogEntry
-import fyi.morsel.data.Origin
 import fyi.morsel.data.PlaceKey
+import fyi.morsel.data.Preparation
 import fyi.morsel.data.SavedPlace
 import fyi.morsel.data.placeKey
 import java.time.Instant
@@ -96,19 +96,19 @@ internal object PlacesHabitsCalculator {
             null
         }
 
-        val originCounts = calendarEntries
+        val preparationCounts = calendarEntries
             .flatMap { it.entry.items }
-            .mapNotNull { it.origin }
+            .mapNotNull { it.preparation }
             .groupingBy { it }
             .eachCount()
             .entries
-            .sortedWith(compareByDescending<Map.Entry<Origin, Int>> { it.value }.thenBy { it.key.ordinal })
+            .sortedWith(compareByDescending<Map.Entry<Preparation, Int>> { it.value }.thenBy { it.key.ordinal })
 
-        val originMix = if (originCounts.isNotEmpty()) {
-            val shares = allocatePercentages(originCounts.map { it.value })
-            originCounts.mapIndexed { index, entry ->
-                OriginShare(
-                    origin = entry.key,
+        val preparationMix = if (preparationCounts.isNotEmpty()) {
+            val shares = allocatePercentages(preparationCounts.map { it.value })
+            preparationCounts.mapIndexed { index, entry ->
+                PreparationShare(
+                    preparation = entry.key,
                     count = entry.value,
                     sharePercent = shares[index]
                 )
@@ -123,7 +123,7 @@ internal object PlacesHabitsCalculator {
             taggedPercent = taggedPercent,
             topPlaces = topPlaces,
             primaryPlaceSplit = primarySplit,
-            originMix = originMix
+            preparationMix = preparationMix
         )
     }
 

@@ -74,8 +74,8 @@ import androidx.compose.ui.unit.dp
 import fyi.morsel.R
 import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.ItemType
-import fyi.morsel.data.Origin
 import fyi.morsel.data.ParseConfidence
+import fyi.morsel.data.Preparation
 import fyi.morsel.data.autocomplete.FoodAutocompleteSuggestion
 import fyi.morsel.data.balance.PlateCategory
 import fyi.morsel.data.goals.GoalCategory
@@ -111,7 +111,7 @@ data class GoalEditorCallbacks(
     val onTargetCountChange: (Int) -> Unit = {},
     val onTargetUnitChange: (GoalTargetUnit) -> Unit = {},
     val onPeriodChange: (GoalPeriod) -> Unit = {},
-    val onToggleOrigin: (Origin) -> Unit = {},
+    val onTogglePreparation: (Preparation) -> Unit = {},
     val onSlotChange: (EntrySlot) -> Unit = {},
     val onMaxDriftMinutesChange: (Int?) -> Unit = {},
     val onEatingWindowRuleTypeChange: (EatingWindowRuleType) -> Unit = {},
@@ -428,9 +428,9 @@ private fun SpecificCategorySection(uiState: GoalEditorUiState, callbacks: GoalE
         }
 
         when (uiState.category) {
-            GoalCategory.ORIGIN -> {
+            GoalCategory.PREPARATION -> {
                 Text(
-                    text = stringResource(R.string.goal_editor_origins_label),
+                    text = stringResource(R.string.goal_editor_preparations_label),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -438,11 +438,11 @@ private fun SpecificCategorySection(uiState: GoalEditorUiState, callbacks: GoalE
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Origin.entries.forEach { origin ->
+                    Preparation.entries.forEach { preparation ->
                         FilterChip(
-                            selected = origin in uiState.origins,
-                            onClick = { callbacks.onToggleOrigin(origin) },
-                            label = { Text(text = stringResource(origin.labelRes())) },
+                            selected = preparation in uiState.preparations,
+                            onClick = { callbacks.onTogglePreparation(preparation) },
+                            label = { Text(text = stringResource(preparation.labelRes())) },
                             modifier = Modifier.heightIn(min = 48.dp)
                         )
                     }
@@ -1167,7 +1167,7 @@ private fun SectionHeading(text: String) {
 }
 
 private fun GoalCategory.labelRes(): Int = when (this) {
-    GoalCategory.ORIGIN -> R.string.goal_category_origin
+    GoalCategory.PREPARATION -> R.string.goal_category_preparation
     GoalCategory.MEAL_SLOT_CONSISTENCY -> R.string.goal_category_meal_timing
     GoalCategory.EATING_WINDOW -> R.string.goal_category_eating_window
     GoalCategory.KEYWORD_FREQUENCY -> R.string.goal_category_keyword

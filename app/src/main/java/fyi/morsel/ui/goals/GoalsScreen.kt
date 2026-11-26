@@ -65,7 +65,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import fyi.morsel.R
-import fyi.morsel.data.Origin
+import fyi.morsel.data.Preparation
 import fyi.morsel.data.goals.Goal
 import fyi.morsel.data.goals.GoalCategory
 import fyi.morsel.data.goals.GoalEvaluation
@@ -423,17 +423,17 @@ private fun GoalProgressCard(
             strokeCap = StrokeCap.Round
         )
 
-        if (goal.category == GoalCategory.ORIGIN && goal.origins.isNotEmpty()) {
-            val originLabels = goal.origins
+        if (goal.category == GoalCategory.PREPARATION && goal.preparations.isNotEmpty()) {
+            val preparationLabels = goal.preparations
                 .sortedBy { it.ordinal }
                 .map { stringResource(it.labelRes()) }
                 .joinToString(", ")
             Text(
-                text = stringResource(R.string.goals_counts_origins, originLabels),
+                text = stringResource(R.string.goals_counts_preparations, preparationLabels),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            if (period.untaggedOriginCount > 0) {
+            if (period.untaggedPreparationCount > 0) {
                 val untaggedPluralsRes = if (goal.targetUnit == GoalTargetUnit.ITEMS) {
                     R.plurals.goals_untagged_items_count
                 } else {
@@ -441,8 +441,8 @@ private fun GoalProgressCard(
                 }
                 val untaggedLabel = pluralStringResource(
                     untaggedPluralsRes,
-                    period.untaggedOriginCount,
-                    period.untaggedOriginCount
+                    period.untaggedPreparationCount,
+                    period.untaggedPreparationCount
                 )
                 Text(
                     text = stringResource(R.string.goals_untagged_hint, untaggedLabel),
@@ -662,12 +662,12 @@ private fun GoalsScreenPopulatedPreview() {
         uuid = "00000000-0000-4000-b000-000000000001",
         title = "Eat out at most twice per week",
         motivationNote = "Cook more at home on weeknights",
-        category = GoalCategory.ORIGIN,
+        category = GoalCategory.PREPARATION,
         operator = GoalOperator.AT_MOST,
         targetCount = 2,
         targetUnit = GoalTargetUnit.ENTRIES,
         period = GoalPeriod.WEEKLY,
-        origins = setOf(Origin.DINING_OUT, Origin.TAKEOUT),
+        preparations = setOf(Preparation.DINING_OUT, Preparation.TAKEOUT),
         startDate = today.minusWeeks(3),
         pinnedToHome = true,
         createdAt = now,
@@ -681,7 +681,7 @@ private fun GoalsScreenPopulatedPreview() {
         remainingDays = 4,
         isCurrentPeriod = true,
         status = GoalPeriodStatus.ON_TRACK,
-        untaggedOriginCount = 1
+        untaggedPreparationCount = 1
     )
     val evaluation = GoalEvaluation(
         goal = sampleGoal,

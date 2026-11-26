@@ -5,8 +5,8 @@ import fyi.morsel.data.FakeEntryDao
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.MutableClock
 import fyi.morsel.data.NewItemInput
-import fyi.morsel.data.Origin
 import fyi.morsel.data.ParseConfidence
+import fyi.morsel.data.Preparation
 import fyi.morsel.data.RecordingTransactionRunner
 import fyi.morsel.data.ai.GoalAiParseResult
 import fyi.morsel.data.ai.GoalAiParser
@@ -58,7 +58,9 @@ class GoalEditorViewModelTest {
         for (offset in 0L..7L) {
             entryRepo.createEntry(
                 consumedAt = today.minusDays(offset).atTime(18, 0).atZone(ZoneOffset.UTC).toInstant(),
-                items = listOf(NewItemInput(ItemType.FOOD, origin = Origin.DINING_OUT, description = "Dinner"))
+                items = listOf(
+                    NewItemInput(ItemType.FOOD, preparation = Preparation.DINING_OUT, description = "Dinner")
+                )
             )
         }
 
@@ -103,7 +105,7 @@ class GoalEditorViewModelTest {
         viewModel.onQuickInputChange("eat out at most twice per week")
         viewModel.applyQuickInput()
         advanceUntilIdle()
-        assertEquals(GoalCategory.ORIGIN, viewModel.uiState.value.category)
+        assertEquals(GoalCategory.PREPARATION, viewModel.uiState.value.category)
         assertEquals(2, viewModel.uiState.value.targetCount)
         assertTrue(goalRepo.observeAllGoals().first().isEmpty())
 
@@ -166,12 +168,12 @@ class GoalEditorViewModelTest {
         val goalId = goalRepo.createGoal(
             GoalInput(
                 title = "Homemade dinners",
-                category = GoalCategory.ORIGIN,
+                category = GoalCategory.PREPARATION,
                 operator = GoalOperator.AT_LEAST,
                 targetCount = 4,
                 targetUnit = GoalTargetUnit.ENTRIES,
                 period = GoalPeriod.WEEKLY,
-                origins = setOf(Origin.HOMEMADE),
+                preparations = setOf(Preparation.HOMEMADE),
                 startDate = today,
                 pinnedToHome = true
             )

@@ -45,7 +45,7 @@ import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import fyi.morsel.R
 import fyi.morsel.data.ItemType
-import fyi.morsel.data.Origin
+import fyi.morsel.data.Preparation
 import fyi.morsel.data.autocomplete.FoodAutocompleteSuggestion
 import fyi.morsel.ui.common.FoodAutocompleteChipStrip
 import fyi.morsel.ui.common.FoodAutocompletePanel
@@ -68,7 +68,7 @@ internal fun EditorItemComposer(
     descriptionFocusRequester: FocusRequester?,
     autocompleteSuggestions: List<FoodAutocompleteSuggestion>,
     onItemTypeChange: (ItemType) -> Unit,
-    onOriginChange: (Origin?) -> Unit,
+    onPreparationChange: (Preparation?) -> Unit,
     onDescriptionChange: (String) -> Unit,
     onFocusChanged: (Boolean) -> Unit,
     onSelectAutocomplete: (FoodAutocompleteSuggestion) -> Unit,
@@ -226,30 +226,34 @@ internal fun EditorItemComposer(
             )
         }
 
-        OriginSelector(
-            selectedOrigin = item.origin,
+        PreparationSelector(
+            selectedPreparation = item.preparation,
             enabled = !isSaving,
-            onSelectOrigin = onOriginChange
+            onSelectPreparation = onPreparationChange
         )
     }
 }
 
 @Composable
-private fun OriginSelector(selectedOrigin: Origin?, enabled: Boolean, onSelectOrigin: (Origin?) -> Unit) {
+private fun PreparationSelector(
+    selectedPreparation: Preparation?,
+    enabled: Boolean,
+    onSelectPreparation: (Preparation?) -> Unit
+) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
-            text = stringResource(R.string.editor_origin_label),
+            text = stringResource(R.string.editor_preparation_label),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(Origin.entries, key = { it.name }) { origin ->
-                val selected = selectedOrigin == origin
+            items(Preparation.entries, key = { it.name }) { preparation ->
+                val selected = selectedPreparation == preparation
                 FilterChip(
                     selected = selected,
-                    onClick = { onSelectOrigin(if (selected) null else origin) },
+                    onClick = { onSelectPreparation(if (selected) null else preparation) },
                     enabled = enabled,
-                    label = { Text(text = stringResource(origin.labelRes())) },
+                    label = { Text(text = stringResource(preparation.labelRes())) },
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                 )
             }
