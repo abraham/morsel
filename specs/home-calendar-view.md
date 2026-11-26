@@ -114,8 +114,8 @@ Because Morsel is primarily a retrospective log (most logged items are today and
 - **Right Entry Stack:**
   - Renders one clean `surfaceContainerLow` Material 3 card per `LogEntry` (defined in [`item-logging.md`](./item-logging.md) and [`entry-ui-redesign.md`](./entry-ui-redesign.md)):
     - **Unified top rail:** Slot label (`Breakfast`..`Dinner`), `Food`/`Drink` cue, or `N items` on the start, paired with a right-aligned `tabularNumbers()` timestamp (`12:30 PM`) on the end.
-    - **Single-item entry (`items.size == 1`):** `titleMedium` description (up to 3 lines), optional `surfaceContainerHigh` `Origin` micro-pill, and optional trailing `72.dp` rounded (`14.dp`) encrypted thumbnail (`EncryptedPhotoRequest(fileName, thumbnail = true)`) with `+N` badge.
-    - **Multi-item entry (`items.size > 1`):** Stacked child rows with `24.dp` tonal `ic_food`/`ic_drink` badges, `bodyLarge` descriptions, optional `Origin` micro-pills, and optional trailing `56.dp` rounded (`12.dp`) thumbnails + `+N` badges.
+    - **Single-item entry (`items.size == 1`):** `titleMedium` description (up to 3 lines), optional `surfaceContainerHigh` preparation micro-pill (`Origin`), and optional trailing `72.dp` rounded (`14.dp`) encrypted thumbnail (`EncryptedPhotoRequest(fileName, thumbnail = true)`) with `+N` badge.
+    - **Multi-item entry (`items.size > 1`):** Stacked child rows with `24.dp` tonal `ic_food`/`ic_drink` badges, `bodyLarge` descriptions, optional preparation micro-pills (`Origin`), and optional trailing `56.dp` rounded (`12.dp`) thumbnails + `+N` badges.
     - **Optional footer:** Hairline-separated single row for `location.label` and/or `today`'s `"+ Add item"` action.
   - When a type filter (`Food` or `Drinks`) is active, entries containing at least one matching item are shown with only their matching child items rendered.
 - **Sparse Days & Today Anchor:**

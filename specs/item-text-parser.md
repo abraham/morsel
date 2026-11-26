@@ -32,7 +32,7 @@ The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHOULD**, **SHO
   6. Shared lenient JSON extraction and UTF-16 span-alignment helpers (`AiJsonResponseParser`, `SpanAligner`) for all Tier 2 Gemma parsers.
 - **Out of scope (remain dedicated domain parsers that call into this pipeline):**
   - Schedule, date, weekday, time, and slot extraction in [`MealPlanTextParser`](../app/src/main/java/fyi/morsel/data/MealPlanTextParser.kt) (which strips schedule/slot metadata first, then passes the extracted food text through `ItemTextPipeline`).
-  - Operator, numeric target, cadence, origin, and eating-window rule extraction in [`GoalTextParser`](../app/src/main/java/fyi/morsel/data/goals/GoalTextParser.kt) (which delegates drink/food keyword inference and plate-category detection to `ItemTextPipeline`).
+  - Operator, numeric target, cadence, preparation, and eating-window rule extraction in [`GoalTextParser`](../app/src/main/java/fyi/morsel/data/goals/GoalTextParser.kt) (which delegates drink/food keyword inference and plate-category detection to `ItemTextPipeline`).
   - External OpenStreetMap geocoding JSON parsing in [`NominatimParser`](../app/src/main/java/fyi/morsel/data/osm/NominatimParser.kt) (unrelated to food/drink item text).
 
 ### 1.3 Design Principles

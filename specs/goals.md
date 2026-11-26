@@ -4,7 +4,7 @@
 
 This specification defines **SMART Goals** for **Morsel** (`fyi.morsel`), an offline-first, encrypted Material 3 Android food-and-drink logging application targeting `minSdk = 34` (Android 14+).
 
-Goals lets users define concrete, measurable **SMART** habits—for example, `"Eat out at most twice per week"`, `"Eat breakfast at least 5 days per week"`, or `"Finish eating before 9:00 PM at least 5 days per week"`—and track calm, deterministic progress directly from their encrypted Morsel log (including the optional `Origin` tag defined in [`item-logging.md`](./item-logging.md)).
+Goals lets users define concrete, measurable **SMART** habits—for example, `"Eat out at most twice per week"`, `"Eat breakfast at least 5 days per week"`, or `"Finish eating before 9:00 PM at least 5 days per week"`—and track calm, deterministic progress directly from their encrypted Morsel log (including the optional **Preparation** tag, stored as `Origin`, defined in [`item-logging.md`](./item-logging.md)).
 
 This specification builds on and preserves every encryption, zero-plaintext-leakage, offline-first, calendar, AI, planning, and analytics invariant in [`on-device-encryption.md`](./on-device-encryption.md), [`item-logging.md`](./item-logging.md), [`home-calendar-view.md`](./home-calendar-view.md), [`meal-notifications.md`](./meal-notifications.md), [`on-device-ai.md`](./on-device-ai.md), [`signals.md`](./signals.md), and [`meal-planning.md`](./meal-planning.md).
 
@@ -13,9 +13,9 @@ The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHOULD**, **SHO
 ### Design Principles
 
 1. **Truly SMART, deterministically measured:** Every goal has an explicit **S**pecific rule, **M**easurable numeric target (`at most` or `at least`), **A**chievable baseline context from the user's own history, optional **R**elevant motivation note, and **T**ime-bound cadence (`Daily` or `Weekly`, with optional end date). Progress is computed purely deterministically from encrypted local records—never via opaque scores or AI guesswork.
-2. **Built on explicit log data, zero guessing:** Dining-out and home-cooking goals evaluate the explicit optional `Origin` flag (`Home made`, `Pre-made`, `Takeout`, `Dining out`) defined in [`item-logging.md`](./item-logging.md)—never silently guessing from GPS coordinates.
+2. **Built on explicit log data, zero guessing:** Dining-out and home-cooking goals evaluate the explicit optional **Preparation** flag (`Home made`, `Pre-made`, `Takeout`, `Dining out`; stored as `Origin`) defined in [`item-logging.md`](./item-logging.md)—never silently guessing from GPS coordinates.
 3. **Pull-based & calm, zero nagging:** v1 Goals adds **zero notifications** and **zero new permissions**. Progress is visible on demand in `GoalsScreen`, summarized in `SignalsScreen`, and optionally pinned as compact, unobtrusive progress chips on `LogScreen`. Over-limit states use neutral, factual copy (`"3 of 2 max this week"`)—never guilt-tripping language or punitive alerts.
-4. **No calorie, macro, or weight goals:** Consistent with [`item-logging.md`](./item-logging.md), Morsel Goals tracks behavioral eating, drinking, timing, origin, and logging habits only.
+4. **No calorie, macro, or weight goals:** Consistent with [`item-logging.md`](./item-logging.md), Morsel Goals tracks behavioral eating, drinking, timing, preparation, and logging habits only.
 5. **100% local, encrypted at rest:** All goal definitions, personal motivation notes, and keywords reside strictly inside SQLCipher-encrypted `databases/morsel.db`. Natural-language goal parsing executes 100% on-device.
 
 ---
@@ -198,9 +198,9 @@ Executes locally on `Dispatchers.Default` in `< 5 ms` on every device:
   - `AT_LEAST`: `"at least"`, `"minimum"`, `"min"`, `">= "`, or implicit positive target (`"eat breakfast 5 days a week"`).
 - **Periods & optional durations:** `"per day"` / `"a day"` / `"daily"` (`DAILY`), `"per week"` / `"a week"` / `"weekly"` (`WEEKLY`), plus `"for N weeks"` / `"for N days"` (`endDate`).
 - **Category extraction:**
-  - Origin keywords: `"eat out"` / `"dining out"` (`{DINING_OUT}`, showing Takeout chip clearly so the user can include it in one tap), `"takeout"` / `"delivery"` (`{TAKEOUT}`), `"home made"` / `"homemade"` / `"cook at home"` (`{HOMEMADE}`), `"pre-made"` / `"premade"` (`{PRE_MADE}`).
+  - Preparation keywords: `"eat out"` / `"dining out"` (`{DINING_OUT}`, showing Takeout chip clearly so the user can include it in one tap), `"takeout"` / `"delivery"` (`{TAKEOUT}`), `"home made"` / `"homemade"` / `"cook at home"` (`{HOMEMADE}`), `"pre-made"` / `"premade"` (`{PRE_MADE}`).
   - Eating window: `"finish eating before <time>"` / `"no food after <time>"` / `"eating window under <N> hours"`.
-  - Meal slots: `"breakfast"`, `"morning snack"`, `"lunch"`, `"afternoon snack"`, `"dinner"`.
+  - Entry slots: `"breakfast"`, `"morning snack"`, `"lunch"`, `"afternoon snack"`, `"dinner"`.
   - Logging / Plans: `"log meals"`, `"log with photo"`, `"follow meal plan"`.
   - Fallback keyword frequency: `"<food/drink term> <operator> <N> <unit> <period>"`.
 
@@ -257,7 +257,7 @@ All `goals` records MUST reside in SQLCipher-encrypted `databases/morsel.db` (`P
 ### 6.1 Signals Integration (`signals.md`)
 
 - **Conditional Goals Summary Card in `SignalsScreen`:** Shown only when `>= 1` active goal exists; displays active goals' current-period status and overall period hit rate across the selected window (`7d` / `30d` / `90d`), with a tap target linking straight to `GoalsRoute`.
-- **Origin breakdown in Signals:** When items carry `origin` (from [`item-logging.md`](./item-logging.md)), `SignalsScreen`'s Places / Habits section MAY also surface a clean `Home made / Pre-made / Takeout / Dining out` split alongside places.
+- **Preparation breakdown in Signals:** When items carry a preparation tag (`origin`, from [`item-logging.md`](./item-logging.md)), `SignalsScreen`'s Places / Habits section MAY also surface a clean `Home made / Pre-made / Takeout / Dining out` split alongside places.
 - **Non-PII `SignalEventType` additions** (zero goal titles, keywords, or motivation notes):
   - `GOAL_CREATED`: `entry_source = 'FORM' | 'TEMPLATE' | 'QUICK_INPUT_DETERMINISTIC' | 'QUICK_INPUT_AI'`, `count_value = targetCount`.
   - `GOAL_STATUS_CHANGED`: `entry_source = 'PAUSED' | 'RESUMED' | 'ARCHIVED' | 'DELETED'`.

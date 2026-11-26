@@ -6,16 +6,16 @@ This specification defines the target entry-and-item logging architecture for **
 
 It organizes logging around a two-level model:
 
-- **`LogEntry` (parent organization unit):** Represents an eating or drinking occasion—either a standard meal slot (`Breakfast`, `Morning snack`, `Lunch`, `Afternoon snack`, `Dinner`) or a one-off entry (`slot = null`, e.g., `"Drank a glass of water"`). Holds the shared `consumedAt` timestamp and optional **OpenStreetMap (OSM) Location**.
-- **`LogItem` (1..N child items per entry):** Individual **Food** or **Drink** items consumed during that entry, each with its own `type`, description, optional per-item photos (`0–5`), and an optional item-level **Origin** tag (`Home made`, `Pre-made`, `Takeout`, `Dining out`), since items in a single entry can be mixed (e.g., homemade salad + pre-made soup + takeout cookie).
+- **`LogEntry` (parent organization unit):** Represents an eating or drinking occasion—either a standard entry slot (`Breakfast`, `Morning snack`, `Lunch`, `Afternoon snack`, `Dinner`) or a one-off entry (`slot = null`, e.g., `"Drank a glass of water"`). Holds the shared `consumedAt` timestamp and optional **OpenStreetMap (OSM) Location**.
+- **`LogItem` (1..N child items per entry):** Individual **Food** or **Drink** items consumed during that entry, each with its own `type`, description, optional per-item photos (`0–5`), and an optional item-level **Preparation** tag (`Home made`, `Pre-made`, `Takeout`, `Dining out`; stored as `Origin`), since items in a single entry can be mixed (e.g., homemade salad + pre-made soup + takeout cookie).
 
 The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHOULD**, **SHOULD NOT**, and **MAY** in this document are to be interpreted as described in RFC 2119.
 
 ### Design Principles
 
-1. **Parent occasion, flexible child items:** Grouping items under a `LogEntry` eliminates duplicate timestamps and locations for multi-item meals while keeping one-off entries (`"Drank a glass of water"`) completely lightweight (`slot = null`, `1` item). `Origin` stays at the item level so mixed-origin meals are represented accurately.
-2. **Minimalist parity between food and drinks:** Food and drinks share one simple core item shape — item type, text description, optional per-item photos (0–5), and optional origin — while inheriting `consumedAt` and `location` from their parent `LogEntry`. Morsel MUST NOT introduce calorie counting, macro databases, volume/hydration targets, or mandatory metadata fields.
-3. **Fast, low-friction capture:** Logging a single item MUST take minimal taps with zero extra steps compared to a flat log: new entries start with 1 item and let the user optionally pick a slot or tap **+ Add item** inside the editor. Photos, slots, time overrides, origin, and locations are strictly optional, and users can switch any item between food and drink at any time before or after saving.
+1. **Parent occasion, flexible child items:** Grouping items under a `LogEntry` eliminates duplicate timestamps and locations for multi-item meals while keeping one-off entries (`"Drank a glass of water"`) completely lightweight (`slot = null`, `1` item). Preparation (`Origin`) stays at the item level so mixed-preparation meals are represented accurately.
+2. **Minimalist parity between food and drinks:** Food and drinks share one simple core item shape — item type, text description, optional per-item photos (0–5), and optional preparation — while inheriting `consumedAt` and `location` from their parent `LogEntry`. Morsel MUST NOT introduce calorie counting, macro databases, volume/hydration targets, or mandatory metadata fields.
+3. **Fast, low-friction capture:** Logging a single item MUST take minimal taps with zero extra steps compared to a flat log: new entries start with 1 item and let the user optionally pick a slot or tap **+ Add item** inside the editor. Photos, slots, time overrides, preparation, and locations are strictly optional, and users can switch any item between food and drink at any time before or after saving.
 4. **Offline-first by default:** Viewing the log, creating, editing, and deleting entries and items, attaching photos, entering manual place names, and reusing saved or recent places MUST work completely offline without errors or spinners.
 5. **Explicit, user-triggered OpenStreetMap networking:** Network requests to OpenStreetMap services (geocoding, reverse geocoding, map tiles) and one-shot foreground GPS reads MUST occur only on explicit user action inside the location picker — never in the background, never on app launch, and never by extracting EXIF GPS from photos.
 6. **Encrypted at rest, minimal in transit:** All persisted entries, items, photos, drafts, and saved places MUST conform to [`on-device-encryption.md`](./on-device-encryption.md). Network requests MUST NOT transmit item descriptions, timestamps, photos, cookies, or tracking identifiers.
@@ -51,9 +51,9 @@ Every child `LogItem` inside a `LogEntry` is tagged with an `ItemType`:
 
 `ItemType` MUST be persisted using its stable string name (`"FOOD"`, `"DRINK"`), never its enum ordinal.
 
-### Origin (Optional, Item Level)
+### Preparation (Optional, Item Level)
 
-Items (`FOOD` or `DRINK`) MAY carry an optional `Origin` tag indicating how that specific item was prepared or obtained. `Origin` lives on `LogItem` rather than `LogEntry` so a single entry (e.g., `Lunch`) can mix a `HOMEMADE` sandwich with `PRE_MADE` soup and a `TAKEOUT` pastry or coffee:
+Items (`FOOD` or `DRINK`) MAY carry an optional **Preparation** tag (stored under the `Origin` enum / `origin` column) indicating how that specific item was prepared or obtained. Preparation lives on `LogItem` rather than `LogEntry` so a single entry (e.g., `Lunch`) can mix a `HOMEMADE` sandwich with `PRE_MADE` soup and a `TAKEOUT` pastry or coffee:
 
 | `Origin`     | Stored Value   | Display Label | Typical Meaning                                        |
 | ------------ | -------------- | ------------- | ------------------------------------------------------ |
@@ -125,8 +125,8 @@ SavedPlace (reusable offline favorite)
    - `latitude` and `longitude` MUST either both be `null` (manual text-only place, e.g., `"Home"`) or both be finite numbers with `latitude in -90.0..90.0` and `longitude in -180.0..180.0`.
    - `osmType` and `osmId` MUST either both be `null` or both be non-null with `osmId > 0`.
    - Whenever `osmType != null`, both `latitude` and `longitude` MUST be non-null.
-7. **Origin scope:** `origin` is optional (`null` by default) on any `LogItem` (`FOOD` or `DRINK`) and MUST only take valid `Origin` enum values when non-null.
-8. **Unique meal slots per day:** Non-null `EntrySlot` values (`Breakfast`, `Morning snack`, `Lunch`, `Afternoon snack`, `Dinner`) are unique per local calendar day (`zoneId`):
+7. **Preparation scope:** `origin` is optional (`null` by default) on any `LogItem` (`FOOD` or `DRINK`) and MUST only take valid `Origin` enum values when non-null.
+8. **Unique entry slots per day:** Non-null `EntrySlot` values (`Breakfast`, `Morning snack`, `Lunch`, `Afternoon snack`, `Dinner`) are unique per local calendar day (`zoneId`):
    - Creating or updating a logged `LogEntry` for a `(date, slot)` that already has a logged `LogEntry` MUST merge the items into the existing slot entry (preserving existing items, photos, and plate overrides) rather than creating a duplicate slot card.
    - Creating or updating a logged `LogEntry` for a `(date, slot)` that has an active `PLANNED` entry MUST resolve that planned entry as `LOGGED` (linked to the resulting `LogEntry` with `loggedAsPlanned` computed), replacing the planned slot and dismissing any active reminder notification for today's slot.
    - Unslotted entries (`slot = null`) remain unrestricted so users can log multiple standalone snacks or drinks on the same day.
@@ -326,7 +326,7 @@ The editor edits a single `LogEntry` and its `1..N` child `LogItem`s in a calm, 
      - **Photos Carousel (shown at top only when photos are attached):** Horizontal `96.dp` rounded (`14.dp`) encrypted thumbnail strip with `Photos (N/5)` tabular count, tap thumbnail for full-screen encrypted photo preview, remove button per photo, and inline `PhotoAnalysisBar` (**Describe photo**) directly below when Gemma is available.
      - **Description Field:** Paper-filled (`surfaceContainerLowest`) `OutlinedTextField` wrapped in `IncognitoTextInput` (`IME_FLAG_NO_PERSONALIZED_LEARNING`, `IMPORTANT_FOR_AUTOFILL_NO`), sentence capitalization, multi-line (`minLines = 3` single-item, `2` multi-item). Auto-focused once on initial entry for new single-item entries (never re-focused after configuration change).
      - **Photo Actions:** Quiet **Take photo** (when camera available) and **Choose photo** chips beneath the description while `remainingPhotoSlots > 0`.
-     - **Origin (optional):** Single-line horizontally scrollable `LazyRow` of 4 single-select `FilterChip`s (`Home made`, `Pre-made`, `Takeout`, `Dining out`). Tapping the active chip clears `origin` back to `null`. Preserved when switching between `FOOD` and `DRINK`.
+     - **Preparation (optional):** Single-line horizontally scrollable `LazyRow` of 4 single-select `FilterChip`s (`Home made`, `Pre-made`, `Takeout`, `Dining out`). Tapping the active chip clears `origin` back to `null`. Preserved when switching between `FOOD` and `DRINK`.
    - **`+ Add item` Button:** Compact outlined button below the item list (`+ Add another item`) appending a new item to the entry.
 2. **Grouped Occasion & Details Card (`MorselCard`):**
    - **Slot Selector (optional):** Single-line horizontally scrollable `LazyRow` of 5 single-select `FilterChip`s (`Breakfast`, `Morning snack`, `Lunch`, `Afternoon snack`, `Dinner`), each meeting `48.dp` minimum touch-target height. Tapping the active chip clears `slot` back to `null` (one-off entry).
@@ -530,7 +530,7 @@ To stay aligned with [`on-device-encryption.md`](./on-device-encryption.md) Sect
 
 - **Non-map accessibility path:** Every location workflow MUST be fully completable via search, saved/recent places, or manual text entry using TalkBack, Switch Access, or an external keyboard — map pan/pin gestures MUST NEVER be the only way to attach a location.
 - **Semantics:**
-  - Log entry cards MUST expose clear accessibility labels covering optional slot, time, location (when present), each child item's type (Food/Drink), description, optional origin, photo count, and custom **Delete** / **Add item** actions.
+  - Log entry cards MUST expose clear accessibility labels covering optional slot, time, location (when present), each child item's type (Food/Drink), description, optional preparation, photo count, and custom **Delete** / **Add item** actions.
   - Connected type toggle buttons MUST expose `Role.RadioButton` / `selectableGroup()` semantics and announce selected state cleanly.
   - Inline error banners (save, delete, photo import, OSM search, GPS timeout) MUST use `LiveRegionMode.Polite`.
 - **String resources:** All labels, placeholders, plurals, and snackbar messages MUST live in `strings.xml` with separate food/drink wording where helpful (e.g., `"What did you eat?"` vs. `"What did you drink?"`) and proper RTL layout support.

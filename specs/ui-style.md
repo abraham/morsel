@@ -67,19 +67,19 @@ The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHOULD**, **SHO
 
 Morsel uses clean, native **Android sans-serif / Roboto Flex** (zero network font fetching) configured through a complete `MorselTypography` scale in [`Type.kt`](../app/src/main/java/fyi/morsel/ui/theme/Type.kt) with clear contrast between display headings, body copy, and quiet metadata:
 
-| Role             | Size / Line Height | Weight   | Tracking   | Primary Usage                                                       |
-| ---------------- | ------------------ | -------- | ---------- | ------------------------------------------------------------------- |
-| `headlineMedium` | `28.sp / 34.sp`    | SemiBold | `-0.25.sp` | Prominent Signals KPI figures, focused empty-state headers          |
-| `headlineSmall`  | `24.sp / 30.sp`    | SemiBold | `0.sp`     | Goals summary counts, stepper numbers, large day anchors            |
-| `titleLarge`     | `22.sp / 28.sp`    | Medium   | `0.sp`     | `TopAppBar` titles, empty-state headlines, sheet titles             |
-| `titleMedium`    | `16.sp / 24.sp`    | Medium   | `0.15.sp`  | Card titles (meal entries, goal titles, Signals card headers)       |
-| `titleSmall`     | `14.sp / 20.sp`    | SemiBold | `0.1.sp`   | Section headers (`Active`, `Produce`, `Today`, editor SMART blocks) |
-| `bodyLarge`      | `16.sp / 24.sp`    | Normal   | `0.25.sp`  | Entry descriptions, text-field input, Settings titles               |
-| `bodyMedium`     | `14.sp / 20.sp`    | Normal   | `0.2.sp`   | Card supporting summaries, Signals explanations, Settings subtitles |
-| `bodySmall`      | `12.sp / 16.sp`    | Normal   | `0.3.sp`   | Timestamps, origin hints, sample sizes (`n = 28`), motivation notes |
-| `labelLarge`     | `14.sp / 20.sp`    | Medium   | `0.1.sp`   | Buttons, floating toolbar tabs, form sub-labels, chips              |
-| `labelMedium`    | `12.sp / 16.sp`    | Medium   | `0.4.sp`   | Status badges (`On track`, `At limit`), history captions, overlines |
-| `labelSmall`     | `11.sp / 14.sp`    | Medium   | `0.4.sp`   | Compact count badges (`×7`), cross-type pills (`Drink`)             |
+| Role             | Size / Line Height | Weight   | Tracking   | Primary Usage                                                            |
+| ---------------- | ------------------ | -------- | ---------- | ------------------------------------------------------------------------ |
+| `headlineMedium` | `28.sp / 34.sp`    | SemiBold | `-0.25.sp` | Prominent Signals KPI figures, focused empty-state headers               |
+| `headlineSmall`  | `24.sp / 30.sp`    | SemiBold | `0.sp`     | Goals summary counts, stepper numbers, large day anchors                 |
+| `titleLarge`     | `22.sp / 28.sp`    | Medium   | `0.sp`     | `TopAppBar` titles, empty-state headlines, sheet titles                  |
+| `titleMedium`    | `16.sp / 24.sp`    | Medium   | `0.15.sp`  | Card titles (meal entries, goal titles, Signals card headers)            |
+| `titleSmall`     | `14.sp / 20.sp`    | SemiBold | `0.1.sp`   | Section headers (`Active`, `Produce`, `Today`, editor SMART blocks)      |
+| `bodyLarge`      | `16.sp / 24.sp`    | Normal   | `0.25.sp`  | Entry descriptions, text-field input, Settings titles                    |
+| `bodyMedium`     | `14.sp / 20.sp`    | Normal   | `0.2.sp`   | Card supporting summaries, Signals explanations, Settings subtitles      |
+| `bodySmall`      | `12.sp / 16.sp`    | Normal   | `0.3.sp`   | Timestamps, preparation hints, sample sizes (`n = 28`), motivation notes |
+| `labelLarge`     | `14.sp / 20.sp`    | Medium   | `0.1.sp`   | Buttons, floating toolbar tabs, form sub-labels, chips                   |
+| `labelMedium`    | `12.sp / 16.sp`    | Medium   | `0.4.sp`   | Status badges (`On track`, `At limit`), history captions, overlines      |
+| `labelSmall`     | `11.sp / 14.sp`    | Medium   | `0.4.sp`   | Compact count badges (`×7`), cross-type pills (`Drink`)                  |
 
 ### 3.2 Typographic Rules
 

@@ -17,9 +17,9 @@ The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHOULD**, **SHO
 
 1. **Editorial clarity at a glance:** Logged entries sit on warm, unwashed paper surfaces (`surfaceContainerLow`) with `titleMedium` primary descriptions, consistent top-right tabular timestamps (`tnum`), and a uniform left text rail across every entry in a day.
 2. **Intentional color accents on neutral surfaces:** Food (`primary`) and Drink (`tertiary`) distinctions live in compact tonal icon badges and top-rail icons rather than full-card color washes, keeping text contrast high and meal photography natural.
-3. **Structured, scannable metadata:** Time, meal slot, origin tags, and locations occupy dedicated visual slots so place names and origins stay readable without crowding a single truncated line.
-4. **Content-first editor with calm tonal grouping:** Photos (when present) and the meal description take immediate priority inside clean `MorselCard` containers; shared occasion details (`Meal`, `Time`, `Location`) live together in one grouped card; and single-line horizontal chip strips prevent multi-row chip sprawl.
-5. **Fast, low-friction capture:** Core actions—switching Food/Drink, picking `Origin` or `Meal`, tapping `+ Add item`, and typing directly into the focused description field on new entries—remain one tap away.
+3. **Structured, scannable metadata:** Time, entry slot, preparation tags, and locations occupy dedicated visual slots so place names and preparation tags stay readable without crowding a single truncated line.
+4. **Content-first editor with calm tonal grouping:** Photos (when present) and the meal description take immediate priority inside clean `MorselCard` containers; shared occasion details (`Entry slot`, `Time`, `Location`) live together in one grouped card; and single-line horizontal chip strips prevent multi-row chip sprawl.
+5. **Fast, low-friction capture:** Core actions—switching Food/Drink, picking **Preparation** (`Origin`) or **Entry slot**, tapping `+ Add item`, and typing directly into the focused description field on new entries—remain one tap away.
 
 ---
 
@@ -72,7 +72,7 @@ Without a photo or location (such as a quick drink), the card stays compact and 
 
 **Top Rail Rules across all logged card variants:**
 
-- **Slotted entry (`slot != null`):** Leading meal slot title (`Breakfast`, `titleSmall`, `onSurface`)—paired with a `16.dp` Food/Drink icon when `items.size == 1`—and a trailing tabular timestamp (`labelMedium.tabularNumbers()`, `onSurfaceVariant`).
+- **Slotted entry (`slot != null`):** Leading entry slot title (`Breakfast`, `titleSmall`, `onSurface`)—paired with a `16.dp` Food/Drink icon when `items.size == 1`—and a trailing tabular timestamp (`labelMedium.tabularNumbers()`, `onSurfaceVariant`).
 - **Unslotted single-item (`slot == null && items.size == 1`):** Leading `16.dp` tinted Food (`primary`) or Drink (`tertiary`) icon + type label (`Food` / `Drink`, `labelMedium`, `onSurfaceVariant`), and a trailing tabular timestamp.
 - **Unslotted multi-item (`slot == null && items.size >= 2`):** Leading pluralized item count (`2 items`, `labelMedium`, `onSurfaceVariant`), and a trailing tabular timestamp.
 
@@ -111,7 +111,7 @@ Without a photo or location (such as a quick drink), the card stays compact and 
 - **Consistent left rail:** Because thumbnails sit on the trailing (`end`) side, every card's primary text starts `16.dp` from the card start edge (and child item descriptions inside multi-item cards align uniformly at `16.dp + 24.dp + 10.dp = 50.dp`, with `34.dp`-inset hairline dividers between child rows).
 - **Single-item slotted cards:** A slotted entry with `1` item uses the slot top rail (`[🍽] Breakfast` ——— `8:15 AM`) together with the `titleMedium` description and `72.dp` rounded (`14.dp`) trailing thumbnail. Entries with `2+` items render `MultiItemChildRow`s with `24.dp` `ItemTypeBadge`s, `bodyLarge` descriptions, and `56.dp` rounded (`12.dp`) trailing thumbnails.
 - **No duplicate type icon on single-item cards:** Single-item cards identify Food vs. Drink via the `16.dp` icon in `EntryTopRail` and do not repeat a second badge beside the description.
-- **Origin pill (`OriginPill`):** Rendered only when `item.origin != null`, using `Surface(shape = MaterialTheme.shapes.extraSmall, color = MaterialTheme.colorScheme.surfaceContainerHigh)` with `labelSmall` (`onSurfaceVariant`), `8.dp` horizontal padding, and `3.dp` vertical padding.
+- **Preparation pill (`OriginPill`):** Rendered only when `item.origin != null`, using `Surface(shape = MaterialTheme.shapes.extraSmall, color = MaterialTheme.colorScheme.surfaceContainerHigh)` with `labelSmall` (`onSurfaceVariant`), `8.dp` horizontal padding, and `3.dp` vertical padding.
 - **Combined footer (`EntryCardFooter`):**
   - Rendered only when `location != null` or (`isToday && (slot != null || items.size > 1)`).
   - When both a location and Today's `+ Add item` action are present, they share a single horizontal row: `location` receives `weight(1f)` (`maxLines = 1`, `TextOverflow.Ellipsis`) and `+ Add item` sits on the trailing end with a `48.dp` minimum touch target.
@@ -195,13 +195,13 @@ The scrollable editor body (`MaxContentWidth = 600.dp`, `16.dp` horizontal paddi
    - **When `photoFileNames.isEmpty()`:** The top photo block is omitted so the description field sits immediately near the top of the card.
 4. **Paper-surface description field:** `OutlinedTextField` uses `shape = MaterialTheme.shapes.medium` (`16.dp`), `surfaceContainerLowest` container color, `outlineVariant` unfocused border, `bodyLarge` text, and `minLines = if (showHeader) 2 else 3`. It wraps input in `IncognitoTextInput`, syncs caret position via `rememberSyncedTextFieldValue`, auto-focuses once on new single-item entries, and renders inline `FoodAutocompleteChipStrip` / `FoodAutocompletePanel` below.
 5. **Quiet photo actions (`EditorPhotoActions`):** Renders `Take photo` (when `canAddFromCamera`) and `Choose photo` (`AssistChip`s, `48.dp` min height) in a `FlowRow` directly beneath the description field whenever `canAddPhoto` is true, plus any inline `photo_import_error` message.
-6. **Single-line `Origin` strip (`OriginSelector`):** Renders the 4 optional single-select `Origin` `FilterChip`s (`Home made`, `Pre-made`, `Takeout`, `Dining out`, `48.dp` min height) in a single-line horizontally scrollable `LazyRow` (`8.dp` spacing).
+6. **Single-line Preparation strip (`OriginSelector`):** Renders the 4 optional single-select preparation `FilterChip`s (`Home made`, `Pre-made`, `Takeout`, `Dining out`, `48.dp` min height) in a single-line horizontally scrollable `LazyRow` (`8.dp` spacing).
 
 #### Zone 2 — Grouped Occasion & Details Card (`EditorOccasionDetailsCard`)
 
 One `MorselCard` (`surfaceContainerLow`, `20.dp` corners) groups the entry's shared occasion metadata, separated by `outlineVariant.copy(alpha = 0.45f)` hairline dividers:
 
-1. **Meal slot (`EntrySlotSelector`):** Quiet `Meal` label (`labelMedium`, `onSurfaceVariant`) above a single-line horizontally scrollable `LazyRow` (`16.dp` horizontal `contentPadding`, `8.dp` spacing) of the 5 `EntrySlot` `FilterChip`s (`Breakfast`, `Morning snack`, `Lunch`, `Afternoon snack`, `Dinner`, `48.dp` min height).
+1. **Entry slot (`EntrySlotSelector`):** Quiet `Entry slot` label (`labelMedium`, `onSurfaceVariant`) above a single-line horizontally scrollable `LazyRow` (`16.dp` horizontal `contentPadding`, `8.dp` spacing) of the 5 `EntrySlot` `FilterChip`s (`Breakfast`, `Morning snack`, `Lunch`, `Afternoon snack`, `Dinner`, `48.dp` min height).
 2. **Time row:** Full-width clickable row (`minHeight = 56.dp`, merged semantics carrying `consumedAtCd`) with a leading `20.dp` `ic_schedule` icon, stacked contextual overline (`Eaten at` / `Drunk at` / `Time`, `labelMedium`, `onSurfaceVariant`) above the tabular date/time (`bodyLarge.tabularNumbers()`, `onSurface`), and a trailing chevron. Tapping opens the DatePicker → TimePicker sequence.
 3. **Location row:** Full-width clickable row (`minHeight = 56.dp`) with a leading `20.dp` `Icons.Filled.Place` icon (`primary` when attached, `onSurfaceVariant` when unset), stacked `Location` overline (`labelMedium`, `onSurfaceVariant`) above either `"Add location"` (`bodyLarge`, `onSurfaceVariant`, with trailing chevron) or `location.label` (`bodyLarge`, `onSurface`, `maxLines = 2`) + optional `location.address` (`bodySmall`, `onSurfaceVariant`, `maxLines = 2`) and a trailing `48.dp` remove `IconButton` (`contentDescription = "Remove location"`).
 
@@ -221,7 +221,7 @@ When `uiState.isEditMode && createdAt != null && updatedAt != null`, a single `b
    - Editor Time and Location rows stack their `labelMedium` overline above their `bodyLarge` value so neither label nor value truncates at `200%` font scale.
 4. **RTL support:** All horizontal layouts use `start`/`end` padding and natural Compose `Row` mirroring so trailing thumbnails and top-end timestamps mirror cleanly in RTL locales.
 5. **TalkBack semantics:**
-   - Entry cards expose a clear reading order (slot/type → time → descriptions + origins → photo count → location) and preserve custom `Delete` and `Add item` accessibility actions.
+   - Entry cards expose a clear reading order (slot/type → time → descriptions + preparation tags → photo count → location) and preserve custom `Delete` and `Add item` accessibility actions.
    - Trailing thumbnails expose `clearAndSetSemantics { contentDescription = photoDescription }` (`"Meal photo"`, `"Meal photo, plus 2 more"`, etc.).
 6. **Encryption & privacy hygiene:**
    - All thumbnails load strictly via in-memory `EncryptedPhotoRequest(fileName, thumbnail = true)` in `DAY` view and `EditorScreen` only (zero disk cache, zero thumbnail decoding in `WEEK` / `MONTH` views).
