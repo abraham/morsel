@@ -20,7 +20,7 @@ The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHOULD**, **SHO
 
 ## 2. Complete Route & Screen Map
 
-The diagram below captures every entry point, the pre-navigation encrypted storage and onboarding gate, all 13 `NavHost` routes, back-stack policies, cross-screen handoffs, in-screen modal overlays, and external system exits.
+The diagram below captures every entry point, the pre-navigation encrypted storage and onboarding gate, all 14 `NavHost` routes, back-stack policies, cross-screen handoffs, in-screen modal overlays, and external system exits.
 
 ```mermaid
 flowchart TD
@@ -58,6 +58,7 @@ flowchart TD
             Capture["CaptureRoute<br/>CaptureScreen (CameraX)<br/>System: Photo Picker, CAMERA Perm, App Settings"]
             Editor["EditorRoute<br/>EditorScreen<br/>Sheet: LocationPickerSheet<br/>Dialogs: Discard, Date/Time, Photo Lightbox<br/>System: Photo Picker, Location Perm"]
             PlanMeal["PlanMealRoute<br/>PlanMealScreen<br/>Dialogs: Discard, Date Picker, Time Picker"]
+            PlanNextWeek["PlanNextWeekRoute<br/>PlanNextWeekScreen (7-Day Editor)<br/>Sheet: EditWeekSlotSheet<br/>Dialogs: Discard, Replace Edits, Time Picker"]
         end
 
         %% Settings, Signals & SMART Goals
@@ -93,11 +94,13 @@ flowchart TD
     Log -- "Shopping tab<br/>(launchSingleTop)" --> Shopping
     Shopping -- "Log tab / Back<br/>(popBackStack)" --> Log
     Shopping -- "Plan a meal CTA" --> PlanMeal
+    Shopping -- "Plan next week CTA" --> PlanNextWeek
 
     %% Log -> Flows & Settings
     Log -- "Add Food / Log Planned w/ Photo<br/>(hasPhotoStore && hasCamera)" --> Capture
     Log -- "Add Drink / Edit Entry / + Item /<br/>Add Food (no camera)" --> Editor
     Log -- "Plan Meal / Plan for Date /<br/>Edit Planned Entry" --> PlanMeal
+    Log -- "Plan Next Week / Plan Week" --> PlanNextWeek
     Log -- "Pinned Goal Chip<br/>(goalId)" --> GoalEditor
     Log -- "Settings icon<br/>(launchSingleTop)" --> Settings
 
@@ -107,7 +110,10 @@ flowchart TD
     Capture -. "Log planned now<br/>LogHandoffViewModel + popBackStack" .-> Log
     Editor -- "Add photo from camera<br/>(returnToEditor=true)" --> Capture
     Editor -. "Save / Delete / SavedFromPlan<br/>LogHandoffViewModel + popBackStack" .-> Log
+    PlanMeal -- "Plan a full week<br/>(popUpTo PlanMeal inclusive)" --> PlanNextWeek
     PlanMeal -. "BatchCreated / Updated / Deleted<br/>LogHandoffViewModel + popBackStack" .-> Log
+    PlanNextWeek -. "Save (WeekPlanReplaced)<br/>LogHandoffViewModel + popBackStack" .-> Log
+    PlanNextWeek -- "Save & shop<br/>(popUpTo PlanNextWeek inclusive)" --> Shopping
 
     %% Settings & Insights Tree
     Settings -- "Goals<br/>(launchSingleTop)" --> Goals
@@ -159,6 +165,7 @@ All routes are defined in [`MorselRoutes.kt`](../app/src/main/java/fyi/morsel/na
 | `CaptureRoute`           | [`CaptureDestination`](../app/src/main/java/fyi/morsel/ui/capture/CaptureDestination.kt) / [`CaptureScreen`](../app/src/main/java/fyi/morsel/ui/capture/CaptureScreen.kt)                                           | `itemType: ItemType = FOOD`<br/>`initialSlot: EntrySlot? = null`<br/>`plannedEntryId: Long? = null`<br/>`maxPhotos: Int = MAX_PHOTOS_PER_ITEM`<br/>`returnToEditor: Boolean = false`<br/>`targetItemIndex: Int = 0`<br/>`entrySource: SignalEntrySource = CAMERA_FIRST`                  | If `photoStore == null`, immediately calls `onNavigateBack()`. Callers also gate on `hasCamera`.             |
 | `EditorRoute`            | [`EditorDestination`](../app/src/main/java/fyi/morsel/ui/editor/EditorDestination.kt) / [`EditorScreen`](../app/src/main/java/fyi/morsel/ui/editor/EditorScreen.kt)                                                 | `entryId: Long? = null`<br/>`initialItemType: ItemType = FOOD`<br/>`initialSlot: EntrySlot? = null`<br/>`plannedEntryId: Long? = null`<br/>`initialPhotoFileNames: List<String> = emptyList()`<br/>`startWithNewItem: Boolean = false`<br/>`entrySource: SignalEntrySource = TEXT_FIRST` | Always available. If `entryId` no longer exists in DB, emits `EditorEvent.NotFound` and pops back.           |
 | `PlanMealRoute`          | [`PlanMealDestination`](../app/src/main/java/fyi/morsel/ui/plan/PlanMealDestination.kt) / [`PlanMealScreen`](../app/src/main/java/fyi/morsel/ui/plan/PlanMealScreen.kt)                                             | `plannedEntryId: Long? = null`<br/>`initialDateIso: String? = null` (`YYYY-MM-DD`)<br/>`initialSlot: EntrySlot? = null`                                                                                                                                                                  | If `plannedEntryRepository == null`, immediately pops back. Emits `NotFound` if `plannedEntryId` is missing. |
+| `PlanNextWeekRoute`      | [`PlanNextWeekDestination`](../app/src/main/java/fyi/morsel/ui/plan/PlanNextWeekDestination.kt) / [`PlanNextWeekScreen`](../app/src/main/java/fyi/morsel/ui/plan/PlanNextWeekScreen.kt)                             | `targetWeekStartIso: String? = null` (`YYYY-MM-DD`, defaults to locale-aware next week start)                                                                                                                                                                                            | If `plannedEntryRepository == null`, immediately pops back.                                                  |
 | `ShoppingListRoute`      | [`ShoppingListDestination`](../app/src/main/java/fyi/morsel/ui/shopping/ShoppingListDestination.kt) / [`ShoppingListScreen`](../app/src/main/java/fyi/morsel/ui/shopping/ShoppingListScreen.kt)                     | None (`data object`).                                                                                                                                                                                                                                                                    | If `shoppingListRepository == null`, immediately pops back.                                                  |
 | `SettingsRoute`          | [`SettingsDestination`](../app/src/main/java/fyi/morsel/ui/settings/SettingsDestination.kt) / [`SettingsScreen`](../app/src/main/java/fyi/morsel/ui/settings/SettingsScreen.kt)                                     | None (`data object`).                                                                                                                                                                                                                                                                    | Always available. Optional rows (`Goals`, `Built-in food suggestions`) hide when their repo is null.         |
 | `SignalsRoute`           | [`SignalsDestination`](../app/src/main/java/fyi/morsel/ui/signals/SignalsDestination.kt) / [`SignalsScreen`](../app/src/main/java/fyi/morsel/ui/signals/SignalsScreen.kt)                                           | None (`data object`).                                                                                                                                                                                                                                                                    | Always available. Goals summary CTA hides if `goalRepository == null`.                                       |

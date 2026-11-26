@@ -71,6 +71,7 @@ internal fun PlanNextWeekDestination(
     PlanNextWeekScreen(
         uiState = uiState,
         balanceParser = balanceParser,
+        showSaveAndShop = dependencies.shoppingListRepository != null,
         callbacks = PlanNextWeekCallbacks(
             onStepTargetWeek = viewModel::onStepTargetWeek,
             onSelectBaseSource = viewModel::onSelectBaseSource,

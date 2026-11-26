@@ -23,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,7 +56,8 @@ internal fun WeekCalendarList(
     sidePadding: Dp,
     onEntryClick: (Long) -> Unit,
     onOpenDateInDayView: (LocalDate) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onPlanWeek: ((LocalDate) -> Unit)? = null
 ) {
     LazyColumn(
         state = listState,
@@ -68,9 +70,10 @@ internal fun WeekCalendarList(
         ) { section ->
             WeekSectionCard(
                 section = section,
-                currentYear = today.year,
+                today = today,
                 onEntryClick = onEntryClick,
                 onOpenDateInDayView = onOpenDateInDayView,
+                onPlanWeek = onPlanWeek,
                 modifier = Modifier.animateItem()
             )
         }
@@ -81,17 +84,19 @@ internal fun WeekCalendarList(
 @Composable
 private fun WeekSectionCard(
     section: CalendarWeekSection,
-    currentYear: Int,
+    today: LocalDate,
     onEntryClick: (Long) -> Unit,
     onOpenDateInDayView: (LocalDate) -> Unit,
+    onPlanWeek: ((LocalDate) -> Unit)?,
     modifier: Modifier = Modifier
 ) {
-    val rangeText = DateTimeFormatting.formatWeekRange(section.weekStart, section.weekEnd, currentYear)
+    val rangeText = DateTimeFormatting.formatWeekRange(section.weekStart, section.weekEnd, today.year)
     val headerText = if (section.isCurrentWeek) {
         stringResource(R.string.calendar_this_week, rangeText)
     } else {
         rangeText
     }
+    val canPlanThisWeek = onPlanWeek != null && !section.weekEnd.isBefore(today)
 
     Column(
         modifier = modifier
@@ -99,16 +104,32 @@ private fun WeekSectionCard(
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(
-            text = headerText,
-            style = MaterialTheme.typography.titleSmall,
-            color = if (section.isCurrentWeek) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-            modifier = Modifier.semantics { heading() }
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = headerText,
+                style = MaterialTheme.typography.titleSmall,
+                color = if (section.isCurrentWeek) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { heading() }
+            )
+            if (canPlanThisWeek) {
+                TextButton(
+                    onClick = { onPlanWeek(section.weekStart) },
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                ) {
+                    Text(text = stringResource(R.string.calendar_week_plan_action))
+                }
+            }
+        }
 
         section.days.forEach { day ->
             WeekDayRow(

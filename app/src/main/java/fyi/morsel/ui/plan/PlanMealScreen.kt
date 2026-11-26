@@ -144,6 +144,7 @@ data class PlanMealCallbacks(
     val onSave: () -> Unit = {},
     val onDelete: () -> Unit = {},
     val onNavigateBack: () -> Unit = {},
+    val onPlanNextWeek: (() -> Unit)? = null,
     val onParseWithGemma: () -> Unit = {},
     val onCancelGemmaParse: () -> Unit = {}
 )
@@ -252,6 +253,20 @@ fun PlanMealScreen(uiState: PlanMealUiState, callbacks: PlanMealCallbacks, modif
                 }
 
                 if (!uiState.isEditMode) {
+                    callbacks.onPlanNextWeek?.let { planNextWeek ->
+                        AssistChip(
+                            onClick = planNextWeek,
+                            label = { Text(text = stringResource(R.string.plan_meal_open_week_planner)) },
+                            leadingIcon = {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_calendar_plan),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                        )
+                    }
                     QuickInputSection(
                         text = uiState.quickInputText,
                         parsed = uiState.parsedQuickInput,

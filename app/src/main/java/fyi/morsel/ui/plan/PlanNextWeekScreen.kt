@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -39,6 +40,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -137,7 +139,8 @@ fun PlanNextWeekScreen(
     uiState: PlanNextWeekUiState,
     callbacks: PlanNextWeekCallbacks,
     modifier: Modifier = Modifier,
-    balanceParser: MealBalanceParser? = null
+    balanceParser: MealBalanceParser? = null,
+    showSaveAndShop: Boolean = false
 ) {
     val context = LocalContext.current
     val locale = LocalLocale.current.platformLocale
@@ -228,7 +231,41 @@ fun PlanNextWeekScreen(
                 }
             )
         },
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        bottomBar = {
+            if (showSaveAndShop && uiState.canSave && uiState.plannedSlotCount > 0) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 1.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        OutlinedButton(
+                            onClick = { callbacks.onSave(true) },
+                            enabled = uiState.canSave,
+                            modifier = Modifier
+                                .widthIn(max = MaxContentWidth)
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_shopping_cart),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(text = stringResource(R.string.plan_next_week_save_and_shop))
+                        }
+                    }
+                }
+            }
+        }
     ) { innerPadding ->
         if (uiState.isLoading) {
             Box(

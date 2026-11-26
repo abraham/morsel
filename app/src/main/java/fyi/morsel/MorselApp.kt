@@ -146,6 +146,7 @@ fun MorselApp(
                 onNavigateToCapture = { route -> navController.navigate(route) },
                 onNavigateToEditor = { route -> navController.navigate(route) },
                 onNavigateToPlanMeal = { route -> navController.navigate(route) },
+                onNavigateToPlanNextWeek = { route -> navController.navigate(route) },
                 onNavigateToShoppingList = {
                     navController.navigate(ShoppingListRoute) {
                         launchSingleTop = true
@@ -168,6 +169,11 @@ fun MorselApp(
                 dependencies = dependencies,
                 zoneId = zoneId,
                 handoffViewModel = handoffViewModel,
+                onNavigateToPlanNextWeek = {
+                    navController.navigate(PlanNextWeekRoute()) {
+                        popUpTo<PlanMealRoute> { inclusive = true }
+                    }
+                },
                 onNavigateBack = { navController.popBackStack() }
             )
         }
@@ -304,6 +310,7 @@ fun MorselApp(
                 zoneId = zoneId,
                 timeRevision = timeRevision,
                 onNavigateToPlanMeal = { navController.navigate(PlanMealRoute()) },
+                onNavigateToPlanNextWeek = { navController.navigate(PlanNextWeekRoute()) },
                 onNavigateBack = { navController.popBackStack() }
             )
         }

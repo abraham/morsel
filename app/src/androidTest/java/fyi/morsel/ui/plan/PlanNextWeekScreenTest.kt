@@ -167,4 +167,49 @@ class PlanNextWeekScreenTest {
         composeRule.onNodeWithText("Save (5)").performClick()
         assertTrue(savedTriggered)
     }
+
+    @Test
+    fun saveAndShopCta_triggersShoppingListHandoffWithAccessibilityChecks() {
+        val mon = LocalDate.of(2026, 11, 30)
+        val days = (0L..6L).map { offset ->
+            val date = mon.plusDays(offset)
+            val slots = EntrySlot.entries.associateWith { slot ->
+                if (offset == 0L && slot == EntrySlot.BREAKFAST) {
+                    WeekSlotDraft(
+                        date = date,
+                        slot = slot,
+                        items = listOf(PlannedItemInput(ItemType.FOOD, "Oatmeal")),
+                        source = WeekSlotSeedSource.PREVIOUS_WEEK_LOGGED
+                    )
+                } else {
+                    WeekSlotDraft(date = date, slot = slot)
+                }
+            }
+            WeekDayDraft(date = date, isEditable = true, slots = slots)
+        }
+        var openedShop = false
+
+        composeRule.setContent {
+            MorselTheme(dynamicColor = false) {
+                PlanNextWeekScreen(
+                    uiState = PlanNextWeekUiState(
+                        isLoading = false,
+                        today = LocalDate.of(2026, 11, 26),
+                        firstDayOfWeek = DayOfWeek.MONDAY,
+                        currentWeekStart = LocalDate.of(2026, 11, 23),
+                        targetWeekStart = mon,
+                        draft = WeekPlanDraft(mon, 1, days),
+                        hasUnsavedChanges = true
+                    ),
+                    showSaveAndShop = true,
+                    callbacks = PlanNextWeekCallbacks(
+                        onSave = { openShop -> openedShop = openShop }
+                    )
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Save & build shopping list").assertIsDisplayed().performClick()
+        assertTrue(openedShop)
+    }
 }

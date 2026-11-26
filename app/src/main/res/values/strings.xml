@@ -957,4 +957,8 @@
     <string name="plan_next_week_replace_edits_title">Replace your current edits?</string>
     <string name="plan_next_week_replace_edits_body">Switching the week or base will discard your unsaved changes.</string>
     <string name="plan_next_week_replace_edits_confirm">Replace</string>
+    <string name="action_plan_next_week">Plan next week</string>
+    <string name="calendar_week_plan_action">Plan week</string>
+    <string name="plan_meal_open_week_planner">Plan a full week</string>
+    <string name="plan_next_week_save_and_shop">Save &amp; build shopping list</string>
 </resources>
