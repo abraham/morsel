@@ -150,6 +150,8 @@ data class LogCallbacks(
     val onUndoDelete: () -> Unit = {},
     val onDismissUndo: (Long) -> Unit = {},
     val onPlanMeal: (() -> Unit)? = null,
+    val onPlanNextWeek: (() -> Unit)? = null,
+    val onPlanWeek: ((LocalDate) -> Unit)? = null,
     val onOpenShoppingList: (() -> Unit)? = null,
     val onOpenGoal: ((Long) -> Unit)? = null,
     val onPlanMealForDate: ((LocalDate) -> Unit)? = null,
@@ -355,6 +357,16 @@ fun LogScreen(
             is PendingPlanUndo.SkippedPlannedEntry -> plannedMealSkippedMessage
 
             is PendingPlanUndo.DeletedPlannedEntry -> plannedMealRemovedMessage
+
+            is PendingPlanUndo.WeekPlanReplaced -> if (pending.savedCount > 0) {
+                resources.getQuantityString(
+                    R.plurals.snackbar_meals_planned,
+                    pending.savedCount,
+                    pending.savedCount
+                )
+            } else {
+                resources.getString(R.string.plan_next_week_cleared_snackbar)
+            }
         }
         val result = snackbarHostState.showSnackbar(
             message = message,
@@ -612,6 +624,7 @@ fun LogScreen(
                                                 sidePadding = sidePadding,
                                                 onEntryClick = callbacks.onEntryClick,
                                                 onOpenDateInDayView = callbacks.onOpenDateInDayView,
+                                                onPlanWeek = callbacks.onPlanWeek,
                                                 modifier = Modifier.fillMaxSize()
                                             )
 
@@ -673,6 +686,21 @@ fun LogScreen(
                     }
                 }
             ) {
+                callbacks.onPlanNextWeek?.let { planNextWeek ->
+                    FloatingActionButtonMenuItem(
+                        onClick = {
+                            fabMenuExpanded = false
+                            planNextWeek()
+                        },
+                        icon = {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_calendar_plan),
+                                contentDescription = null
+                            )
+                        },
+                        text = { Text(text = stringResource(R.string.action_plan_next_week)) }
+                    )
+                }
                 callbacks.onPlanMeal?.let { planMeal ->
                     FloatingActionButtonMenuItem(
                         onClick = {

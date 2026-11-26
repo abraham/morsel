@@ -15,6 +15,7 @@ import fyi.morsel.navigation.EditorRoute
 import fyi.morsel.navigation.LogHandoffViewModel
 import fyi.morsel.navigation.PendingPlanHandoff
 import fyi.morsel.navigation.PlanMealRoute
+import fyi.morsel.navigation.PlanNextWeekRoute
 import java.time.ZoneId
 
 @Composable
@@ -26,6 +27,7 @@ internal fun LogDestination(
     onNavigateToCapture: (CaptureRoute) -> Unit,
     onNavigateToEditor: (EditorRoute) -> Unit,
     onNavigateToPlanMeal: (PlanMealRoute) -> Unit,
+    onNavigateToPlanNextWeek: (PlanNextWeekRoute) -> Unit,
     onNavigateToShoppingList: () -> Unit,
     onNavigateToGoal: (Long) -> Unit,
     onNavigateToSettings: () -> Unit
@@ -77,6 +79,13 @@ internal fun LogDestination(
             is PendingPlanHandoff.DeletedPlannedEntry ->
                 viewModel.onPlannedEntryDeletedExternally(handoff.entry)
 
+            is PendingPlanHandoff.WeekPlanReplaced ->
+                viewModel.onWeekPlanReplaced(
+                    batchId = handoff.batchId,
+                    savedCount = handoff.savedCount,
+                    previousPlans = handoff.previousPlans
+                )
+
             null -> Unit
         }
     }
@@ -125,6 +134,16 @@ internal fun LogDestination(
             onDismissUndo = viewModel::dismissUndo,
             onPlanMeal = if (dependencies.plannedEntryRepository != null) {
                 { onNavigateToPlanMeal(PlanMealRoute()) }
+            } else {
+                null
+            },
+            onPlanNextWeek = if (dependencies.plannedEntryRepository != null) {
+                { onNavigateToPlanNextWeek(PlanNextWeekRoute()) }
+            } else {
+                null
+            },
+            onPlanWeek = if (dependencies.plannedEntryRepository != null) {
+                { weekStart -> onNavigateToPlanNextWeek(PlanNextWeekRoute(targetWeekStartIso = weekStart.toString())) }
             } else {
                 null
             },

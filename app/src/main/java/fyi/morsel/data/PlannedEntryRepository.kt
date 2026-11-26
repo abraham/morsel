@@ -428,6 +428,153 @@ class PlannedEntryRepository(
     suspend fun deleteBatch(batchId: String): Int = plannedEntryDao.deletePlannedEntriesByBatchId(batchId)
 
     /**
+     * Atomically replaces all active `PLANNED` entries inside `startDate..endDate` (inclusive, at
+     * most 7 days) with [entries], preserving any historical `LOGGED` or `SKIPPED` entries in that
+     * range and returning a snapshot of replaced plans for atomic Undo.
+     */
+    suspend fun replaceWeekPlan(
+        startDate: LocalDate,
+        endDate: LocalDate,
+        entries: List<WeekSlotDraft>,
+        batchId: String = UUID.randomUUID().toString()
+    ): WeekPlanSaveResult {
+        require(!endDate.isBefore(startDate)) {
+            "End date $endDate must not precede start date $startDate"
+        }
+        val daySpan = ChronoUnit.DAYS.between(startDate, endDate) + 1
+        require(daySpan <= WeekPlanDraft.DAYS_IN_WEEK) {
+            "Week plan range must span at most ${WeekPlanDraft.DAYS_IN_WEEK} days (got $daySpan)"
+        }
+        val validatedBatchId = validateUuid(batchId)
+        val nonEmpty = entries.filter { !it.isEmpty }
+        val seenKeys = HashSet<Pair<LocalDate, EntrySlot>>(nonEmpty.size)
+        val validatedEntries = nonEmpty.map { draft ->
+            require(!draft.date.isBefore(startDate) && !draft.date.isAfter(endDate)) {
+                "Entry date ${draft.date} is outside [$startDate..$endDate]"
+            }
+            require(seenKeys.add(draft.date to draft.slot)) {
+                "Duplicate slot ${draft.slot} on ${draft.date} in week plan"
+            }
+            Triple(
+                draft,
+                validateItems(draft.items),
+                draft.plannedTime?.let(::formatTime)
+            )
+        }
+
+        val nowMillis = clock.instant().toEpochMilli()
+        val startIso = startDate.toString()
+        val endIso = endDate.toString()
+
+        return transactionRunner.runInTransaction {
+            val previousPlans = plannedEntryDao
+                .getPlannedEntriesInDateRange(startIso, endIso)
+                .filter { it.plannedEntry.status == PlannedEntryStatus.PLANNED.name }
+                .map { it.toDomain() }
+
+            val removedCount = plannedEntryDao.deletePlannedInDateRange(startIso, endIso)
+
+            for ((draft, validatedItems, formattedTime) in validatedEntries) {
+                val plannedEntryId = plannedEntryDao.insertPlannedEntry(
+                    PlannedEntryEntity(
+                        uuid = UUID.randomUUID().toString(),
+                        batchId = validatedBatchId,
+                        plannedDate = draft.date.toString(),
+                        slot = draft.slot.name,
+                        plannedTime = formattedTime,
+                        status = PlannedEntryStatus.PLANNED.name,
+                        createdAt = nowMillis,
+                        updatedAt = nowMillis
+                    )
+                )
+                plannedEntryDao.insertPlannedEntryItems(
+                    validatedItems.mapIndexed { position, item ->
+                        PlannedEntryItemEntity(
+                            plannedEntryId = plannedEntryId,
+                            position = position,
+                            type = item.type.name,
+                            description = item.description
+                        )
+                    }
+                )
+            }
+
+            WeekPlanSaveResult(
+                batchId = validatedBatchId,
+                savedCount = validatedEntries.size,
+                removedCount = removedCount,
+                previousPlans = previousPlans
+            )
+        }
+    }
+
+    /** Atomically undoes [replaceWeekPlan]: removes [batchId] and restores [previousPlans]. */
+    suspend fun undoReplaceWeekPlan(batchId: String, previousPlans: List<PlannedEntry>) {
+        val validatedBatchId = validateUuid(batchId)
+        val validatedRestores = previousPlans.map { entry ->
+            val validatedUuid = validateUuid(entry.uuid)
+            val validatedEntryBatchId = entry.batchId?.let(::validateUuid)
+            val sortedItems = entry.items.sortedBy { it.position }
+            require(sortedItems.isNotEmpty()) { "A planned entry must contain at least one item" }
+            val validatedDescriptions = sortedItems.map { validateDescription(it.description) }
+            val formattedTime = entry.plannedTime?.let(::formatTime)
+            RestorePlanPayload(
+                entry = entry,
+                uuid = validatedUuid,
+                batchId = validatedEntryBatchId,
+                formattedTime = formattedTime,
+                sortedItems = sortedItems,
+                validatedDescriptions = validatedDescriptions
+            )
+        }
+
+        transactionRunner.runInTransaction {
+            plannedEntryDao.deletePlannedEntriesByBatchId(validatedBatchId)
+            for (payload in validatedRestores) {
+                val entry = payload.entry
+                if (entry.status == PlannedEntryStatus.PLANNED) {
+                    plannedEntryDao.deletePlannedForDateAndSlot(entry.plannedDate.toString(), entry.slot.name)
+                }
+                val restoredId = plannedEntryDao.insertPlannedEntry(
+                    PlannedEntryEntity(
+                        id = entry.id,
+                        uuid = payload.uuid,
+                        batchId = payload.batchId,
+                        plannedDate = entry.plannedDate.toString(),
+                        slot = entry.slot.name,
+                        plannedTime = payload.formattedTime,
+                        status = entry.status.name,
+                        loggedEntryId = entry.loggedEntryId,
+                        loggedAsPlanned = entry.loggedAsPlanned,
+                        createdAt = entry.createdAt.toEpochMilli(),
+                        updatedAt = entry.updatedAt.toEpochMilli()
+                    )
+                )
+                plannedEntryDao.insertPlannedEntryItems(
+                    payload.sortedItems.mapIndexed { position, item ->
+                        PlannedEntryItemEntity(
+                            id = item.id,
+                            plannedEntryId = restoredId,
+                            position = position,
+                            type = item.type.name,
+                            description = payload.validatedDescriptions[position]
+                        )
+                    }
+                )
+            }
+        }
+    }
+
+    private data class RestorePlanPayload(
+        val entry: PlannedEntry,
+        val uuid: String,
+        val batchId: String?,
+        val formattedTime: String?,
+        val sortedItems: List<PlannedEntryItem>,
+        val validatedDescriptions: List<String>
+    )
+
+    /**
      * Returns up to [limit] distinct most-recent item descriptions across logged `items` and `planned_entry_items`,
      * deduplicated case-insensitively while preserving the most recent casing and inferring an [EntrySlot] from
      * historical time when the parent entry had no explicit slot.

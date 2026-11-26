@@ -92,6 +92,7 @@ data class ShoppingListCallbacks(
     val onDismissAiError: () -> Unit = {},
     val onToggleCheckedSectionExpanded: () -> Unit = {},
     val onPlanMeal: (() -> Unit)? = null,
+    val onPlanNextWeek: (() -> Unit)? = null,
     val onNavigateBack: () -> Unit = {}
 )
 
@@ -280,6 +281,7 @@ fun ShoppingListScreen(uiState: ShoppingListUiState, callbacks: ShoppingListCall
                             hasUpcomingPlans = uiState.upcomingPlannedMealCount > 0,
                             onBuildFromPlans = callbacks.onRegenerateFromPlans,
                             onPlanMeal = callbacks.onPlanMeal,
+                            onPlanNextWeek = callbacks.onPlanNextWeek,
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth()
@@ -519,6 +521,7 @@ private fun EmptyShoppingListState(
     hasUpcomingPlans: Boolean,
     onBuildFromPlans: () -> Unit,
     onPlanMeal: (() -> Unit)?,
+    onPlanNextWeek: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
     MorselEmptyState(
@@ -553,6 +556,18 @@ private fun EmptyShoppingListState(
             hasUpcomingPlans -> onBuildFromPlans
             onPlanMeal != null -> onPlanMeal
             else -> null
+        },
+        extraContent = if (!hasUpcomingPlans && onPlanNextWeek != null) {
+            {
+                TextButton(
+                    onClick = onPlanNextWeek,
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                ) {
+                    Text(text = stringResource(R.string.action_plan_next_week))
+                }
+            }
+        } else {
+            null
         },
         modifier = modifier
     )

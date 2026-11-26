@@ -18,6 +18,7 @@ internal fun PlanMealDestination(
     dependencies: AppDependencies,
     zoneId: ZoneId,
     handoffViewModel: LogHandoffViewModel,
+    onNavigateToPlanNextWeek: () -> Unit,
     onNavigateBack: () -> Unit
 ) {
     val planRepo = dependencies.plannedEntryRepository
@@ -95,6 +96,7 @@ internal fun PlanMealDestination(
             onSave = viewModel::save,
             onDelete = viewModel::delete,
             onNavigateBack = onNavigateBack,
+            onPlanNextWeek = if (route.plannedEntryId == null) onNavigateToPlanNextWeek else null,
             onParseWithGemma = viewModel::parseQuickInputWithGemma,
             onCancelGemmaParse = viewModel::cancelGemmaParse
         )

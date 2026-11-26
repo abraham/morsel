@@ -14,6 +14,7 @@ internal fun ShoppingListDestination(
     zoneId: ZoneId,
     timeRevision: Int,
     onNavigateToPlanMeal: () -> Unit,
+    onNavigateToPlanNextWeek: () -> Unit,
     onNavigateBack: () -> Unit
 ) {
     val shoppingRepo = dependencies.shoppingListRepository
@@ -57,6 +58,7 @@ internal fun ShoppingListDestination(
             onDismissAiError = viewModel::dismissAiError,
             onToggleCheckedSectionExpanded = viewModel::toggleCheckedSectionExpanded,
             onPlanMeal = if (dependencies.plannedEntryRepository != null) onNavigateToPlanMeal else null,
+            onPlanNextWeek = if (dependencies.plannedEntryRepository != null) onNavigateToPlanNextWeek else null,
             onNavigateBack = onNavigateBack
         )
     )

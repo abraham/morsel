@@ -30,6 +30,14 @@ interface PlannedEntryDao {
     fun observePlannedEntriesInDateRange(startDateIso: String, endDateIso: String): Flow<List<PlannedEntryWithItems>>
 
     @Transaction
+    @Query(
+        "SELECT * FROM planned_entries " +
+            "WHERE planned_date >= :startDateIso AND planned_date <= :endDateIso " +
+            "ORDER BY planned_date ASC, created_at ASC, id ASC"
+    )
+    suspend fun getPlannedEntriesInDateRange(startDateIso: String, endDateIso: String): List<PlannedEntryWithItems>
+
+    @Transaction
     @Query("SELECT * FROM planned_entries WHERE id = :plannedEntryId")
     fun observePlannedEntry(plannedEntryId: Long): Flow<PlannedEntryWithItems?>
 
@@ -76,6 +84,12 @@ interface PlannedEntryDao {
             "WHERE planned_date = :plannedDateIso AND slot = :slot AND status = 'PLANNED' AND id != :excludeId"
     )
     suspend fun deleteOtherPlannedForDateAndSlot(plannedDateIso: String, slot: String, excludeId: Long): Int
+
+    @Query(
+        "DELETE FROM planned_entries " +
+            "WHERE planned_date >= :startDateIso AND planned_date <= :endDateIso AND status = 'PLANNED'"
+    )
+    suspend fun deletePlannedInDateRange(startDateIso: String, endDateIso: String): Int
 
     @Insert
     suspend fun insertPlannedEntryItems(items: List<PlannedEntryItemEntity>)
