@@ -52,7 +52,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import fyi.morsel.R
 import fyi.morsel.data.shopping.ShoppingCategory
@@ -67,7 +66,7 @@ import fyi.morsel.ui.common.MorselFloatingTab
 import fyi.morsel.ui.common.MorselFloatingToolbar
 import fyi.morsel.ui.common.MorselSpacing
 import fyi.morsel.ui.common.morselScaffoldWindowInsets
-import fyi.morsel.ui.theme.MorselTheme
+import fyi.morsel.ui.theme.MorselPreviewLightDark
 import java.time.Instant
 import java.time.LocalDate
 import java.util.Locale
@@ -570,7 +569,7 @@ private fun EmptyShoppingListState(
     )
 }
 
-@PreviewLightDark
+@MorselPreviewLightDark
 @Composable
 private fun ShoppingListPopulatedPreview() {
     val now = Instant.parse("2026-11-22T09:00:00Z")
@@ -588,51 +587,47 @@ private fun ShoppingListPopulatedPreview() {
             updatedAt = now
         )
     }
-    MorselTheme(dynamicColor = false) {
-        ShoppingListScreen(
-            uiState = ShoppingListUiState(
-                isLoading = false,
-                metadata = ShoppingListMetadata(
-                    sourcePlanFingerprint = "fp",
-                    sourceMealCount = 9,
-                    sourceStartDate = LocalDate.of(2026, 11, 22),
-                    sourceEndDate = LocalDate.of(2026, 11, 28),
-                    organizerMode = ShoppingListOrganizerMode.DETERMINISTIC,
-                    generatedAt = now,
-                    updatedAt = now
-                ),
-                uncheckedSections = listOf(
-                    ShoppingListCategorySection(
-                        ShoppingCategory.PRODUCE,
-                        listOf(
-                            item(1, "Broccoli", ShoppingCategory.PRODUCE, 3, false, false),
-                            item(2, "Asparagus", ShoppingCategory.PRODUCE, 1, false, false)
-                        )
-                    ),
-                    ShoppingListCategorySection(
-                        ShoppingCategory.BAKERY_AND_GRAINS,
-                        listOf(item(3, "Granola", ShoppingCategory.BAKERY_AND_GRAINS, 7, false, false))
+    ShoppingListScreen(
+        uiState = ShoppingListUiState(
+            isLoading = false,
+            metadata = ShoppingListMetadata(
+                sourcePlanFingerprint = "fp",
+                sourceMealCount = 9,
+                sourceStartDate = LocalDate.of(2026, 11, 22),
+                sourceEndDate = LocalDate.of(2026, 11, 28),
+                organizerMode = ShoppingListOrganizerMode.DETERMINISTIC,
+                generatedAt = now,
+                updatedAt = now
+            ),
+            uncheckedSections = listOf(
+                ShoppingListCategorySection(
+                    ShoppingCategory.PRODUCE,
+                    listOf(
+                        item(1, "Broccoli", ShoppingCategory.PRODUCE, 3, false, false),
+                        item(2, "Asparagus", ShoppingCategory.PRODUCE, 1, false, false)
                     )
                 ),
-                checkedItems = listOf(
-                    item(4, "Olive oil", ShoppingCategory.PANTRY, 0, true, true)
-                ),
-                upcomingPlannedMealCount = 9,
-                hasPlansDrifted = true,
-                canOrganizeWithAi = true
+                ShoppingListCategorySection(
+                    ShoppingCategory.BAKERY_AND_GRAINS,
+                    listOf(item(3, "Granola", ShoppingCategory.BAKERY_AND_GRAINS, 7, false, false))
+                )
             ),
-            callbacks = ShoppingListCallbacks()
-        )
-    }
+            checkedItems = listOf(
+                item(4, "Olive oil", ShoppingCategory.PANTRY, 0, true, true)
+            ),
+            upcomingPlannedMealCount = 9,
+            hasPlansDrifted = true,
+            canOrganizeWithAi = true
+        ),
+        callbacks = ShoppingListCallbacks()
+    )
 }
 
-@PreviewLightDark
+@MorselPreviewLightDark
 @Composable
 private fun ShoppingListEmptyPreview() {
-    MorselTheme(dynamicColor = false) {
-        ShoppingListScreen(
-            uiState = ShoppingListUiState(isLoading = false),
-            callbacks = ShoppingListCallbacks(onPlanMeal = {})
-        )
-    }
+    ShoppingListScreen(
+        uiState = ShoppingListUiState(isLoading = false),
+        callbacks = ShoppingListCallbacks(onPlanMeal = {})
+    )
 }

@@ -49,8 +49,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import fyi.morsel.R
@@ -64,7 +62,8 @@ import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.MaxContentWidth
 import fyi.morsel.ui.common.MorselErrorBanner
 import fyi.morsel.ui.common.morselScaffoldWindowInsets
-import fyi.morsel.ui.theme.MorselTheme
+import fyi.morsel.ui.theme.MorselPreview
+import fyi.morsel.ui.theme.MorselPreviewLightDark
 import fyi.morsel.ui.theme.tabularNumbers
 import java.time.Clock
 import java.time.Instant
@@ -474,97 +473,91 @@ private fun editorActionErrorRes(error: EditorActionError, isSingleEntry: Boolea
 
 private val PreviewNow: Instant = Instant.parse("2026-11-21T18:30:00Z")
 
-@PreviewLightDark
+@MorselPreviewLightDark
 @Composable
 private fun EditorScreenNewItemPreview() {
-    MorselTheme(dynamicColor = false) {
-        EditorScreen(
-            uiState = EditorUiState(
-                isEditMode = false,
-                isLoading = false,
-                slot = EntrySlot.DINNER,
-                items = listOf(
-                    EditorItemUiState(
-                        localId = 0,
-                        itemType = ItemType.FOOD,
-                        preparation = Preparation.HOMEMADE,
-                        description = "Pad thai with tofu"
-                    )
-                ),
-                consumedAt = PreviewNow,
-                hasUnsavedChanges = true
+    EditorScreen(
+        uiState = EditorUiState(
+            isEditMode = false,
+            isLoading = false,
+            slot = EntrySlot.DINNER,
+            items = listOf(
+                EditorItemUiState(
+                    localId = 0,
+                    itemType = ItemType.FOOD,
+                    preparation = Preparation.HOMEMADE,
+                    description = "Pad thai with tofu"
+                )
             ),
-            clock = Clock.fixed(PreviewNow, ZoneOffset.UTC),
-            zoneId = ZoneOffset.UTC,
-            imageLoader = null,
-            canAddFromCamera = true,
-            callbacks = EditorCallbacks()
-        )
-    }
+            consumedAt = PreviewNow,
+            hasUnsavedChanges = true
+        ),
+        clock = Clock.fixed(PreviewNow, ZoneOffset.UTC),
+        zoneId = ZoneOffset.UTC,
+        imageLoader = null,
+        canAddFromCamera = true,
+        callbacks = EditorCallbacks()
+    )
 }
 
-@Preview
+@MorselPreview
 @Composable
 private fun EditorScreenNewDrinkPreview() {
-    MorselTheme(dynamicColor = false) {
-        EditorScreen(
-            uiState = EditorUiState(
-                isEditMode = false,
-                isLoading = false,
-                items = listOf(
-                    EditorItemUiState(
-                        localId = 0,
-                        itemType = ItemType.DRINK,
-                        description = "Oat milk cortado"
-                    )
-                ),
-                consumedAt = PreviewNow,
-                hasUnsavedChanges = true
+    EditorScreen(
+        uiState = EditorUiState(
+            isEditMode = false,
+            isLoading = false,
+            items = listOf(
+                EditorItemUiState(
+                    localId = 0,
+                    itemType = ItemType.DRINK,
+                    description = "Oat milk cortado"
+                )
             ),
-            clock = Clock.fixed(PreviewNow, ZoneOffset.UTC),
-            zoneId = ZoneOffset.UTC,
-            imageLoader = null,
-            canAddFromCamera = true,
-            callbacks = EditorCallbacks()
-        )
-    }
+            consumedAt = PreviewNow,
+            hasUnsavedChanges = true
+        ),
+        clock = Clock.fixed(PreviewNow, ZoneOffset.UTC),
+        zoneId = ZoneOffset.UTC,
+        imageLoader = null,
+        canAddFromCamera = true,
+        callbacks = EditorCallbacks()
+    )
 }
 
-@PreviewLightDark
+@MorselPreviewLightDark
 @Composable
 private fun EditorScreenEditWithErrorPreview() {
-    MorselTheme(dynamicColor = false) {
-        EditorScreen(
-            uiState = EditorUiState(
-                isEditMode = true,
-                isLoading = false,
-                slot = EntrySlot.LUNCH,
-                items = listOf(
-                    EditorItemUiState(
-                        localId = 0,
-                        existingItemId = 1L,
-                        description = "Tonkotsu ramen",
-                        preparation = Preparation.DINING_OUT,
-                        photoFileNames = listOf("preview-1.enc", "preview-2.enc")
-                    ),
-                    EditorItemUiState(
-                        localId = 1,
-                        existingItemId = 2L,
-                        itemType = ItemType.DRINK,
-                        description = "Green tea"
-                    )
+    EditorScreen(
+        uiState = EditorUiState(
+            isEditMode = true,
+            isLoading = false,
+            slot = EntrySlot.LUNCH,
+            items = listOf(
+                EditorItemUiState(
+                    localId = 0,
+                    existingItemId = 1L,
+                    description = "Tonkotsu ramen",
+                    preparation = Preparation.DINING_OUT,
+                    photoFileNames = listOf("preview-1.enc", "preview-2.enc")
                 ),
-                consumedAt = PreviewNow,
-                createdAt = PreviewNow,
-                updatedAt = PreviewNow.plusSeconds(600),
-                hasUnsavedChanges = true,
-                actionError = EditorActionError.SaveFailed
+                EditorItemUiState(
+                    localId = 1,
+                    existingItemId = 2L,
+                    itemType = ItemType.DRINK,
+                    description = "Green tea"
+                )
             ),
-            clock = Clock.fixed(PreviewNow, ZoneOffset.UTC),
-            zoneId = ZoneOffset.UTC,
-            imageLoader = null,
-            canAddFromCamera = true,
-            callbacks = EditorCallbacks()
-        )
-    }
+            consumedAt = PreviewNow,
+            createdAt = PreviewNow,
+            updatedAt = PreviewNow.plusSeconds(600),
+            hasUnsavedChanges = true,
+            actionError = EditorActionError.SaveFailed
+        ),
+        clock = Clock.fixed(PreviewNow, ZoneOffset.UTC),
+        zoneId = ZoneOffset.UTC,
+        imageLoader = null,
+        canAddFromCamera = true,
+        callbacks = EditorCallbacks()
+    )
 }

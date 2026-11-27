@@ -89,7 +89,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import fyi.morsel.R
 import fyi.morsel.data.EntrySlot
@@ -113,7 +112,7 @@ import fyi.morsel.ui.common.countPluralsRes
 import fyi.morsel.ui.common.labelRes
 import fyi.morsel.ui.common.morselScaffoldWindowInsets
 import fyi.morsel.ui.common.rememberSyncedTextFieldState
-import fyi.morsel.ui.theme.MorselTheme
+import fyi.morsel.ui.theme.MorselPreviewLightDark
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
@@ -1478,32 +1477,30 @@ private fun formatShortDate(date: LocalDate, today: LocalDate, locale: Locale): 
 private fun formatDateWithWeekday(date: LocalDate, today: LocalDate, locale: Locale): String =
     DateTimeFormatting.formatDay(date, includeYear = date.year != today.year, locale = locale)
 
-@PreviewLightDark
+@MorselPreviewLightDark
 @Composable
 private fun PlanMealScreenPreview() {
     val today = LocalDate.of(2026, 11, 22)
-    MorselTheme(dynamicColor = false) {
-        PlanMealScreen(
-            uiState = PlanMealUiState(
-                today = today,
-                items = listOf(
-                    PlanMealItemUiState(
-                        localId = 1L,
-                        itemType = ItemType.FOOD,
-                        description = "Granola, frozen blueberries, and greek yogurt"
-                    )
-                ),
-                recentSuggestions = listOf(
-                    RecentMealSuggestion("Avocado toast", ItemType.FOOD, EntrySlot.BREAKFAST),
-                    RecentMealSuggestion("Ramen", ItemType.FOOD, EntrySlot.LUNCH)
-                ),
-                slot = EntrySlot.BREAKFAST,
-                scheduleMode = PlanScheduleMode.SPAN,
-                startDate = today,
-                dayCount = 7,
-                resolvedDates = List(7) { today.plusDays(it.toLong()) }
+    PlanMealScreen(
+        uiState = PlanMealUiState(
+            today = today,
+            items = listOf(
+                PlanMealItemUiState(
+                    localId = 1L,
+                    itemType = ItemType.FOOD,
+                    description = "Granola, frozen blueberries, and greek yogurt"
+                )
             ),
-            callbacks = PlanMealCallbacks()
-        )
-    }
+            recentSuggestions = listOf(
+                RecentMealSuggestion("Avocado toast", ItemType.FOOD, EntrySlot.BREAKFAST),
+                RecentMealSuggestion("Ramen", ItemType.FOOD, EntrySlot.LUNCH)
+            ),
+            slot = EntrySlot.BREAKFAST,
+            scheduleMode = PlanScheduleMode.SPAN,
+            startDate = today,
+            dayCount = 7,
+            resolvedDates = List(7) { today.plusDays(it.toLong()) }
+        ),
+        callbacks = PlanMealCallbacks()
+    )
 }

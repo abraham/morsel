@@ -94,8 +94,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import coil3.ImageLoader
@@ -121,7 +119,8 @@ import fyi.morsel.ui.common.MorselFloatingToolbar
 import fyi.morsel.ui.common.MorselSpacing
 import fyi.morsel.ui.common.labelRes
 import fyi.morsel.ui.common.morselScaffoldWindowInsets
-import fyi.morsel.ui.theme.MorselTheme
+import fyi.morsel.ui.theme.MorselPreview
+import fyi.morsel.ui.theme.MorselPreviewLightDark
 import fyi.morsel.ui.theme.tabularNumbers
 import java.time.DayOfWeek
 import java.time.Instant
@@ -1295,105 +1294,97 @@ private fun previewEntries(): List<LogEntry> = listOf(
     previewEntry(1, ItemType.FOOD, "Tonkotsu ramen", PreviewNow.minusSeconds(4 * 24 * 3600), photoCount = 1)
 )
 
-@PreviewLightDark
+@MorselPreviewLightDark
 @Composable
 private fun LogScreenDayPreview() {
     val entries = previewEntries()
-    MorselTheme(dynamicColor = false) {
-        LogScreen(
-            uiState = LogUiState(
-                isLoading = false,
-                today = PreviewToday,
-                zoomLevel = CalendarZoomLevel.DAY,
-                anchorDate = PreviewToday,
-                showTypeFilter = true,
-                hasAnyItems = true,
-                daySections = CalendarProjector.buildDaySections(entries, PreviewToday, ZoneOffset.UTC, true),
-                weekSections = CalendarProjector.buildWeekSections(
-                    entries,
-                    PreviewToday,
-                    ZoneOffset.UTC,
-                    DayOfWeek.SUNDAY,
-                    true
-                ),
-                monthSections = CalendarProjector.buildMonthSections(
-                    entries,
-                    PreviewToday,
-                    ZoneOffset.UTC,
-                    DayOfWeek.SUNDAY
-                )
+    LogScreen(
+        uiState = LogUiState(
+            isLoading = false,
+            today = PreviewToday,
+            zoomLevel = CalendarZoomLevel.DAY,
+            anchorDate = PreviewToday,
+            showTypeFilter = true,
+            hasAnyItems = true,
+            daySections = CalendarProjector.buildDaySections(entries, PreviewToday, ZoneOffset.UTC, true),
+            weekSections = CalendarProjector.buildWeekSections(
+                entries,
+                PreviewToday,
+                ZoneOffset.UTC,
+                DayOfWeek.SUNDAY,
+                true
             ),
-            zoneId = ZoneOffset.UTC,
-            imageLoader = null,
-            callbacks = LogCallbacks()
-        )
-    }
+            monthSections = CalendarProjector.buildMonthSections(
+                entries,
+                PreviewToday,
+                ZoneOffset.UTC,
+                DayOfWeek.SUNDAY
+            )
+        ),
+        zoneId = ZoneOffset.UTC,
+        imageLoader = null,
+        callbacks = LogCallbacks()
+    )
 }
 
-@Preview
+@MorselPreview
 @Composable
 private fun LogScreenWeekPreview() {
     val entries = previewEntries()
-    MorselTheme(dynamicColor = false) {
-        LogScreen(
-            uiState = LogUiState(
-                isLoading = false,
-                today = PreviewToday,
-                zoomLevel = CalendarZoomLevel.WEEK,
-                anchorDate = PreviewToday,
-                showTypeFilter = true,
-                hasAnyItems = true,
-                weekSections = CalendarProjector.buildWeekSections(
-                    entries,
-                    PreviewToday,
-                    ZoneOffset.UTC,
-                    DayOfWeek.SUNDAY,
-                    true
-                )
-            ),
-            zoneId = ZoneOffset.UTC,
-            imageLoader = null,
-            callbacks = LogCallbacks()
-        )
-    }
+    LogScreen(
+        uiState = LogUiState(
+            isLoading = false,
+            today = PreviewToday,
+            zoomLevel = CalendarZoomLevel.WEEK,
+            anchorDate = PreviewToday,
+            showTypeFilter = true,
+            hasAnyItems = true,
+            weekSections = CalendarProjector.buildWeekSections(
+                entries,
+                PreviewToday,
+                ZoneOffset.UTC,
+                DayOfWeek.SUNDAY,
+                true
+            )
+        ),
+        zoneId = ZoneOffset.UTC,
+        imageLoader = null,
+        callbacks = LogCallbacks()
+    )
 }
 
-@Preview
+@MorselPreview
 @Composable
 private fun LogScreenMonthPreview() {
     val entries = previewEntries()
-    MorselTheme(dynamicColor = false) {
-        LogScreen(
-            uiState = LogUiState(
-                isLoading = false,
-                today = PreviewToday,
-                zoomLevel = CalendarZoomLevel.MONTH,
-                anchorDate = PreviewToday,
-                showTypeFilter = true,
-                hasAnyItems = true,
-                monthSections = CalendarProjector.buildMonthSections(
-                    entries,
-                    PreviewToday,
-                    ZoneOffset.UTC,
-                    DayOfWeek.SUNDAY
-                )
-            ),
-            zoneId = ZoneOffset.UTC,
-            imageLoader = null,
-            callbacks = LogCallbacks()
-        )
-    }
+    LogScreen(
+        uiState = LogUiState(
+            isLoading = false,
+            today = PreviewToday,
+            zoomLevel = CalendarZoomLevel.MONTH,
+            anchorDate = PreviewToday,
+            showTypeFilter = true,
+            hasAnyItems = true,
+            monthSections = CalendarProjector.buildMonthSections(
+                entries,
+                PreviewToday,
+                ZoneOffset.UTC,
+                DayOfWeek.SUNDAY
+            )
+        ),
+        zoneId = ZoneOffset.UTC,
+        imageLoader = null,
+        callbacks = LogCallbacks()
+    )
 }
 
-@Preview
+@MorselPreview
 @Composable
 private fun LogScreenEmptyPreview() {
-    MorselTheme(dynamicColor = false) {
-        LogScreen(
-            uiState = LogUiState(isLoading = false, today = PreviewToday, anchorDate = PreviewToday),
-            zoneId = ZoneOffset.UTC,
-            imageLoader = null,
-            callbacks = LogCallbacks()
-        )
-    }
+    LogScreen(
+        uiState = LogUiState(isLoading = false, today = PreviewToday, anchorDate = PreviewToday),
+        zoneId = ZoneOffset.UTC,
+        imageLoader = null,
+        callbacks = LogCallbacks()
+    )
 }

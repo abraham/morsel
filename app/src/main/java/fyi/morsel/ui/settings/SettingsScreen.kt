@@ -39,7 +39,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import fyi.morsel.R
 import fyi.morsel.data.balance.PersonalPhraseOverride
@@ -48,7 +47,7 @@ import fyi.morsel.ui.common.LegalDocument
 import fyi.morsel.ui.common.LegalDocumentSheet
 import fyi.morsel.ui.common.MaxContentWidth
 import fyi.morsel.ui.common.morselScaffoldWindowInsets
-import fyi.morsel.ui.theme.MorselTheme
+import fyi.morsel.ui.theme.MorselPreviewLightDark
 
 sealed interface SettingsAiStatus {
     data object Checking : SettingsAiStatus
@@ -521,17 +520,15 @@ private fun SettingsRow(
     }
 }
 
-@PreviewLightDark
+@MorselPreviewLightDark
 @Composable
 private fun SettingsScreenPreview() {
-    MorselTheme(dynamicColor = false) {
-        SettingsScreen(
-            enabledReminderCount = 2,
-            notificationsBlocked = false,
-            aiStatus = SettingsAiStatus.ReadyAuto,
-            onOpenMealNotifications = {},
-            onOpenAiSettings = {},
-            onNavigateBack = {}
-        )
-    }
+    SettingsScreen(
+        enabledReminderCount = 2,
+        notificationsBlocked = false,
+        aiStatus = SettingsAiStatus.ReadyAuto,
+        onOpenMealNotifications = {},
+        onOpenAiSettings = {},
+        onNavigateBack = {}
+    )
 }

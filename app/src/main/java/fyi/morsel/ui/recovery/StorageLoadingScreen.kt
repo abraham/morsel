@@ -31,11 +31,10 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import fyi.morsel.R
 import fyi.morsel.ui.common.MaxContentWidth
-import fyi.morsel.ui.theme.MorselTheme
+import fyi.morsel.ui.theme.MorselPreviewLightDark
 import kotlinx.coroutines.delay
 
 private const val CHECKING_INDICATOR_DELAY_MS = 150L
@@ -111,10 +110,8 @@ fun StorageLoadingScreen(migrating: Boolean, modifier: Modifier = Modifier) {
     }
 }
 
-@PreviewLightDark
+@MorselPreviewLightDark
 @Composable
 private fun StorageMigratingScreenPreview() {
-    MorselTheme(dynamicColor = false) {
-        StorageLoadingScreen(migrating = true)
-    }
+    StorageLoadingScreen(migrating = true)
 }

@@ -55,7 +55,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
@@ -82,7 +81,7 @@ import fyi.morsel.ui.balance.MiniPlateIndicator
 import fyi.morsel.ui.balance.SlotBalanceHintRow
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.labelRes
-import fyi.morsel.ui.theme.MorselTheme
+import fyi.morsel.ui.theme.MorselPreviewLightDark
 import fyi.morsel.ui.theme.tabularNumbers
 import java.time.Instant
 import java.time.LocalDate
@@ -894,7 +893,7 @@ private fun ItemRowThumbnail(
     }
 }
 
-@PreviewLightDark
+@MorselPreviewLightDark
 @Composable
 private fun DayEntryCardsPreview() {
     val now = Instant.parse("2026-11-22T14:15:00Z")
@@ -1010,56 +1009,54 @@ private fun DayEntryCardsPreview() {
         )
     )
 
-    MorselTheme(dynamicColor = false) {
-        Surface(color = MaterialTheme.colorScheme.surface) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                SwipeableDayEntryCard(
-                    entry = drinkEntry,
-                    isToday = true,
-                    zoneId = ZoneOffset.UTC,
-                    imageLoader = null,
-                    swipeEnabled = false,
-                    onClick = {},
-                    onAddItem = {},
-                    onDelete = {}
-                )
-                SwipeableDayEntryCard(
-                    entry = photoMealEntry,
-                    isToday = true,
-                    zoneId = ZoneOffset.UTC,
-                    imageLoader = null,
-                    swipeEnabled = false,
-                    onClick = {},
-                    onAddItem = {},
-                    onDelete = {}
-                )
-                SwipeableDayEntryCard(
-                    entry = multiItemBreakfast,
-                    isToday = true,
-                    zoneId = ZoneOffset.UTC,
-                    imageLoader = null,
-                    swipeEnabled = false,
-                    onClick = {},
-                    onAddItem = {},
-                    onDelete = {}
-                )
-                PlannedDayEntryCard(
-                    plan = plannedLunch,
-                    isFuture = false,
-                    is24Hour = false,
-                    locale = Locale.US,
-                    swipeEnabled = false,
-                    onLogNow = {},
-                    onLogWithPhoto = {},
-                    onOpenActions = {},
-                    onEdit = {},
-                    onSkip = {},
-                    onDelete = {}
-                )
-            }
+    Surface(color = MaterialTheme.colorScheme.surface) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            SwipeableDayEntryCard(
+                entry = drinkEntry,
+                isToday = true,
+                zoneId = ZoneOffset.UTC,
+                imageLoader = null,
+                swipeEnabled = false,
+                onClick = {},
+                onAddItem = {},
+                onDelete = {}
+            )
+            SwipeableDayEntryCard(
+                entry = photoMealEntry,
+                isToday = true,
+                zoneId = ZoneOffset.UTC,
+                imageLoader = null,
+                swipeEnabled = false,
+                onClick = {},
+                onAddItem = {},
+                onDelete = {}
+            )
+            SwipeableDayEntryCard(
+                entry = multiItemBreakfast,
+                isToday = true,
+                zoneId = ZoneOffset.UTC,
+                imageLoader = null,
+                swipeEnabled = false,
+                onClick = {},
+                onAddItem = {},
+                onDelete = {}
+            )
+            PlannedDayEntryCard(
+                plan = plannedLunch,
+                isFuture = false,
+                is24Hour = false,
+                locale = Locale.US,
+                swipeEnabled = false,
+                onLogNow = {},
+                onLogWithPhoto = {},
+                onOpenActions = {},
+                onEdit = {},
+                onSkip = {},
+                onDelete = {}
+            )
         }
     }
 }

@@ -83,7 +83,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import fyi.morsel.R
 import fyi.morsel.data.EntrySlot
@@ -109,7 +108,7 @@ import fyi.morsel.ui.common.MorselErrorBanner
 import fyi.morsel.ui.common.labelRes
 import fyi.morsel.ui.common.morselScaffoldWindowInsets
 import fyi.morsel.ui.log.isReducedMotionEnabled
-import fyi.morsel.ui.theme.MorselTheme
+import fyi.morsel.ui.theme.MorselPreviewLightDark
 import fyi.morsel.ui.theme.tabularNumbers
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -1064,7 +1063,7 @@ private fun WeekSlotRow(
     }
 }
 
-@PreviewLightDark
+@MorselPreviewLightDark
 @Composable
 private fun PlanNextWeekPreview() {
     val start = LocalDate.of(2026, 11, 30)
@@ -1093,18 +1092,16 @@ private fun PlanNextWeekPreview() {
             )
         )
     }
-    MorselTheme(dynamicColor = false) {
-        PlanNextWeekScreen(
-            uiState = PlanNextWeekUiState(
-                isLoading = false,
-                today = LocalDate.of(2026, 11, 26),
-                firstDayOfWeek = DayOfWeek.MONDAY,
-                currentWeekStart = LocalDate.of(2026, 11, 23),
-                targetWeekStart = start,
-                draft = WeekPlanDraft(start, 1, days),
-                hasUnsavedChanges = true
-            ),
-            callbacks = PlanNextWeekCallbacks()
-        )
-    }
+    PlanNextWeekScreen(
+        uiState = PlanNextWeekUiState(
+            isLoading = false,
+            today = LocalDate.of(2026, 11, 26),
+            firstDayOfWeek = DayOfWeek.MONDAY,
+            currentWeekStart = LocalDate.of(2026, 11, 23),
+            targetWeekStart = start,
+            draft = WeekPlanDraft(start, 1, days),
+            hasUnsavedChanges = true
+        ),
+        callbacks = PlanNextWeekCallbacks()
+    )
 }

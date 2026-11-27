@@ -27,11 +27,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import fyi.morsel.R
 import fyi.morsel.ui.common.MaxContentWidth
-import fyi.morsel.ui.theme.MorselTheme
+import fyi.morsel.ui.theme.MorselPreviewLightDark
 
 /**
  * Shown instead of the app when encrypted storage can't be opened. Data is never deleted without the user
@@ -103,14 +102,12 @@ fun StorageRecoveryScreen(
     }
 }
 
-@PreviewLightDark
+@MorselPreviewLightDark
 @Composable
 private fun StorageRecoveryScreenPreview() {
-    MorselTheme(dynamicColor = false) {
-        StorageRecoveryScreen(
-            unrecoverable = true,
-            onRetry = {},
-            onReset = {}
-        )
-    }
+    StorageRecoveryScreen(
+        unrecoverable = true,
+        onRetry = {},
+        onReset = {}
+    )
 }
