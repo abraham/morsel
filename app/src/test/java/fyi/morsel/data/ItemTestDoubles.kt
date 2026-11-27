@@ -161,7 +161,10 @@ class FakeEntryDao(private val onEntryDeleted: (Long) -> Unit = {}) : EntryDao {
     override suspend fun insertPhotos(photos: List<ItemPhotoEntity>) {
         for (photo in photos) {
             check(items.containsKey(photo.itemId)) { "Missing parent item: ${photo.itemId}" }
-            check(this.photos.none { it.fileName == photo.fileName }) {
+            check(this.photos.none { it.uuid == photo.uuid }) {
+                "UNIQUE constraint failed: item_photos.uuid"
+            }
+            check(photo.fileName == null || this.photos.none { it.fileName == photo.fileName }) {
                 "UNIQUE constraint failed: item_photos.file_name"
             }
             check(this.photos.none { it.itemId == photo.itemId && it.position == photo.position }) {
@@ -179,7 +182,7 @@ class FakeEntryDao(private val onEntryDeleted: (Long) -> Unit = {}) : EntryDao {
         notifyChanged()
     }
 
-    override suspend fun getAllPhotoFileNames(): List<String> = photos.map { it.fileName }
+    override suspend fun getAllPhotoFileNames(): List<String> = photos.mapNotNull { it.fileName }
 
     private fun snapshotAll(): List<EntryWithItemsAndPhotos> = entries.values
         .sortedWith(
@@ -294,6 +297,7 @@ class FakeSavedPlaceDao(private val entryDao: FakeEntryDao? = null) : SavedPlace
         val assignedId = if (place.id > 0) place.id else nextSavedPlaceId++
         if (assignedId >= nextSavedPlaceId) nextSavedPlaceId = assignedId + 1
         check(!savedPlaces.containsKey(assignedId)) { "Duplicate saved place id: $assignedId" }
+        check(savedPlaces.values.none { it.uuid == place.uuid }) { "UNIQUE constraint failed: saved_places.uuid" }
         savedPlaces[assignedId] = place.copy(id = assignedId)
         state.value += 1
         return assignedId
@@ -301,6 +305,9 @@ class FakeSavedPlaceDao(private val entryDao: FakeEntryDao? = null) : SavedPlace
 
     override suspend fun updateSavedPlace(place: SavedPlaceEntity): Int {
         if (!savedPlaces.containsKey(place.id)) return 0
+        check(savedPlaces.values.none { it.id != place.id && it.uuid == place.uuid }) {
+            "UNIQUE constraint failed: saved_places.uuid"
+        }
         savedPlaces[place.id] = place
         state.value += 1
         return 1
@@ -508,6 +515,9 @@ class FakePlannedEntryDao(private val entryDao: FakeEntryDao? = null) : PlannedE
         for (item in items) {
             check(plannedEntries.containsKey(item.plannedEntryId)) {
                 "Missing parent planned entry: ${item.plannedEntryId}"
+            }
+            check(plannedItems.none { it.uuid == item.uuid }) {
+                "UNIQUE constraint failed: planned_entry_items.uuid"
             }
             check(plannedItems.none { it.plannedEntryId == item.plannedEntryId && it.position == item.position }) {
                 "UNIQUE constraint failed: planned_entry_items.planned_entry_id, position"

@@ -94,6 +94,7 @@ class EncryptedStorageAndroidTest {
             EntryEntity(
                 uuid = "00000000-0000-4000-8000-000000000001",
                 consumedAt = 1,
+                localDate = "1970-01-01",
                 createdAt = 1,
                 updatedAt = 1
             )
@@ -161,6 +162,7 @@ class EncryptedStorageAndroidTest {
             EntryEntity(
                 uuid = "00000000-0000-4000-8000-000000000002",
                 consumedAt = 1,
+                localDate = "1970-01-01",
                 createdAt = 1,
                 updatedAt = 1
             )

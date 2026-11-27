@@ -10,7 +10,8 @@ import androidx.room.PrimaryKey
     indices = [
         Index(value = ["uuid"], name = "idx_entries_uuid", unique = true),
         Index(value = ["consumed_at"], name = "idx_entries_consumed_at"),
-        Index(value = ["slot", "consumed_at"], name = "idx_entries_slot_consumed_at")
+        Index(value = ["slot", "consumed_at"], name = "idx_entries_slot_consumed_at"),
+        Index(value = ["local_date", "slot"], name = "idx_entries_local_date_slot")
     ]
 )
 data class EntryEntity(
@@ -22,6 +23,8 @@ data class EntryEntity(
     val slot: String? = null,
     @ColumnInfo(name = "consumed_at")
     val consumedAt: Long,
+    @ColumnInfo(name = "local_date")
+    val localDate: String,
     @ColumnInfo(name = "location_label")
     val locationLabel: String? = null,
     @ColumnInfo(name = "location_address")

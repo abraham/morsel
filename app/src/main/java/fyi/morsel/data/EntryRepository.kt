@@ -97,7 +97,7 @@ class EntryRepository(
         return transactionRunner.runInTransaction {
             val existingSlotEntry = slot?.let { findEntryForSlotOnDate(it, consumedDate, zoneId) }
             val resolvedEntryId = if (existingSlotEntry != null) {
-                val existingPhotoLists = existingSlotEntry.items.map { item -> item.photos.map { it.fileName } }
+                val existingPhotoLists = existingSlotEntry.items.map { item -> item.photos.mapNotNull { it.fileName } }
                 validateNoDuplicatePhotosAcrossItems(existingPhotoLists + validatedItems.map { it.photoFileNames })
 
                 entryDao.updateEntry(
@@ -126,6 +126,7 @@ class EntryRepository(
                         uuid = validatedEntryUuid,
                         slot = slot?.name,
                         consumedAt = consumedAtMillis,
+                        localDate = consumedDate.toString(),
                         locationLabel = validatedLocation?.label,
                         locationAddress = validatedLocation?.address,
                         locationLatitude = validatedLocation?.latitude,
@@ -205,7 +206,7 @@ class EntryRepository(
             val allExistingPhotos = existing.items
                 .sortedBy { it.item.position }
                 .flatMap { itemWithPhotos ->
-                    itemWithPhotos.photos.sortedBy { it.position }.map { it.fileName }
+                    itemWithPhotos.photos.sortedBy { it.position }.mapNotNull { it.fileName }
                 }
             val nextPhotoSet = validatedItems.flatMap { it.photoFileNames }.toSet()
             val removedPhotoFileNames = allExistingPhotos.filter { it !in nextPhotoSet }
@@ -215,7 +216,7 @@ class EntryRepository(
             }
 
             val resolvedEntryId = if (conflictingTarget != null) {
-                val targetPhotoLists = conflictingTarget.items.map { item -> item.photos.map { it.fileName } }
+                val targetPhotoLists = conflictingTarget.items.map { item -> item.photos.mapNotNull { it.fileName } }
                 validateNoDuplicatePhotosAcrossItems(targetPhotoLists + validatedItems.map { it.photoFileNames })
 
                 // Delete removed child items from the source entry first (cascades their removed photos).
@@ -254,6 +255,7 @@ class EntryRepository(
                     existing.entry.copy(
                         slot = slot?.name,
                         consumedAt = consumedAt.toEpochMilli(),
+                        localDate = consumedDate.toString(),
                         locationLabel = validatedLocation?.label,
                         locationAddress = validatedLocation?.address,
                         locationLatitude = validatedLocation?.latitude,
@@ -373,9 +375,12 @@ class EntryRepository(
             val existingItemWithPhotos = itemInput.id?.let { existingItemsById[it] }
             if (existingItemWithPhotos != null) {
                 val existingEntity = existingItemWithPhotos.item
-                val existingCreatedAtByFileName =
-                    existingItemWithPhotos.photos.associate { it.fileName to it.createdAt }
-                val existingOrder = existingItemWithPhotos.photos.sortedBy { it.position }.map { it.fileName }
+                val existingByFileName = existingItemWithPhotos.photos
+                    .mapNotNull { photo -> photo.fileName?.let { it to photo } }
+                    .toMap()
+                val existingOrder = existingItemWithPhotos.photos
+                    .sortedBy { it.position }
+                    .mapNotNull { it.fileName }
                 val contentChanged = existingEntity.type != itemInput.type.name ||
                     existingEntity.origin != itemInput.preparation?.name ||
                     existingEntity.description != itemInput.description ||
@@ -395,11 +400,14 @@ class EntryRepository(
                     if (itemInput.photoFileNames.isNotEmpty()) {
                         entryDao.insertPhotos(
                             itemInput.photoFileNames.mapIndexed { photoIndex, fileName ->
+                                val previous = existingByFileName[fileName]
                                 ItemPhotoEntity(
+                                    uuid = previous?.uuid ?: UUID.randomUUID().toString(),
                                     itemId = existingEntity.id,
                                     fileName = fileName,
+                                    blobId = previous?.blobId,
                                     position = photoIndex,
-                                    createdAt = existingCreatedAtByFileName[fileName] ?: nowMillis
+                                    createdAt = previous?.createdAt ?: nowMillis
                                 )
                             }
                         )
@@ -542,6 +550,7 @@ class EntryRepository(
                     uuid = validatedEntryUuid,
                     slot = entry.slot?.name,
                     consumedAt = entry.consumedAt.toEpochMilli(),
+                    localDate = entry.consumedAt.atZone(clock.zone).toLocalDate().toString(),
                     locationLabel = validatedLocation?.label,
                     locationAddress = validatedLocation?.address,
                     locationLatitude = validatedLocation?.latitude,
@@ -641,11 +650,12 @@ class EntryRepository(
                     updatedAt = Instant.ofEpochMilli(entity.updatedAt),
                     photos = itemWithPhotos.photos
                         .sortedBy { it.position }
-                        .map { photo ->
+                        .mapNotNull { photo ->
+                            val fileName = photo.fileName ?: return@mapNotNull null
                             ItemPhoto(
                                 id = photo.id,
                                 itemId = photo.itemId,
-                                fileName = photo.fileName,
+                                fileName = fileName,
                                 position = photo.position,
                                 createdAt = Instant.ofEpochMilli(photo.createdAt)
                             )

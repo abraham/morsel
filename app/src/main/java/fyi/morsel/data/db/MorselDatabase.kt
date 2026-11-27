@@ -23,9 +23,16 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         ShoppingListItemEntity::class,
         GoalEntity::class,
         ItemPlateOverrideEntity::class,
-        PhrasePlateOverrideEntity::class
+        PhrasePlateOverrideEntity::class,
+        SyncRecordEntity::class,
+        SyncBucketStateEntity::class,
+        SyncOwnSegmentEntity::class,
+        SyncPeerEntity::class,
+        SyncPeerBucketEntity::class,
+        SyncLocalStateEntity::class,
+        SyncBlobQueueEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = true
 )
 abstract class MorselDatabase : RoomDatabase() {

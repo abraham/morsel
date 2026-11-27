@@ -83,6 +83,6 @@ interface EntryDao {
     @Query("DELETE FROM item_photos WHERE item_id = :itemId")
     suspend fun deletePhotosForItem(itemId: Long)
 
-    @Query("SELECT file_name FROM item_photos")
+    @Query("SELECT file_name FROM item_photos WHERE file_name IS NOT NULL")
     suspend fun getAllPhotoFileNames(): List<String>
 }
