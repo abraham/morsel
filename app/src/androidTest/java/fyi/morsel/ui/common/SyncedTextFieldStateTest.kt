@@ -13,6 +13,13 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.TextRange
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import fyi.morsel.data.ItemType
+import fyi.morsel.data.balance.ParseSource
+import fyi.morsel.data.balance.ParsedFoodSpan
+import fyi.morsel.data.balance.ParsedItemBalance
+import fyi.morsel.data.balance.PlateCategory
+import fyi.morsel.ui.balance.rememberMealBalanceOutputTransformation
+import fyi.morsel.ui.theme.MorselTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -63,5 +70,57 @@ class SyncedTextFieldStateTest {
         composeRule.onNodeWithTag("synced_field").assertTextEquals("")
         assertEquals(TextRange.Zero, fieldState.selection)
         assertEquals(emittedBeforeReplace, emitted.size)
+    }
+
+    @Test
+    fun mealBalanceOutputTransformation_preservesPlainTextAcrossStaleAndModerationSpans() {
+        var text by mutableStateOf("Grilled chicken and bacon")
+        val parsedItem = ParsedItemBalance(
+            itemId = null,
+            itemType = ItemType.FOOD,
+            description = "Grilled chicken and bacon",
+            spans = listOf(
+                ParsedFoodSpan(
+                    startIndex = 0,
+                    endIndex = 15,
+                    text = "Grilled chicken",
+                    normalizedPhrase = "grilled chicken",
+                    categories = listOf(PlateCategory.HEALTHY_PROTEIN),
+                    source = ParseSource.CATALOG_MATCH
+                ),
+                ParsedFoodSpan(
+                    startIndex = 20,
+                    endIndex = 25,
+                    text = "bacon",
+                    normalizedPhrase = "bacon",
+                    categories = listOf(PlateCategory.RED_OR_PROCESSED_MEAT),
+                    source = ParseSource.CATALOG_MATCH
+                )
+            ),
+            unclassifiedClauses = emptyList()
+        )
+        lateinit var fieldState: TextFieldState
+
+        composeRule.setContent {
+            MorselTheme(dynamicColor = false) {
+                fieldState = rememberSyncedTextFieldState(
+                    text = text,
+                    onTextChange = { text = it }
+                )
+                OutlinedTextField(
+                    state = fieldState,
+                    outputTransformation = rememberMealBalanceOutputTransformation(parsedItem),
+                    modifier = Modifier.testTag("balance_field")
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("balance_field").assertTextEquals("Grilled chicken and bacon")
+        assertEquals("Grilled chicken and bacon", fieldState.text.toString())
+
+        // Shortening text while stale spans (endIndex = 25) are still present must not crash.
+        composeRule.runOnIdle { text = "Grilled" }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("balance_field").assertTextEquals("Grilled")
     }
 }

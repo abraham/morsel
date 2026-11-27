@@ -70,7 +70,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import fyi.morsel.R
@@ -94,7 +93,7 @@ import fyi.morsel.ui.common.MorselCard
 import fyi.morsel.ui.common.labelRes
 import fyi.morsel.ui.common.morselScaffoldWindowInsets
 import fyi.morsel.ui.log.isReducedMotionEnabled
-import fyi.morsel.ui.theme.MorselTheme
+import fyi.morsel.ui.theme.MorselPreviewLightDark
 import fyi.morsel.ui.theme.tabularNumbers
 import java.time.LocalTime
 import java.util.Locale
@@ -930,48 +929,42 @@ private fun QuickStartActionCard(icon: @Composable () -> Unit, title: String, su
     }
 }
 
-@PreviewLightDark
+@MorselPreviewLightDark
 @Composable
 private fun OnboardingWelcomePreview() {
-    MorselTheme(dynamicColor = false) {
-        OnboardingScreen(
-            uiState = OnboardingUiState(),
-            callbacks = OnboardingCallbacks(),
-            initialPage = 0
-        )
-    }
+    OnboardingScreen(
+        uiState = OnboardingUiState(),
+        callbacks = OnboardingCallbacks(),
+        initialPage = 0
+    )
 }
 
-@PreviewLightDark
+@MorselPreviewLightDark
 @Composable
 private fun OnboardingBalancePreview() {
     val sample = OnboardingUiState.DEFAULT_SAMPLE_MEAL_DESCRIPTION
     val parsed = MealBalanceParser().parseItem(sample, ItemType.FOOD)
     val summary = MealBalanceCalculator.evaluateSlot(EntrySlot.LUNCH, listOf(parsed))
-    MorselTheme(dynamicColor = false) {
-        OnboardingScreen(
-            uiState = OnboardingUiState(
-                mealBalanceHighlightsEnabled = true,
-                sampleMealDescription = sample,
-                sampleSlotSummary = summary
-            ),
-            callbacks = OnboardingCallbacks(),
-            initialPage = 1
-        )
-    }
+    OnboardingScreen(
+        uiState = OnboardingUiState(
+            mealBalanceHighlightsEnabled = true,
+            sampleMealDescription = sample,
+            sampleSlotSummary = summary
+        ),
+        callbacks = OnboardingCallbacks(),
+        initialPage = 1
+    )
 }
 
-@PreviewLightDark
+@MorselPreviewLightDark
 @Composable
 private fun OnboardingReadyPreview() {
-    MorselTheme(dynamicColor = false) {
-        OnboardingScreen(
-            uiState = OnboardingUiState(
-                canCapturePhotos = true,
-                supportsOnDeviceAi = true
-            ),
-            callbacks = OnboardingCallbacks(),
-            initialPage = 3
-        )
-    }
+    OnboardingScreen(
+        uiState = OnboardingUiState(
+            canCapturePhotos = true,
+            supportsOnDeviceAi = true
+        ),
+        callbacks = OnboardingCallbacks(),
+        initialPage = 3
+    )
 }

@@ -2,6 +2,7 @@ package fyi.morsel.ui.editor
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,8 +66,8 @@ internal fun EditorDestination(
         CapturedPhotosNavResult.photosFlow(savedStateHandle)
     }
     val returnedPhotos by returnedPhotosFlow.collectAsStateWithLifecycle()
-    LaunchedEffect(returnedPhotos) {
-        val added = returnedPhotos ?: return@LaunchedEffect
+    SideEffect(returnedPhotos) {
+        val added = returnedPhotos ?: return@SideEffect
         val targetIndex = CapturedPhotosNavResult.consumeTargetItemIndex(savedStateHandle)
         viewModel.onPhotosAdded(added, itemIndex = targetIndex)
     }

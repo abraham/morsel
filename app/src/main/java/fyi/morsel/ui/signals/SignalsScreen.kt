@@ -44,7 +44,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import fyi.morsel.R
 import fyi.morsel.data.EntrySlot
@@ -75,7 +74,7 @@ import fyi.morsel.ui.common.MorselCard
 import fyi.morsel.ui.common.MorselEmptyState
 import fyi.morsel.ui.common.MorselSpacing
 import fyi.morsel.ui.common.morselScaffoldWindowInsets
-import fyi.morsel.ui.theme.MorselTheme
+import fyi.morsel.ui.theme.MorselPreviewLightDark
 import fyi.morsel.ui.theme.tabularNumbers
 import java.time.LocalDate
 
@@ -438,7 +437,7 @@ private fun EmptySignalsState(hasAnyEntriesEver: Boolean, windowDays: Int, modif
     )
 }
 
-@PreviewLightDark
+@MorselPreviewLightDark
 @Composable
 private fun SignalsScreenPopulatedPreview() {
     val sampleSnapshot = SignalsSnapshot(
@@ -513,42 +512,38 @@ private fun SignalsScreenPopulatedPreview() {
             hasEnabledReminders = true
         )
     )
-    MorselTheme(dynamicColor = false) {
-        SignalsScreen(
-            uiState = SignalsUiState(
-                isLoading = false,
-                preferences = SignalsPreferences(),
-                snapshot = sampleSnapshot
-            ),
-            callbacks = SignalsCallbacks()
-        )
-    }
+    SignalsScreen(
+        uiState = SignalsUiState(
+            isLoading = false,
+            preferences = SignalsPreferences(),
+            snapshot = sampleSnapshot
+        ),
+        callbacks = SignalsCallbacks()
+    )
 }
 
-@PreviewLightDark
+@MorselPreviewLightDark
 @Composable
 private fun SignalsScreenEmptyPreview() {
-    MorselTheme(dynamicColor = false) {
-        SignalsScreen(
-            uiState = SignalsUiState(
-                isLoading = false,
-                preferences = SignalsPreferences(),
-                snapshot = SignalsSnapshot(
-                    windowDays = 30,
-                    windowStartDate = LocalDate.of(2026, 10, 24),
-                    windowEndDate = LocalDate.of(2026, 11, 22),
-                    hasAnyLoggedEntries = false,
-                    actionCollectionEnabled = true,
-                    hasActionEventsInWindow = false,
-                    mealTimingConsistency = null,
-                    dailyEatingWindow = null,
-                    loggingRhythm = null,
-                    foodDrinkCadence = null,
-                    placesHabits = null,
-                    loggingHabits = null
-                )
-            ),
-            callbacks = SignalsCallbacks()
-        )
-    }
+    SignalsScreen(
+        uiState = SignalsUiState(
+            isLoading = false,
+            preferences = SignalsPreferences(),
+            snapshot = SignalsSnapshot(
+                windowDays = 30,
+                windowStartDate = LocalDate.of(2026, 10, 24),
+                windowEndDate = LocalDate.of(2026, 11, 22),
+                hasAnyLoggedEntries = false,
+                actionCollectionEnabled = true,
+                hasActionEventsInWindow = false,
+                mealTimingConsistency = null,
+                dailyEatingWindow = null,
+                loggingRhythm = null,
+                foodDrinkCadence = null,
+                placesHabits = null,
+                loggingHabits = null
+            )
+        ),
+        callbacks = SignalsCallbacks()
+    )
 }

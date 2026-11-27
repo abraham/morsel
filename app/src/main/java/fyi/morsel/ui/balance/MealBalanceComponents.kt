@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -39,8 +40,8 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import fyi.morsel.R
@@ -50,13 +51,15 @@ import fyi.morsel.data.balance.DayBalanceSummary
 import fyi.morsel.data.balance.DayBalanceTier
 import fyi.morsel.data.balance.MealBalanceCalculator
 import fyi.morsel.data.balance.MealBalanceParser
+import fyi.morsel.data.balance.ParsedFoodSpan
 import fyi.morsel.data.balance.ParsedItemBalance
 import fyi.morsel.data.balance.PlateCategory
 import fyi.morsel.data.balance.PlateSection
 import fyi.morsel.data.balance.SlotBalanceStatus
 import fyi.morsel.data.balance.SlotBalanceSummary
 import fyi.morsel.ui.theme.LocalMorselPlateColors
-import fyi.morsel.ui.theme.MorselTheme
+import fyi.morsel.ui.theme.MorselPlateColors
+import fyi.morsel.ui.theme.MorselPreviewLightDark
 import java.time.LocalDate
 import kotlin.math.roundToInt
 
@@ -83,6 +86,67 @@ fun PlateSection.lowerLabelRes(): Int = when (this) {
     PlateSection.VEGETABLES_AND_FRUITS -> R.string.plate_section_veg_fruit_lower
     PlateSection.WHOLE_GRAINS -> R.string.plate_section_whole_grains_lower
     PlateSection.HEALTHY_PROTEIN -> R.string.plate_section_healthy_protein_lower
+}
+
+/**
+ * Finds the [ParsedItemBalance] in [SlotBalanceSummary.parsedItems] corresponding to an editable
+ * item at [nonBlankIndex], tolerating in-flight edits during live-balance debounce.
+ */
+internal fun SlotBalanceSummary?.findParsedItem(nonBlankIndex: Int, description: String): ParsedItemBalance? {
+    if (this == null || description.isBlank()) return null
+    val atPosition = parsedItems.getOrNull(nonBlankIndex)
+    if (atPosition != null &&
+        (
+            atPosition.description == description ||
+                description.startsWith(atPosition.description) ||
+                atPosition.description.startsWith(description)
+            )
+    ) {
+        return atPosition
+    }
+    return parsedItems.firstOrNull { it.description == description }
+}
+
+/**
+ * Returns an [OutputTransformation] that highlights matched Healthy Eating Plate phrases directly
+ * inside a state-based text field without modifying the underlying plain text.
+ */
+@Composable
+fun rememberMealBalanceOutputTransformation(parsedItem: ParsedItemBalance?): OutputTransformation? {
+    val spans = parsedItem?.spans.orEmpty()
+    if (spans.isEmpty()) return null
+    val plateColors = LocalMorselPlateColors.current
+    return remember(spans, plateColors) {
+        buildMealBalanceOutputTransformation(spans = spans, plateColors = plateColors)
+    }
+}
+
+internal fun buildMealBalanceOutputTransformation(
+    spans: List<ParsedFoodSpan>,
+    plateColors: MorselPlateColors
+): OutputTransformation = OutputTransformation {
+    val currentText = asCharSequence()
+    for (span in spans) {
+        if (span.startIndex in 0 until span.endIndex && span.endIndex <= length) {
+            val slice = currentText.subSequence(span.startIndex, span.endIndex)
+            if (slice.toString().equals(span.text, ignoreCase = true)) {
+                val catColors = plateColors.forCategory(span.primaryCategory)
+                addStyle(
+                    SpanStyle(
+                        background = catColors.container,
+                        color = catColors.onContainer,
+                        textDecoration = if (span.primaryCategory.isModeration) {
+                            TextDecoration.Underline
+                        } else {
+                            null
+                        }
+                    ),
+                    start = span.startIndex,
+                    end = span.endIndex
+                )
+            }
+        }
+    }
 }
 
 /**
@@ -626,64 +690,62 @@ fun LiveMealBalancePreview(summary: SlotBalanceSummary, modifier: Modifier = Mod
     }
 }
 
-@PreviewLightDark
+@MorselPreviewLightDark
 @Composable
 private fun MealBalanceComponentsPreview() {
-    MorselTheme(dynamicColor = false) {
-        val parser = remember { MealBalanceParser() }
-        val parsed = remember {
-            parser.parseItem("Granola, frozen blueberries, and greek yogurt", ItemType.FOOD)
-        }
-        val slotSummary = remember {
-            MealBalanceCalculator.evaluateSlot(EntrySlot.BREAKFAST, listOf(parsed))
-        }
-        val daySummary = remember {
-            DayBalanceSummary(
-                date = LocalDate.of(2026, 11, 23),
-                tier = DayBalanceTier.BALANCED,
-                vegUnits = 2,
-                fruitUnits = 1,
-                wholeGrainUnits = 2,
-                proteinUnits = 2,
-                totalCoreUnits = 7,
-                vegShare = 2f / 7f,
-                fruitShare = 1f / 7f,
-                vegAndFruitShare = 3f / 7f,
-                wholeGrainShare = 2f / 7f,
-                proteinShare = 2f / 7f,
-                coveredSections = PlateSection.entries.toSet(),
-                missingSections = emptySet(),
-                lightSections = emptySet(),
-                heavySections = emptySet(),
-                balancedMainMeals = 2,
-                loggedMainMeals = 3,
-                slotSummaries = listOf(slotSummary),
-                hasHealthyOils = true,
-                healthyDrinkCount = 2,
-                dairyCount = 1,
-                fruitJuiceCount = 0,
-                sugaryDrinkCount = 0,
-                refinedGrainCount = 0,
-                potatoCount = 0,
-                redOrProcessedMeatCount = 0,
-                alcoholCount = 0,
-                sweetsCount = 0
+    val parser = remember { MealBalanceParser() }
+    val parsed = remember {
+        parser.parseItem("Granola, frozen blueberries, and greek yogurt", ItemType.FOOD)
+    }
+    val slotSummary = remember {
+        MealBalanceCalculator.evaluateSlot(EntrySlot.BREAKFAST, listOf(parsed))
+    }
+    val daySummary = remember {
+        DayBalanceSummary(
+            date = LocalDate.of(2026, 11, 23),
+            tier = DayBalanceTier.BALANCED,
+            vegUnits = 2,
+            fruitUnits = 1,
+            wholeGrainUnits = 2,
+            proteinUnits = 2,
+            totalCoreUnits = 7,
+            vegShare = 2f / 7f,
+            fruitShare = 1f / 7f,
+            vegAndFruitShare = 3f / 7f,
+            wholeGrainShare = 2f / 7f,
+            proteinShare = 2f / 7f,
+            coveredSections = PlateSection.entries.toSet(),
+            missingSections = emptySet(),
+            lightSections = emptySet(),
+            heavySections = emptySet(),
+            balancedMainMeals = 2,
+            loggedMainMeals = 3,
+            slotSummaries = listOf(slotSummary),
+            hasHealthyOils = true,
+            healthyDrinkCount = 2,
+            dairyCount = 1,
+            fruitJuiceCount = 0,
+            sugaryDrinkCount = 0,
+            refinedGrainCount = 0,
+            potatoCount = 0,
+            redOrProcessedMeatCount = 0,
+            alcoholCount = 0,
+            sweetsCount = 0
+        )
+    }
+    Surface(color = MaterialTheme.colorScheme.surface) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            DayBalanceStrip(summary = daySummary)
+            HighlightedFoodText(
+                description = parsed.description,
+                parsedItem = parsed,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface
             )
-        }
-        Surface(color = MaterialTheme.colorScheme.surface) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                DayBalanceStrip(summary = daySummary)
-                HighlightedFoodText(
-                    description = parsed.description,
-                    parsedItem = parsed,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                LiveMealBalancePreview(summary = slotSummary)
-            }
+            LiveMealBalancePreview(summary = slotSummary)
         }
     }
 }

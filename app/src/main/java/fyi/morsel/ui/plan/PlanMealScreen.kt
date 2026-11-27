@@ -89,7 +89,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import fyi.morsel.R
 import fyi.morsel.data.EntrySlot
@@ -100,7 +99,10 @@ import fyi.morsel.data.PlannedEntryRepository
 import fyi.morsel.data.PlannedEntryScheduleCalculator
 import fyi.morsel.data.RecentMealSuggestion
 import fyi.morsel.data.autocomplete.FoodAutocompleteSuggestion
+import fyi.morsel.data.balance.ParsedItemBalance
 import fyi.morsel.ui.balance.LiveMealBalancePreview
+import fyi.morsel.ui.balance.findParsedItem
+import fyi.morsel.ui.balance.rememberMealBalanceOutputTransformation
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.FoodAutocompletePanel
 import fyi.morsel.ui.common.IncognitoTextInput
@@ -110,7 +112,7 @@ import fyi.morsel.ui.common.countPluralsRes
 import fyi.morsel.ui.common.labelRes
 import fyi.morsel.ui.common.morselScaffoldWindowInsets
 import fyi.morsel.ui.common.rememberSyncedTextFieldState
-import fyi.morsel.ui.theme.MorselTheme
+import fyi.morsel.ui.theme.MorselPreviewLightDark
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
@@ -282,7 +284,15 @@ fun PlanMealScreen(uiState: PlanMealUiState, callbacks: PlanMealCallbacks, modif
                     )
                 }
 
+                var nonBlankItemIndex = 0
                 uiState.items.forEachIndexed { index, item ->
+                    val parsedBalance = if (item.description.isNotBlank()) {
+                        val currentNonBlankIndex = nonBlankItemIndex
+                        nonBlankItemIndex++
+                        uiState.liveBalanceSummary.findParsedItem(currentNonBlankIndex, item.description)
+                    } else {
+                        null
+                    }
                     val content: @Composable () -> Unit = {
                         PlannedItemFields(
                             item = item,
@@ -302,7 +312,8 @@ fun PlanMealScreen(uiState: PlanMealUiState, callbacks: PlanMealCallbacks, modif
                             },
                             onItemTypeChange = { type -> callbacks.onItemTypeChange(index, type) },
                             onDescriptionChange = { text -> callbacks.onItemDescriptionChange(index, text) },
-                            onRemoveItem = { callbacks.onRemoveItem(index) }
+                            onRemoveItem = { callbacks.onRemoveItem(index) },
+                            parsedBalance = parsedBalance
                         )
                     }
                     if (uiState.isSingleItem) {
@@ -656,7 +667,8 @@ private fun PlannedItemFields(
     onSelectAutocomplete: (FoodAutocompleteSuggestion) -> Unit,
     onItemTypeChange: (ItemType) -> Unit,
     onDescriptionChange: (String) -> Unit,
-    onRemoveItem: () -> Unit
+    onRemoveItem: () -> Unit,
+    parsedBalance: ParsedItemBalance? = null
 ) {
     val isDrink = item.itemType == ItemType.DRINK
 
@@ -696,9 +708,11 @@ private fun PlannedItemFields(
             text = item.description,
             onTextChange = onDescriptionChange
         )
+        val balanceOutputTransformation = rememberMealBalanceOutputTransformation(parsedBalance)
         IncognitoTextInput {
             OutlinedTextField(
                 state = descriptionState,
+                outputTransformation = balanceOutputTransformation,
                 shape = MaterialTheme.shapes.medium,
                 enabled = !isSaving,
                 isError = item.isOverLimit,
@@ -1463,32 +1477,30 @@ private fun formatShortDate(date: LocalDate, today: LocalDate, locale: Locale): 
 private fun formatDateWithWeekday(date: LocalDate, today: LocalDate, locale: Locale): String =
     DateTimeFormatting.formatDay(date, includeYear = date.year != today.year, locale = locale)
 
-@PreviewLightDark
+@MorselPreviewLightDark
 @Composable
 private fun PlanMealScreenPreview() {
     val today = LocalDate.of(2026, 11, 22)
-    MorselTheme(dynamicColor = false) {
-        PlanMealScreen(
-            uiState = PlanMealUiState(
-                today = today,
-                items = listOf(
-                    PlanMealItemUiState(
-                        localId = 1L,
-                        itemType = ItemType.FOOD,
-                        description = "Granola, frozen blueberries, and greek yogurt"
-                    )
-                ),
-                recentSuggestions = listOf(
-                    RecentMealSuggestion("Avocado toast", ItemType.FOOD, EntrySlot.BREAKFAST),
-                    RecentMealSuggestion("Ramen", ItemType.FOOD, EntrySlot.LUNCH)
-                ),
-                slot = EntrySlot.BREAKFAST,
-                scheduleMode = PlanScheduleMode.SPAN,
-                startDate = today,
-                dayCount = 7,
-                resolvedDates = List(7) { today.plusDays(it.toLong()) }
+    PlanMealScreen(
+        uiState = PlanMealUiState(
+            today = today,
+            items = listOf(
+                PlanMealItemUiState(
+                    localId = 1L,
+                    itemType = ItemType.FOOD,
+                    description = "Granola, frozen blueberries, and greek yogurt"
+                )
             ),
-            callbacks = PlanMealCallbacks()
-        )
-    }
+            recentSuggestions = listOf(
+                RecentMealSuggestion("Avocado toast", ItemType.FOOD, EntrySlot.BREAKFAST),
+                RecentMealSuggestion("Ramen", ItemType.FOOD, EntrySlot.LUNCH)
+            ),
+            slot = EntrySlot.BREAKFAST,
+            scheduleMode = PlanScheduleMode.SPAN,
+            startDate = today,
+            dayCount = 7,
+            resolvedDates = List(7) { today.plusDays(it.toLong()) }
+        ),
+        callbacks = PlanMealCallbacks()
+    )
 }

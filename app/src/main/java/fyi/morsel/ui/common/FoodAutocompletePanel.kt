@@ -23,6 +23,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -80,11 +81,11 @@ fun rememberSyncedTextFieldState(text: String, onTextChange: (String) -> Unit): 
             }
     }
 
-    LaunchedEffect(text) {
+    SideEffect(text) {
         val echoIndex = tracker.pendingEmitted.indexOf(text)
         if (echoIndex >= 0) {
             repeat(echoIndex + 1) { tracker.pendingEmitted.removeFirst() }
-            return@LaunchedEffect
+            return@SideEffect
         }
         tracker.pendingEmitted.clear()
         if (state.text.toString() != text) {

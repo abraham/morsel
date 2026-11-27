@@ -94,7 +94,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -113,7 +112,7 @@ import fyi.morsel.ui.common.rememberSyncedTextFieldState
 import fyi.morsel.ui.location.CurrentLocationState
 import fyi.morsel.ui.location.PlaceSearchFailure
 import fyi.morsel.ui.location.PlaceSearchState
-import fyi.morsel.ui.theme.MorselTheme
+import fyi.morsel.ui.theme.MorselPreviewLightDark
 import fyi.morsel.ui.theme.tabularNumbers
 import java.time.Instant
 import java.util.Locale
@@ -1086,41 +1085,39 @@ private fun Context.hasAnyLocationPermission(): Boolean = ContextCompat.checkSel
 
 private const val MAX_INLINE_RESULTS = 5
 
-@PreviewLightDark
+@MorselPreviewLightDark
 @Composable
 private fun LocationsSettingsScreenPreview() {
     val now = Instant.parse("2026-11-23T12:00:00Z")
-    MorselTheme(dynamicColor = false) {
-        LocationsSettingsScreen(
-            uiState = LocationsSettingsUiState(
-                isLoading = false,
-                savedPlaces = listOf(
-                    SavedPlace(
-                        id = 1L,
-                        label = "Home",
-                        address = "123 Maple St, Austin",
-                        createdAt = now,
-                        updatedAt = now
-                    ),
-                    SavedPlace(
-                        id = 2L,
-                        label = "Work",
-                        address = null,
-                        createdAt = now,
-                        updatedAt = now
-                    ),
-                    SavedPlace(
-                        id = 3L,
-                        label = "Ritual Coffee Roasters",
-                        address = "Valencia Street, San Francisco",
-                        createdAt = now,
-                        updatedAt = now
-                    )
+    LocationsSettingsScreen(
+        uiState = LocationsSettingsUiState(
+            isLoading = false,
+            savedPlaces = listOf(
+                SavedPlace(
+                    id = 1L,
+                    label = "Home",
+                    address = "123 Maple St, Austin",
+                    createdAt = now,
+                    updatedAt = now
                 ),
-                canSearchOnline = true,
-                canUseCurrentLocation = true
+                SavedPlace(
+                    id = 2L,
+                    label = "Work",
+                    address = null,
+                    createdAt = now,
+                    updatedAt = now
+                ),
+                SavedPlace(
+                    id = 3L,
+                    label = "Ritual Coffee Roasters",
+                    address = "Valencia Street, San Francisco",
+                    createdAt = now,
+                    updatedAt = now
+                )
             ),
-            callbacks = LocationsSettingsCallbacks()
-        )
-    }
+            canSearchOnline = true,
+            canUseCurrentLocation = true
+        ),
+        callbacks = LocationsSettingsCallbacks()
+    )
 }

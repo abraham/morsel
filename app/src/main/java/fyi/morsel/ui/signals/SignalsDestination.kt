@@ -1,7 +1,7 @@
 package fyi.morsel.ui.signals
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalLocale
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -36,7 +36,7 @@ internal fun SignalsDestination(
     )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-    LaunchedEffect(viewModel, zoneId, locale, timeRevision) {
+    SideEffect(viewModel, zoneId, locale, timeRevision) {
         viewModel.onTimeChanged(zoneId = zoneId, locale = locale)
     }
 

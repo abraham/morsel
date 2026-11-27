@@ -34,11 +34,10 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import fyi.morsel.R
-import fyi.morsel.ui.theme.MorselTheme
+import fyi.morsel.ui.theme.MorselPreviewLightDark
 
 /**
  * Standard tonal content card (`specs/ui-style.md` §7.2): `shapes.large` (`20.dp`), zero drop
@@ -226,47 +225,45 @@ fun MorselErrorBanner(
     }
 }
 
-@PreviewLightDark
+@MorselPreviewLightDark
 @Composable
 private fun MorselComponentsPreview() {
-    MorselTheme(dynamicColor = false) {
-        Surface(color = MaterialTheme.colorScheme.surface) {
-            Column(
-                modifier = Modifier.padding(MorselSpacing.Large),
-                verticalArrangement = Arrangement.spacedBy(MorselSpacing.Medium)
-            ) {
-                MorselSectionHeader(title = "Active")
-                MorselCard {
-                    Text(
-                        text = "Eat out at most twice per week",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    Text(
-                        text = "1/2 (max) · This week · 4 days left",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                MorselErrorBanner(
-                    message = "Could not save changes. Please try again.",
-                    actionLabel = "Dismiss",
-                    onAction = {}
+    Surface(color = MaterialTheme.colorScheme.surface) {
+        Column(
+            modifier = Modifier.padding(MorselSpacing.Large),
+            verticalArrangement = Arrangement.spacedBy(MorselSpacing.Medium)
+        ) {
+            MorselSectionHeader(title = "Active")
+            MorselCard {
+                Text(
+                    text = "Eat out at most twice per week",
+                    style = MaterialTheme.typography.titleMedium
                 )
-                MorselEmptyState(
-                    title = "Set calm, measurable habit goals",
-                    body = "Track eating out, breakfast consistency, or evening cutoffs privately.",
-                    icon = {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_target),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(48.dp)
-                        )
-                    },
-                    primaryActionLabel = "Create goal",
-                    onPrimaryAction = {}
+                Text(
+                    text = "1/2 (max) · This week · 4 days left",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            MorselErrorBanner(
+                message = "Could not save changes. Please try again.",
+                actionLabel = "Dismiss",
+                onAction = {}
+            )
+            MorselEmptyState(
+                title = "Set calm, measurable habit goals",
+                body = "Track eating out, breakfast consistency, or evening cutoffs privately.",
+                icon = {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_target),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(48.dp)
+                    )
+                },
+                primaryActionLabel = "Create goal",
+                onPrimaryAction = {}
+            )
         }
     }
 }

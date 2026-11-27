@@ -41,7 +41,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -58,7 +57,7 @@ import fyi.morsel.data.ai.NpuVendor
 import fyi.morsel.data.ai.UnsupportedReason
 import fyi.morsel.ui.common.MaxContentWidth
 import fyi.morsel.ui.common.morselScaffoldWindowInsets
-import fyi.morsel.ui.theme.MorselTheme
+import fyi.morsel.ui.theme.MorselPreviewLightDark
 import java.io.File
 
 @Composable
@@ -558,7 +557,7 @@ private fun AutoDescribeRow(enabled: Boolean, onToggle: (Boolean) -> Unit, modif
     }
 }
 
-@PreviewLightDark
+@MorselPreviewLightDark
 @Composable
 private fun AiSettingsSupportedPreview() {
     val capability = NpuCapability.Supported(
@@ -567,29 +566,27 @@ private fun AiSettingsSupportedPreview() {
         displayName = "Google Tensor G5 NPU",
         artifactId = "gemma-4-e2b-it-google-tensor-g5"
     )
-    MorselTheme(dynamicColor = false) {
-        AiSettingsScreen(
-            uiState = AiSettingsUiState(
-                isLoading = false,
-                capability = capability,
-                artifact = AiModelCatalog.findForCapability(capability),
-                downloadState = ModelDownloadState.Idle
-            ),
-            onDownloadClick = {},
-            onConfirmMeteredDownload = {},
-            onDismissMeteredDialog = {},
-            onCancelDownload = {},
-            onWifiOnlyChange = {},
-            onAutoDescribeChange = {},
-            onRequestDeleteModel = {},
-            onConfirmDeleteModel = {},
-            onDismissDeleteDialog = {},
-            onNavigateBack = {}
-        )
-    }
+    AiSettingsScreen(
+        uiState = AiSettingsUiState(
+            isLoading = false,
+            capability = capability,
+            artifact = AiModelCatalog.findForCapability(capability),
+            downloadState = ModelDownloadState.Idle
+        ),
+        onDownloadClick = {},
+        onConfirmMeteredDownload = {},
+        onDismissMeteredDialog = {},
+        onCancelDownload = {},
+        onWifiOnlyChange = {},
+        onAutoDescribeChange = {},
+        onRequestDeleteModel = {},
+        onConfirmDeleteModel = {},
+        onDismissDeleteDialog = {},
+        onNavigateBack = {}
+    )
 }
 
-@PreviewLightDark
+@MorselPreviewLightDark
 @Composable
 private fun AiSettingsReadyPreview() {
     val capability = NpuCapability.Supported(
@@ -599,50 +596,46 @@ private fun AiSettingsReadyPreview() {
         artifactId = "gemma-4-e2b-it-google-tensor-g5"
     )
     val artifact = AiModelCatalog.findForCapability(capability)!!
-    MorselTheme(dynamicColor = false) {
-        AiSettingsScreen(
-            uiState = AiSettingsUiState(
-                isLoading = false,
-                capability = capability,
-                artifact = artifact,
-                downloadState = ModelDownloadState.Ready(artifact.id, File("/tmp/${artifact.fileName}"))
-            ),
-            onDownloadClick = {},
-            onConfirmMeteredDownload = {},
-            onDismissMeteredDialog = {},
-            onCancelDownload = {},
-            onWifiOnlyChange = {},
-            onAutoDescribeChange = {},
-            onRequestDeleteModel = {},
-            onConfirmDeleteModel = {},
-            onDismissDeleteDialog = {},
-            onNavigateBack = {}
-        )
-    }
+    AiSettingsScreen(
+        uiState = AiSettingsUiState(
+            isLoading = false,
+            capability = capability,
+            artifact = artifact,
+            downloadState = ModelDownloadState.Ready(artifact.id, File("/tmp/${artifact.fileName}"))
+        ),
+        onDownloadClick = {},
+        onConfirmMeteredDownload = {},
+        onDismissMeteredDialog = {},
+        onCancelDownload = {},
+        onWifiOnlyChange = {},
+        onAutoDescribeChange = {},
+        onRequestDeleteModel = {},
+        onConfirmDeleteModel = {},
+        onDismissDeleteDialog = {},
+        onNavigateBack = {}
+    )
 }
 
-@PreviewLightDark
+@MorselPreviewLightDark
 @Composable
 private fun AiSettingsUnsupportedPreview() {
-    MorselTheme(dynamicColor = false) {
-        AiSettingsScreen(
-            uiState = AiSettingsUiState(
-                isLoading = false,
-                capability = NpuCapability.Unsupported(
-                    socModel = "Tensor G4",
-                    reason = UnsupportedReason.UNSUPPORTED_SOC
-                )
-            ),
-            onDownloadClick = {},
-            onConfirmMeteredDownload = {},
-            onDismissMeteredDialog = {},
-            onCancelDownload = {},
-            onWifiOnlyChange = {},
-            onAutoDescribeChange = {},
-            onRequestDeleteModel = {},
-            onConfirmDeleteModel = {},
-            onDismissDeleteDialog = {},
-            onNavigateBack = {}
-        )
-    }
+    AiSettingsScreen(
+        uiState = AiSettingsUiState(
+            isLoading = false,
+            capability = NpuCapability.Unsupported(
+                socModel = "Tensor G4",
+                reason = UnsupportedReason.UNSUPPORTED_SOC
+            )
+        ),
+        onDownloadClick = {},
+        onConfirmMeteredDownload = {},
+        onDismissMeteredDialog = {},
+        onCancelDownload = {},
+        onWifiOnlyChange = {},
+        onAutoDescribeChange = {},
+        onRequestDeleteModel = {},
+        onConfirmDeleteModel = {},
+        onDismissDeleteDialog = {},
+        onNavigateBack = {}
+    )
 }

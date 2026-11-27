@@ -55,7 +55,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -69,7 +68,7 @@ import fyi.morsel.data.notifications.MealReminderSlot
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.MaxContentWidth
 import fyi.morsel.ui.common.morselScaffoldWindowInsets
-import fyi.morsel.ui.theme.MorselTheme
+import fyi.morsel.ui.theme.MorselPreviewLightDark
 import java.time.LocalTime
 
 @Composable
@@ -424,7 +423,7 @@ fun openExactAlarmSettings(context: Context) {
     context.startActivity(intent)
 }
 
-@PreviewLightDark
+@MorselPreviewLightDark
 @Composable
 private fun MealNotificationsScreenPreview() {
     val schedule = MealReminderSchedule(
@@ -436,20 +435,18 @@ private fun MealNotificationsScreenPreview() {
             )
         }
     )
-    MorselTheme(dynamicColor = false) {
-        MealNotificationsScreen(
-            uiState = MealNotificationsUiState(
-                schedule = schedule,
-                notificationsAllowed = true,
-                exactAlarmsAllowed = false
-            ),
-            onToggleSlot = { _, _, _ -> false },
-            onPermissionResult = { _, _ -> },
-            onChangeTime = { _, _ -> },
-            onRefreshSystemState = { _, _ -> },
-            onOpenNotificationSettings = {},
-            onOpenExactAlarmSettings = {},
-            onNavigateBack = {}
-        )
-    }
+    MealNotificationsScreen(
+        uiState = MealNotificationsUiState(
+            schedule = schedule,
+            notificationsAllowed = true,
+            exactAlarmsAllowed = false
+        ),
+        onToggleSlot = { _, _, _ -> false },
+        onPermissionResult = { _, _ -> },
+        onChangeTime = { _, _ -> },
+        onRefreshSystemState = { _, _ -> },
+        onOpenNotificationSettings = {},
+        onOpenExactAlarmSettings = {},
+        onNavigateBack = {}
+    )
 }

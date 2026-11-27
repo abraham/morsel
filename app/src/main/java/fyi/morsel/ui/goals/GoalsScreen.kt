@@ -62,7 +62,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import fyi.morsel.R
 import fyi.morsel.data.Preparation
@@ -84,7 +83,7 @@ import fyi.morsel.ui.common.MorselSectionHeader
 import fyi.morsel.ui.common.MorselSpacing
 import fyi.morsel.ui.common.labelRes
 import fyi.morsel.ui.common.morselScaffoldWindowInsets
-import fyi.morsel.ui.theme.MorselTheme
+import fyi.morsel.ui.theme.MorselPreviewLightDark
 import fyi.morsel.ui.theme.tabularNumbers
 import java.time.Instant
 import java.time.LocalDate
@@ -653,7 +652,7 @@ private fun formatProgressSummary(evaluation: GoalEvaluation): String {
     }
 }
 
-@PreviewLightDark
+@MorselPreviewLightDark
 @Composable
 private fun GoalsScreenPopulatedPreview() {
     val today = LocalDate.of(2026, 11, 22)
@@ -695,10 +694,8 @@ private fun GoalsScreenPopulatedPreview() {
             currentPeriod
         )
     )
-    MorselTheme(dynamicColor = false) {
-        GoalsScreen(
-            uiState = GoalsUiState(isLoading = false, activeGoals = listOf(evaluation)),
-            callbacks = GoalsCallbacks()
-        )
-    }
+    GoalsScreen(
+        uiState = GoalsUiState(isLoading = false, activeGoals = listOf(evaluation)),
+        callbacks = GoalsCallbacks()
+    )
 }
