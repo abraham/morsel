@@ -144,7 +144,6 @@ data class LocationsSettingsCallbacks(
     val onNavigateBack: () -> Unit = {}
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LocationsSettingsScreen(
     uiState: LocationsSettingsUiState,
@@ -377,7 +376,6 @@ private fun StarterLabelsStrip(starters: List<String>, onSelectStarter: (String)
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SavedPlaceCard(place: SavedPlace, onEdit: () -> Unit, onDelete: () -> Unit) {
     val dismissState = rememberSwipeToDismissBoxState()

@@ -44,7 +44,6 @@ import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FloatingActionButtonMenu
 import androidx.compose.material3.FloatingActionButtonMenuItem
 import androidx.compose.material3.FloatingToolbarDefaults
@@ -179,10 +178,6 @@ data class LogCallbacks(
     val onClearGemmaBalanceError: () -> Unit = {}
 )
 
-@OptIn(
-    ExperimentalMaterial3Api::class,
-    ExperimentalMaterial3ExpressiveApi::class
-)
 @Composable
 fun LogScreen(
     uiState: LogUiState,
@@ -1141,7 +1136,6 @@ private fun zoomLevelLabelRes(level: CalendarZoomLevel): Int = when (level) {
     CalendarZoomLevel.MONTH -> R.string.calendar_zoom_month
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ItemTypeFilterBar(
     selectedFilter: ItemType?,

@@ -5,7 +5,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,8 +32,6 @@ import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -137,7 +134,6 @@ data class GoalEditorCallbacks(
     val onNavigateBack: () -> Unit = {}
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GoalEditorScreen(uiState: GoalEditorUiState, callbacks: GoalEditorCallbacks, modifier: Modifier = Modifier) {
     var showDiscardDialog by rememberSaveable { mutableStateOf(false) }
@@ -408,7 +404,6 @@ private fun QuickInputSection(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SpecificCategorySection(uiState: GoalEditorUiState, callbacks: GoalEditorCallbacks) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -566,7 +561,6 @@ private fun SpecificCategorySection(uiState: GoalEditorUiState, callbacks: GoalE
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PlateBalanceRuleControls(
     uiState: GoalEditorUiState,
@@ -681,7 +675,6 @@ private fun PlateBalanceRuleControls(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun EatingWindowControls(
     uiState: GoalEditorUiState,
@@ -758,7 +751,6 @@ private fun EatingWindowControls(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun MeasurableTargetSection(uiState: GoalEditorUiState, callbacks: GoalEditorCallbacks) {
     val locale = LocalLocale.current.platformLocale
@@ -841,7 +833,6 @@ private fun MeasurableTargetSection(uiState: GoalEditorUiState, callbacks: GoalE
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun TimeBoundSection(
     uiState: GoalEditorUiState,
@@ -1046,7 +1037,6 @@ private fun EditLifecycleSection(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ItemTypeFilterRow(selected: ItemType?, onSelect: (ItemType?) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

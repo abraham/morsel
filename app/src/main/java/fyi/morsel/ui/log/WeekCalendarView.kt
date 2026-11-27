@@ -4,7 +4,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -80,7 +79,6 @@ internal fun WeekCalendarList(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WeekSectionCard(
     section: CalendarWeekSection,
@@ -146,7 +144,6 @@ private fun WeekSectionCard(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WeekDayRow(day: CalendarWeekDay, onEntryClick: (Long) -> Unit, onOpenDateInDayView: (LocalDate) -> Unit) {
     val locale = LocalLocale.current.platformLocale

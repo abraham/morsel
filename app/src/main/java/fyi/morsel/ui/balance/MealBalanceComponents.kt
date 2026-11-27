@@ -5,7 +5,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
@@ -555,7 +554,6 @@ internal fun formatDayBalanceStatus(summary: DayBalanceSummary): String = when (
  * Live debounced Healthy Eating Plate preview displayed below item inputs in EditorScreen and
  * PlanMealScreen without interfering with keyboard composition or cursor selection.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LiveMealBalancePreview(summary: SlotBalanceSummary, modifier: Modifier = Modifier) {
     val allSpans = remember(summary) { summary.parsedItems.flatMap { it.spans } }

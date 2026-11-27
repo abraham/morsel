@@ -6,7 +6,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -41,8 +40,6 @@ import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -149,7 +146,6 @@ data class PlanMealCallbacks(
     val onCancelGemmaParse: () -> Unit = {}
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlanMealScreen(uiState: PlanMealUiState, callbacks: PlanMealCallbacks, modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -760,7 +756,6 @@ private fun PlannedItemFields(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun PlanItemTypeSelector(selectedType: ItemType, enabled: Boolean, onSelectType: (ItemType) -> Unit) {
     Row(
@@ -849,7 +844,6 @@ private fun RecentSuggestionsSection(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PlannedSlotSelector(selectedSlot: EntrySlot, enabled: Boolean, onSelectSlot: (EntrySlot) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -971,7 +965,6 @@ private fun EditSingleDateSection(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun WhenScheduleSection(
     uiState: PlanMealUiState,
@@ -1091,7 +1084,6 @@ private fun WhenScheduleSection(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SpanScheduleControls(
     startDate: LocalDate,
@@ -1219,7 +1211,6 @@ private fun SpanScheduleControls(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun WeekdaysScheduleControls(
     startDate: LocalDate,
@@ -1356,7 +1347,6 @@ private fun WeekdaysScheduleControls(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SingleDayScheduleControls(
     date: LocalDate,

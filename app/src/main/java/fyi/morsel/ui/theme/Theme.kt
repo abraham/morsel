@@ -1,7 +1,6 @@
 package fyi.morsel.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.darkColorScheme
@@ -76,7 +75,6 @@ internal val MorselDarkColorScheme = darkColorScheme(
     onErrorContainer = OnErrorContainerDark
 )
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun MorselTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),

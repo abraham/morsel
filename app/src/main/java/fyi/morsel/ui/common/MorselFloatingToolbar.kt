@@ -9,7 +9,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Badge
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FloatingToolbarDefaults
 import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
@@ -40,7 +39,6 @@ enum class MorselFloatingTab {
  * Material 3 Expressive floating toolbar switching between the primary [MorselFloatingTab.LOG]
  * and [MorselFloatingTab.SHOPPING] screens.
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun MorselFloatingToolbar(
     selectedTab: MorselFloatingTab,

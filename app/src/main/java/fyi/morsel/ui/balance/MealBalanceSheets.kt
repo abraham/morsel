@@ -3,7 +3,6 @@ package fyi.morsel.ui.balance
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -73,7 +72,7 @@ private data class EditingSpanTarget(
     val initialCategories: List<PlateCategory>
 )
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SlotBalanceBottomSheet(
     title: String,
@@ -307,7 +306,6 @@ fun SlotBalanceBottomSheet(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SpanRow(span: ParsedFoodSpan, plateColors: fyi.morsel.ui.theme.MorselPlateColors, onEdit: () -> Unit) {
     Row(
@@ -353,7 +351,6 @@ private fun SpanRow(span: ParsedFoodSpan, plateColors: fyi.morsel.ui.theme.Morse
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CategoryOverridePicker(
     target: EditingSpanTarget,
@@ -475,7 +472,6 @@ private fun CategoryOverridePicker(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CategoryPickerGroup(
     label: String,
