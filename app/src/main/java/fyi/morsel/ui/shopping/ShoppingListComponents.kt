@@ -15,8 +15,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.maxLengthReject
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
@@ -66,7 +68,7 @@ import fyi.morsel.ui.common.MorselCard
 import fyi.morsel.ui.common.MorselErrorBanner
 import fyi.morsel.ui.common.MorselSectionHeader
 import fyi.morsel.ui.common.MorselSpacing
-import fyi.morsel.ui.common.rememberSyncedTextFieldValue
+import fyi.morsel.ui.common.rememberSyncedTextFieldState
 import fyi.morsel.ui.theme.tabularNumbers
 
 @StringRes
@@ -352,13 +354,9 @@ internal fun ManualAddBar(
     onFocusChanged: (Boolean) -> Unit = {}
 ) {
     val canSubmit = ShoppingListOrganizer.normalizeName(inputText).isNotEmpty()
-    val (inputFieldValue, onInputFieldValueChange) = rememberSyncedTextFieldValue(
+    val inputFieldState = rememberSyncedTextFieldState(
         text = inputText,
-        onTextChange = { updated ->
-            if (updated.length <= ShoppingListOrganizer.MAX_ITEM_NAME_LENGTH) {
-                onInputChange(updated)
-            }
-        }
+        onTextChange = onInputChange
     )
     Box(
         modifier = modifier
@@ -375,20 +373,20 @@ internal fun ManualAddBar(
         ) {
             IncognitoTextInput {
                 OutlinedTextField(
-                    value = inputFieldValue,
-                    onValueChange = onInputFieldValueChange,
+                    state = inputFieldState,
                     shape = MaterialTheme.shapes.medium,
                     placeholder = {
                         Text(text = stringResource(R.string.shopping_list_add_placeholder))
                     },
-                    singleLine = true,
+                    inputTransformation = InputTransformation.maxLengthReject(
+                        ShoppingListOrganizer.MAX_ITEM_NAME_LENGTH
+                    ),
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.Sentences,
                         imeAction = ImeAction.Done
                     ),
-                    keyboardActions = KeyboardActions(
-                        onDone = { if (canSubmit) onSubmit() }
-                    ),
+                    onKeyboardAction = { if (canSubmit) onSubmit() },
                     modifier = Modifier
                         .weight(1f)
                         .onFocusChanged { onFocusChanged(it.isFocused) }

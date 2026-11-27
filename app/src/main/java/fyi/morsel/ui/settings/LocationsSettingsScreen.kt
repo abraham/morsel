@@ -30,8 +30,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -109,6 +109,7 @@ import fyi.morsel.ui.common.MorselErrorBanner
 import fyi.morsel.ui.common.MorselSectionHeader
 import fyi.morsel.ui.common.morselScaffoldWindowInsets
 import fyi.morsel.ui.common.openAppSettings
+import fyi.morsel.ui.common.rememberSyncedTextFieldState
 import fyi.morsel.ui.location.CurrentLocationState
 import fyi.morsel.ui.location.PlaceSearchFailure
 import fyi.morsel.ui.location.PlaceSearchState
@@ -635,14 +636,17 @@ private fun SavedPlaceEditorSheet(
                 MorselErrorBanner(message = stringResource(R.string.locations_editor_save_error))
             }
 
+            val labelState = rememberSyncedTextFieldState(
+                text = editor.label,
+                onTextChange = callbacks.onEditorLabelChange
+            )
             IncognitoTextInput {
                 OutlinedTextField(
-                    value = editor.label,
-                    onValueChange = callbacks.onEditorLabelChange,
+                    state = labelState,
                     shape = MaterialTheme.shapes.medium,
                     label = { Text(text = stringResource(R.string.locations_editor_label_field)) },
                     placeholder = { Text(text = stringResource(R.string.locations_editor_label_placeholder)) },
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.Words,
                         imeAction = ImeAction.Next
@@ -651,14 +655,17 @@ private fun SavedPlaceEditorSheet(
                 )
             }
 
+            val addressState = rememberSyncedTextFieldState(
+                text = editor.address,
+                onTextChange = callbacks.onEditorAddressChange
+            )
             IncognitoTextInput {
                 OutlinedTextField(
-                    value = editor.address,
-                    onValueChange = callbacks.onEditorAddressChange,
+                    state = addressState,
                     shape = MaterialTheme.shapes.medium,
                     label = { Text(text = stringResource(R.string.locations_editor_address_field)) },
                     placeholder = { Text(text = stringResource(R.string.locations_editor_address_placeholder)) },
-                    maxLines = 2,
+                    lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 2),
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.Sentences,
                         imeAction = ImeAction.Done
@@ -685,17 +692,20 @@ private fun SavedPlaceEditorSheet(
                 )
 
                 if (canSearchOnline) {
+                    val searchQueryState = rememberSyncedTextFieldState(
+                        text = editor.searchQuery,
+                        onTextChange = callbacks.onEditorSearchQueryChange
+                    )
                     IncognitoTextInput {
                         OutlinedTextField(
-                            value = editor.searchQuery,
-                            onValueChange = callbacks.onEditorSearchQueryChange,
+                            state = searchQueryState,
                             shape = MaterialTheme.shapes.medium,
                             placeholder = {
                                 Text(text = stringResource(R.string.locations_editor_search_placeholder))
                             },
-                            singleLine = true,
+                            lineLimits = TextFieldLineLimits.SingleLine,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { callbacks.onSearchOsmForEditor() }),
+                            onKeyboardAction = { callbacks.onSearchOsmForEditor() },
                             trailingIcon = {
                                 IconButton(
                                     onClick = callbacks.onSearchOsmForEditor,
@@ -1010,13 +1020,16 @@ private fun GeocodingServerDialog(
                     text = stringResource(R.string.locations_server_dialog_body),
                     style = MaterialTheme.typography.bodyMedium
                 )
+                val urlState = rememberSyncedTextFieldState(
+                    text = urlInput,
+                    onTextChange = onUrlInputChange
+                )
                 IncognitoTextInput {
                     OutlinedTextField(
-                        value = urlInput,
-                        onValueChange = onUrlInputChange,
+                        state = urlState,
                         shape = MaterialTheme.shapes.medium,
                         label = { Text(text = stringResource(R.string.locations_server_url_label)) },
-                        singleLine = true,
+                        lineLimits = TextFieldLineLimits.SingleLine,
                         isError = hasError,
                         supportingText = if (hasError) {
                             { Text(text = stringResource(R.string.locations_server_url_error)) }

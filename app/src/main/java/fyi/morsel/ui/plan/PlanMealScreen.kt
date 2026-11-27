@@ -26,8 +26,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -109,7 +109,7 @@ import fyi.morsel.ui.common.MorselErrorBanner
 import fyi.morsel.ui.common.countPluralsRes
 import fyi.morsel.ui.common.labelRes
 import fyi.morsel.ui.common.morselScaffoldWindowInsets
-import fyi.morsel.ui.common.rememberSyncedTextFieldValue
+import fyi.morsel.ui.common.rememberSyncedTextFieldState
 import fyi.morsel.ui.theme.MorselTheme
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -510,21 +510,22 @@ private fun QuickInputSection(
         (parsed.confidence != ParseConfidence.LOW || parsed.items.isNotEmpty())
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val quickInputState = rememberSyncedTextFieldState(
+            text = text,
+            onTextChange = onTextChange
+        )
         IncognitoTextInput {
             OutlinedTextField(
-                value = text,
-                onValueChange = onTextChange,
+                state = quickInputState,
                 enabled = enabled && !isParsingWithGemma,
                 label = { Text(text = stringResource(R.string.plan_meal_quick_input_label)) },
                 placeholder = { Text(text = stringResource(R.string.plan_meal_quick_input_placeholder)) },
-                maxLines = 3,
+                lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 3),
                 keyboardOptions = KeyboardOptions(
                     capitalization = KeyboardCapitalization.Sentences,
                     imeAction = ImeAction.Done
                 ),
-                keyboardActions = KeyboardActions(
-                    onDone = { if (canApply) onApply() }
-                ),
+                onKeyboardAction = { if (canApply) onApply() },
                 trailingIcon = {
                     if (text.isNotBlank() && !isParsingWithGemma) {
                         IconButton(
@@ -691,14 +692,13 @@ private fun PlannedItemFields(
             onSelectType = onItemTypeChange
         )
 
-        val (descriptionValue, onDescriptionValueChange) = rememberSyncedTextFieldValue(
+        val descriptionState = rememberSyncedTextFieldState(
             text = item.description,
             onTextChange = onDescriptionChange
         )
         IncognitoTextInput {
             OutlinedTextField(
-                value = descriptionValue,
-                onValueChange = onDescriptionValueChange,
+                state = descriptionState,
                 shape = MaterialTheme.shapes.medium,
                 enabled = !isSaving,
                 isError = item.isOverLimit,
@@ -737,7 +737,7 @@ private fun PlannedItemFields(
                 } else {
                     null
                 },
-                minLines = if (showHeader) 2 else 3,
+                lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = if (showHeader) 2 else 3),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 textStyle = MaterialTheme.typography.bodyLarge,
                 modifier = Modifier

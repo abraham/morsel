@@ -24,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -89,7 +90,7 @@ import fyi.morsel.ui.common.FoodAutocompleteChipStrip
 import fyi.morsel.ui.common.FoodAutocompletePanel
 import fyi.morsel.ui.common.IncognitoTextInput
 import fyi.morsel.ui.common.labelRes
-import fyi.morsel.ui.common.rememberSyncedTextFieldValue
+import fyi.morsel.ui.common.rememberSyncedTextFieldState
 import fyi.morsel.ui.theme.tabularNumbers
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -308,7 +309,7 @@ internal fun EditWeekSlotSheet(
                         }
                     }
 
-                    val (textValue, onTextValueChange) = rememberSyncedTextFieldValue(
+                    val textState = rememberSyncedTextFieldState(
                         text = item.description,
                         onTextChange = { nextText ->
                             items = items.mapIndexed { i, it ->
@@ -320,8 +321,7 @@ internal fun EditWeekSlotSheet(
                     )
                     IncognitoTextInput {
                         OutlinedTextField(
-                            value = textValue,
-                            onValueChange = onTextValueChange,
+                            state = textState,
                             shape = MaterialTheme.shapes.medium,
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -350,7 +350,7 @@ internal fun EditWeekSlotSheet(
                                     )
                                 )
                             },
-                            minLines = 2,
+                            lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2),
                             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                             modifier = Modifier
                                 .fillMaxWidth()

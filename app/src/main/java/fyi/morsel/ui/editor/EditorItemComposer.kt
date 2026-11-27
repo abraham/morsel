@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.ButtonGroupDefaults
@@ -51,7 +52,7 @@ import fyi.morsel.ui.common.FoodAutocompletePanel
 import fyi.morsel.ui.common.IncognitoTextInput
 import fyi.morsel.ui.common.MorselCard
 import fyi.morsel.ui.common.labelRes
-import fyi.morsel.ui.common.rememberSyncedTextFieldValue
+import fyi.morsel.ui.common.rememberSyncedTextFieldState
 
 @Composable
 internal fun EditorItemComposer(
@@ -146,14 +147,13 @@ internal fun EditorItemComposer(
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            val (descriptionValue, onDescriptionValueChange) = rememberSyncedTextFieldValue(
+            val descriptionState = rememberSyncedTextFieldState(
                 text = item.description,
                 onTextChange = onDescriptionChange
             )
             IncognitoTextInput {
                 OutlinedTextField(
-                    value = descriptionValue,
-                    onValueChange = onDescriptionValueChange,
+                    state = descriptionState,
                     shape = MaterialTheme.shapes.medium,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -182,7 +182,7 @@ internal fun EditorItemComposer(
                             )
                         )
                     },
-                    minLines = 2,
+                    lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     textStyle = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier

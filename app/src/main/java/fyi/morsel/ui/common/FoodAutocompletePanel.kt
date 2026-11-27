@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -19,10 +22,11 @@ import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -33,36 +37,63 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fyi.morsel.R
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.autocomplete.FoodAutocompleteSource
 import fyi.morsel.data.autocomplete.FoodAutocompleteSuggestion
+import kotlinx.coroutines.flow.drop
+
+private const val MAX_PENDING_SYNCED_TEXT_EVENTS = 32
+
+private class SyncedTextFieldTracker {
+    val pendingEmitted = ArrayDeque<String>()
+    var suppressedExternalText: String? = null
+}
 
 /**
- * Keeps an in-memory [TextFieldValue] synchronized with an external [text] state while preserving
- * the user's cursor during manual typing and moving the cursor to the end whenever [text] is
- * replaced externally (such as selecting an autocomplete suggestion or applying AI prefill).
+ * Keeps a state-based [TextFieldState] synchronized with an external UDF [text] value while
+ * keeping user typing synchronous in the IME buffer and placing the cursor at the end whenever
+ * [text] is replaced externally (such as autocomplete selection, AI prefill, undo, or form reset).
  */
 @Composable
-fun rememberSyncedTextFieldValue(
-    text: String,
-    onTextChange: (String) -> Unit
-): Pair<TextFieldValue, (TextFieldValue) -> Unit> {
-    var fieldValue by remember { mutableStateOf(TextFieldValue(text = text, selection = TextRange(text.length))) }
-    if (fieldValue.text != text) {
-        fieldValue = TextFieldValue(text = text, selection = TextRange(text.length))
+fun rememberSyncedTextFieldState(text: String, onTextChange: (String) -> Unit): TextFieldState {
+    val state = rememberTextFieldState(initialText = text)
+    val latestOnTextChange by rememberUpdatedState(onTextChange)
+    val tracker = remember(state) { SyncedTextFieldTracker() }
+
+    LaunchedEffect(state) {
+        snapshotFlow { state.text.toString() }
+            .drop(1)
+            .collect { current ->
+                if (current == tracker.suppressedExternalText) {
+                    tracker.suppressedExternalText = null
+                } else {
+                    tracker.suppressedExternalText = null
+                    if (tracker.pendingEmitted.size >= MAX_PENDING_SYNCED_TEXT_EVENTS) {
+                        tracker.pendingEmitted.removeFirst()
+                    }
+                    tracker.pendingEmitted.addLast(current)
+                    latestOnTextChange(current)
+                }
+            }
     }
-    val onValueChange: (TextFieldValue) -> Unit = { updated ->
-        fieldValue = updated
-        if (updated.text != text) {
-            onTextChange(updated.text)
+
+    LaunchedEffect(text) {
+        val echoIndex = tracker.pendingEmitted.indexOf(text)
+        if (echoIndex >= 0) {
+            repeat(echoIndex + 1) { tracker.pendingEmitted.removeFirst() }
+            return@LaunchedEffect
+        }
+        tracker.pendingEmitted.clear()
+        if (state.text.toString() != text) {
+            tracker.suppressedExternalText = text
+            state.setTextAndPlaceCursorAtEnd(text)
         }
     }
-    return fieldValue to onValueChange
+
+    return state
 }
 
 /**

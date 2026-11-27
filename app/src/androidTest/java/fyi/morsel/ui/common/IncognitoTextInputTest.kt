@@ -2,6 +2,7 @@ package fyi.morsel.ui.common
 
 import android.view.inputmethod.EditorInfo
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.InterceptPlatformTextInput
@@ -33,7 +34,7 @@ class IncognitoTextInputTest {
                 }
             ) {
                 IncognitoTextInput {
-                    BasicTextField(value = "", onValueChange = {}, modifier = Modifier.testTag("field"))
+                    BasicTextField(state = rememberTextFieldState(), modifier = Modifier.testTag("field"))
                 }
             }
         }

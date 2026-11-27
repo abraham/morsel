@@ -21,8 +21,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -93,7 +93,7 @@ import fyi.morsel.ui.common.MorselErrorBanner
 import fyi.morsel.ui.common.MorselSectionHeader
 import fyi.morsel.ui.common.labelRes
 import fyi.morsel.ui.common.morselScaffoldWindowInsets
-import fyi.morsel.ui.common.rememberSyncedTextFieldValue
+import fyi.morsel.ui.common.rememberSyncedTextFieldState
 import fyi.morsel.ui.theme.MorselTheme
 import fyi.morsel.ui.theme.tabularNumbers
 import java.time.LocalDate
@@ -342,16 +342,19 @@ private fun QuickInputSection(
     onParseWithGemma: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val quickInputState = rememberSyncedTextFieldState(
+            text = uiState.quickInput,
+            onTextChange = onQuickInputChange
+        )
         IncognitoTextInput {
             OutlinedTextField(
-                value = uiState.quickInput,
-                onValueChange = onQuickInputChange,
+                state = quickInputState,
                 shape = MaterialTheme.shapes.medium,
                 label = { Text(text = stringResource(R.string.goal_editor_quick_input_label)) },
                 placeholder = { Text(text = stringResource(R.string.goal_editor_quick_input_placeholder)) },
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { onApplyQuickInput() }),
+                onKeyboardAction = { onApplyQuickInput() },
                 trailingIcon = {
                     if (uiState.quickInput.isNotBlank()) {
                         IconButton(onClick = onApplyQuickInput) {
@@ -498,18 +501,17 @@ private fun SpecificCategorySection(uiState: GoalEditorUiState, callbacks: GoalE
             }
 
             GoalCategory.KEYWORD_FREQUENCY -> {
-                val (keywordValue, onKeywordValueChange) = rememberSyncedTextFieldValue(
+                val keywordState = rememberSyncedTextFieldState(
                     text = uiState.keyword,
                     onTextChange = callbacks.onKeywordChange
                 )
                 IncognitoTextInput {
                     OutlinedTextField(
-                        value = keywordValue,
-                        onValueChange = onKeywordValueChange,
+                        state = keywordState,
                         shape = MaterialTheme.shapes.medium,
                         label = { Text(text = stringResource(R.string.goal_editor_keyword_label)) },
                         placeholder = { Text(text = stringResource(R.string.goal_editor_keyword_placeholder)) },
-                        singleLine = true,
+                        lineLimits = TextFieldLineLimits.SingleLine,
                         modifier = Modifier
                             .fillMaxWidth()
                             .onFocusChanged { callbacks.onKeywordFocusChanged(it.isFocused) }
@@ -919,25 +921,31 @@ private fun RelevantDetailsSection(
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SectionHeading(text = stringResource(R.string.goal_editor_section_relevant))
 
+        val titleState = rememberSyncedTextFieldState(
+            text = uiState.title,
+            onTextChange = onTitleChange
+        )
         IncognitoTextInput {
             OutlinedTextField(
-                value = uiState.title,
-                onValueChange = onTitleChange,
+                state = titleState,
                 shape = MaterialTheme.shapes.medium,
                 label = { Text(text = stringResource(R.string.goal_editor_title_label)) },
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 modifier = Modifier.fillMaxWidth()
             )
         }
 
+        val motivationState = rememberSyncedTextFieldState(
+            text = uiState.motivationNote,
+            onTextChange = onMotivationNoteChange
+        )
         IncognitoTextInput {
             OutlinedTextField(
-                value = uiState.motivationNote,
-                onValueChange = onMotivationNoteChange,
+                state = motivationState,
                 shape = MaterialTheme.shapes.medium,
                 label = { Text(text = stringResource(R.string.goal_editor_motivation_label)) },
                 placeholder = { Text(text = stringResource(R.string.goal_editor_motivation_placeholder)) },
-                maxLines = 3,
+                lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 3),
                 modifier = Modifier.fillMaxWidth()
             )
         }
