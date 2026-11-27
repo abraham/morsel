@@ -62,7 +62,8 @@ internal fun WeekCalendarList(
     LazyColumn(
         state = listState,
         modifier = modifier,
-        contentPadding = PaddingValues(start = sidePadding, end = sidePadding, bottom = 96.dp)
+        contentPadding = PaddingValues(start = sidePadding, end = sidePadding, bottom = 96.dp),
+        cacheWindow = CalendarCacheWindow
     ) {
         items(
             items = sections,
