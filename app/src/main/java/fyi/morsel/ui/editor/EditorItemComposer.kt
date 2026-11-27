@@ -55,6 +55,8 @@ import fyi.morsel.R
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.Preparation
 import fyi.morsel.data.autocomplete.FoodAutocompleteSuggestion
+import fyi.morsel.data.balance.ParsedItemBalance
+import fyi.morsel.ui.balance.rememberMealBalanceOutputTransformation
 import fyi.morsel.ui.common.FoodAutocompleteChipStrip
 import fyi.morsel.ui.common.FoodAutocompletePanel
 import fyi.morsel.ui.common.IncognitoTextInput
@@ -90,7 +92,8 @@ internal fun EditorItemComposer(
     onCancelPhotoAnalysis: () -> Unit,
     onAcceptSuggestedItemType: () -> Unit,
     onDismissSuggestedItemType: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    parsedBalance: ParsedItemBalance? = null
 ) {
     val isDrink = item.itemType == ItemType.DRINK
 
@@ -168,9 +171,11 @@ internal fun EditorItemComposer(
                 text = item.description,
                 onTextChange = onDescriptionChange
             )
+            val balanceOutputTransformation = rememberMealBalanceOutputTransformation(parsedBalance)
             IncognitoTextInput {
                 OutlinedTextField(
                     state = descriptionState,
+                    outputTransformation = balanceOutputTransformation,
                     shape = MaterialTheme.shapes.medium,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,

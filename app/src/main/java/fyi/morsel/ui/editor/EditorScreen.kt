@@ -59,6 +59,7 @@ import fyi.morsel.data.ItemType
 import fyi.morsel.data.Preparation
 import fyi.morsel.data.autocomplete.FoodAutocompleteSuggestion
 import fyi.morsel.ui.balance.LiveMealBalancePreview
+import fyi.morsel.ui.balance.findParsedItem
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.MaxContentWidth
 import fyi.morsel.ui.common.MorselErrorBanner
@@ -258,7 +259,15 @@ fun EditorScreen(
                     )
                 }
 
+                var nonBlankItemIndex = 0
                 uiState.items.forEachIndexed { index, item ->
+                    val parsedBalance = if (item.description.isNotBlank()) {
+                        val currentNonBlankIndex = nonBlankItemIndex
+                        nonBlankItemIndex++
+                        uiState.liveBalanceSummary.findParsedItem(currentNonBlankIndex, item.description)
+                    } else {
+                        null
+                    }
                     EditorItemComposer(
                         item = item,
                         itemIndex = index,
@@ -293,7 +302,8 @@ fun EditorScreen(
                         onDescribePhotos = { callbacks.onDescribePhotos(index) },
                         onCancelPhotoAnalysis = { callbacks.onCancelPhotoAnalysis(index) },
                         onAcceptSuggestedItemType = { callbacks.onAcceptSuggestedItemType(index) },
-                        onDismissSuggestedItemType = { callbacks.onDismissSuggestedItemType(index) }
+                        onDismissSuggestedItemType = { callbacks.onDismissSuggestedItemType(index) },
+                        parsedBalance = parsedBalance
                     )
                 }
 

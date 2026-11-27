@@ -85,6 +85,8 @@ import fyi.morsel.data.autocomplete.FoodAutocompleteSuggestion
 import fyi.morsel.data.balance.MealBalanceCalculator
 import fyi.morsel.data.balance.MealBalanceParser
 import fyi.morsel.ui.balance.LiveMealBalancePreview
+import fyi.morsel.ui.balance.findParsedItem
+import fyi.morsel.ui.balance.rememberMealBalanceOutputTransformation
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.FoodAutocompleteChipStrip
 import fyi.morsel.ui.common.FoodAutocompletePanel
@@ -151,7 +153,7 @@ internal fun EditWeekSlotSheet(
                 null
             } else {
                 val parsed = nonBlank.map { item ->
-                    balanceParser.parseItem(item.description.trim(), item.type)
+                    balanceParser.parseItem(item.description, item.type)
                 }
                 MealBalanceCalculator.evaluateSlot(slotDraft.slot, parsed)
             }
@@ -309,6 +311,11 @@ internal fun EditWeekSlotSheet(
                         }
                     }
 
+                    val nonBlankIndex = remember(items, index) {
+                        items.take(index).count { it.description.isNotBlank() }
+                    }
+                    val parsedBalance = liveBalanceSummary.findParsedItem(nonBlankIndex, item.description)
+                    val balanceOutputTransformation = rememberMealBalanceOutputTransformation(parsedBalance)
                     val textState = rememberSyncedTextFieldState(
                         text = item.description,
                         onTextChange = { nextText ->
@@ -322,6 +329,7 @@ internal fun EditWeekSlotSheet(
                     IncognitoTextInput {
                         OutlinedTextField(
                             state = textState,
+                            outputTransformation = balanceOutputTransformation,
                             shape = MaterialTheme.shapes.medium,
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
