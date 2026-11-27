@@ -1,0 +1,63 @@
+{
+  "protocolVersion": 1,
+  "exactCases": [
+    {
+      "name": "empty-blob-0-bytes",
+      "fileType": "BLOB",
+      "vaultId": "550e8400-e29b-41d4-a716-446655440000",
+      "vaultKeyHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "fileSaltHex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+      "relativePath": "blobs/ab/abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789.mblob",
+      "plaintextHex": "",
+      "expectedHeaderHex": "4d53594e43303031000101550e8400e29b41d4a716446655440000a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf000100000000000000000000",
+      "expectedCiphertextHex": "4d53594e43303031000101550e8400e29b41d4a716446655440000a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf00010000000000000000000011e73aee81ea15a11d4502d290fd301d",
+      "expectedCiphertextLength": 87,
+      "expectedCiphertextSha256": "bd83be282c1af545b842edfeac67d8db975633612711e094e9c96e6a72ad722d"
+    },
+    {
+      "name": "small-single-chunk-manifest",
+      "fileType": "MANIFEST",
+      "vaultId": "550e8400-e29b-41d4-a716-446655440000",
+      "vaultKeyHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "fileSaltHex": "111122223333444455556666777788889999aaaabbbbccccddddeeeeffff0000",
+      "relativePath": "devices/0123456789abcdef0123456789abcdef.mdev",
+      "plaintextHex": "7b22736368656d6156657273696f6e223a312c226465766963654964223a2239663863326131622d346433652d346636612d396238632d316132623363346435653666227d",
+      "expectedHeaderHex": "4d53594e43303031000101550e8400e29b41d4a716446655440000111122223333444455556666777788889999aaaabbbbccccddddeeeeffff0000000100000000000000000045",
+      "expectedCiphertextHex": "4d53594e43303031000101550e8400e29b41d4a716446655440000111122223333444455556666777788889999aaaabbbbccccddddeeeeffff000000010000000000000000004518128084ec94c1f4f6c9f7c8da7e80286f46a1415f560683fae95a5aee2234a4679b36152924c8b4648dbd153eb4a2ab42592d84f0d0729e7d03fefd57c0b4af014eb6c0b404085decc70734ad175dc0e4b8dbd663",
+      "expectedCiphertextLength": 156,
+      "expectedCiphertextSha256": "90ce37217635fd114629eebcca8c77f0671d851f7255b96e440c08b0a66ed645"
+    }
+  ],
+  "patternCases": [
+    {
+      "name": "exact-64kib-boundary-segment",
+      "fileType": "SEGMENT",
+      "vaultId": "550e8400-e29b-41d4-a716-446655440000",
+      "vaultKeyHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "fileSaltHex": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "relativePath": "segments/0123456789abcdef0123456789abcdef/00-0123456789abcdef0123456789abcdef.mseg",
+      "plaintextLength": 65536,
+      "byteModulus": 251,
+      "expectedChunkCount": 1,
+      "expectedHeaderHex": "4d53594e43303031000101550e8400e29b41d4a7164466554400000123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef000100000000000000010000",
+      "expectedCiphertextLength": 65623,
+      "expectedCiphertextSha256": "147bd78540d2ee0ea7b78aa9f48508dce7ab83e33f69cd26f178994658f9e90f",
+      "expectedLast32BytesHex": "4b2bf212d672dbfee8195b0e38d59a560305582df90bf6462439e294c532f933"
+    },
+    {
+      "name": "two-chunk-65537-byte-segment",
+      "fileType": "SEGMENT",
+      "vaultId": "550e8400-e29b-41d4-a716-446655440000",
+      "vaultKeyHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "fileSaltHex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+      "relativePath": "segments/0123456789abcdef0123456789abcdef/3f-fedcba9876543210fedcba9876543210.mseg",
+      "plaintextLength": 65537,
+      "byteModulus": 251,
+      "expectedChunkCount": 2,
+      "expectedHeaderHex": "4d53594e43303031000101550e8400e29b41d4a716446655440000a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf000100000000000000010001",
+      "expectedCiphertextLength": 65640,
+      "expectedCiphertextSha256": "2fac9a1b04745f21206c3df5091d4a133cf48dfa58ea67b33fc9834b4e4fb970",
+      "expectedLast32BytesHex": "49bbcfc8f226ad9ac75d8a79bebedeaa695dc7c9fe89b33162ee1883081bb6f4"
+    }
+  ]
+}
