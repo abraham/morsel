@@ -5,8 +5,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlexBox
+import androidx.compose.foundation.layout.FlexWrap
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -555,7 +555,6 @@ internal fun formatDayBalanceStatus(summary: DayBalanceSummary): String = when (
  * Live debounced Healthy Eating Plate preview displayed below item inputs in EditorScreen and
  * PlanMealScreen without interfering with keyboard composition or cursor selection.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LiveMealBalancePreview(summary: SlotBalanceSummary, modifier: Modifier = Modifier) {
     val allSpans = remember(summary) { summary.parsedItems.flatMap { it.spans } }
@@ -600,10 +599,12 @@ fun LiveMealBalancePreview(summary: SlotBalanceSummary, modifier: Modifier = Mod
                 )
             }
 
-            FlowRow(
+            FlexBox(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                config = {
+                    wrap(FlexWrap.Wrap)
+                    gap(6.dp)
+                }
             ) {
                 allSpans.forEach { span ->
                     val catColors = plateColors.forCategory(span.primaryCategory)

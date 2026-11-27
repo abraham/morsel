@@ -21,8 +21,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Place
@@ -68,6 +68,7 @@ import fyi.morsel.data.osm.OsmPolicy
 import fyi.morsel.data.toEntryLocation
 import fyi.morsel.ui.common.IncognitoTextInput
 import fyi.morsel.ui.common.openAppSettings
+import fyi.morsel.ui.common.rememberSyncedTextFieldState
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -150,12 +151,15 @@ private fun LocationPickerContent(
                 .semantics { heading() }
         )
         Spacer(modifier = Modifier.height(12.dp))
+        val queryState = rememberSyncedTextFieldState(
+            text = uiState.query,
+            onTextChange = onQueryChange
+        )
         IncognitoTextInput {
             OutlinedTextField(
-                value = uiState.query,
-                onValueChange = onQueryChange,
+                state = queryState,
                 label = { Text(text = stringResource(R.string.location_picker_search_label)) },
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 leadingIcon = { Icon(imageVector = Icons.Filled.Place, contentDescription = null) },
                 trailingIcon = if (uiState.canSearch) {
                     {
@@ -173,10 +177,13 @@ private fun LocationPickerContent(
                     capitalization = KeyboardCapitalization.Words,
                     imeAction = if (uiState.canSearch) ImeAction.Search else ImeAction.Done
                 ),
-                keyboardActions = KeyboardActions(
-                    onSearch = { onSearch() },
-                    onDone = { manualLocation?.let(onSelect) }
-                ),
+                onKeyboardAction = {
+                    if (uiState.canSearch) {
+                        onSearch()
+                    } else {
+                        manualLocation?.let(onSelect)
+                    }
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)

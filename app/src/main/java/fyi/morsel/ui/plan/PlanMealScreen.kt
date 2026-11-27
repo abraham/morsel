@@ -6,8 +6,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlexAlignItems
+import androidx.compose.foundation.layout.FlexBox
+import androidx.compose.foundation.layout.FlexWrap
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -25,8 +26,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -41,8 +42,6 @@ import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -110,7 +109,7 @@ import fyi.morsel.ui.common.MorselErrorBanner
 import fyi.morsel.ui.common.countPluralsRes
 import fyi.morsel.ui.common.labelRes
 import fyi.morsel.ui.common.morselScaffoldWindowInsets
-import fyi.morsel.ui.common.rememberSyncedTextFieldValue
+import fyi.morsel.ui.common.rememberSyncedTextFieldState
 import fyi.morsel.ui.theme.MorselTheme
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -149,7 +148,6 @@ data class PlanMealCallbacks(
     val onCancelGemmaParse: () -> Unit = {}
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlanMealScreen(uiState: PlanMealUiState, callbacks: PlanMealCallbacks, modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -512,21 +510,22 @@ private fun QuickInputSection(
         (parsed.confidence != ParseConfidence.LOW || parsed.items.isNotEmpty())
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val quickInputState = rememberSyncedTextFieldState(
+            text = text,
+            onTextChange = onTextChange
+        )
         IncognitoTextInput {
             OutlinedTextField(
-                value = text,
-                onValueChange = onTextChange,
+                state = quickInputState,
                 enabled = enabled && !isParsingWithGemma,
                 label = { Text(text = stringResource(R.string.plan_meal_quick_input_label)) },
                 placeholder = { Text(text = stringResource(R.string.plan_meal_quick_input_placeholder)) },
-                maxLines = 3,
+                lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 3),
                 keyboardOptions = KeyboardOptions(
                     capitalization = KeyboardCapitalization.Sentences,
                     imeAction = ImeAction.Done
                 ),
-                keyboardActions = KeyboardActions(
-                    onDone = { if (canApply) onApply() }
-                ),
+                onKeyboardAction = { if (canApply) onApply() },
                 trailingIcon = {
                     if (text.isNotBlank() && !isParsingWithGemma) {
                         IconButton(
@@ -693,14 +692,13 @@ private fun PlannedItemFields(
             onSelectType = onItemTypeChange
         )
 
-        val (descriptionValue, onDescriptionValueChange) = rememberSyncedTextFieldValue(
+        val descriptionState = rememberSyncedTextFieldState(
             text = item.description,
             onTextChange = onDescriptionChange
         )
         IncognitoTextInput {
             OutlinedTextField(
-                value = descriptionValue,
-                onValueChange = onDescriptionValueChange,
+                state = descriptionState,
                 shape = MaterialTheme.shapes.medium,
                 enabled = !isSaving,
                 isError = item.isOverLimit,
@@ -739,7 +737,7 @@ private fun PlannedItemFields(
                 } else {
                     null
                 },
-                minLines = if (showHeader) 2 else 3,
+                lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = if (showHeader) 2 else 3),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 textStyle = MaterialTheme.typography.bodyLarge,
                 modifier = Modifier
@@ -760,7 +758,6 @@ private fun PlannedItemFields(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun PlanItemTypeSelector(selectedType: ItemType, enabled: Boolean, onSelectType: (ItemType) -> Unit) {
     Row(
@@ -849,7 +846,6 @@ private fun RecentSuggestionsSection(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PlannedSlotSelector(selectedSlot: EntrySlot, enabled: Boolean, onSelectSlot: (EntrySlot) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -858,9 +854,12 @@ private fun PlannedSlotSelector(selectedSlot: EntrySlot, enabled: Boolean, onSel
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+        FlexBox(
+            config = {
+                wrap(FlexWrap.Wrap)
+                rowGap(4.dp)
+                columnGap(8.dp)
+            },
             modifier = Modifier.selectableGroup()
         ) {
             EntrySlot.entries.forEach { slot ->
@@ -971,7 +970,6 @@ private fun EditSingleDateSection(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun WhenScheduleSection(
     uiState: PlanMealUiState,
@@ -1091,7 +1089,6 @@ private fun WhenScheduleSection(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SpanScheduleControls(
     startDate: LocalDate,
@@ -1108,9 +1105,12 @@ private fun SpanScheduleControls(
     val tomorrow = today.plusDays(1)
     val decrementCd = stringResource(R.string.plan_meal_days_decrement_cd)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+        FlexBox(
+            config = {
+                wrap(FlexWrap.Wrap)
+                rowGap(4.dp)
+                columnGap(8.dp)
+            }
         ) {
             FilterChip(
                 selected = dayCount == 1 && startDate == today,
@@ -1142,10 +1142,13 @@ private fun SpanScheduleControls(
             )
         }
 
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            itemVerticalAlignment = Alignment.CenterVertically
+        FlexBox(
+            config = {
+                wrap(FlexWrap.Wrap)
+                alignItems(FlexAlignItems.Center)
+                rowGap(8.dp)
+                columnGap(16.dp)
+            }
         ) {
             val startLabel = formatDateWithWeekday(startDate, today, locale)
             val startCd = stringResource(R.string.plan_meal_date_cd, startLabel)
@@ -1219,7 +1222,6 @@ private fun SpanScheduleControls(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun WeekdaysScheduleControls(
     startDate: LocalDate,
@@ -1238,9 +1240,11 @@ private fun WeekdaysScheduleControls(
     val weekOptions = listOf(1, 2, 4)
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+        FlexBox(
+            config = {
+                wrap(FlexWrap.Wrap)
+                gap(4.dp)
+            }
         ) {
             orderedDays.forEach { day ->
                 val isSelected = day in selectedWeekdays
@@ -1285,10 +1289,13 @@ private fun WeekdaysScheduleControls(
             }
         }
 
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            itemVerticalAlignment = Alignment.CenterVertically
+        FlexBox(
+            config = {
+                wrap(FlexWrap.Wrap)
+                alignItems(FlexAlignItems.Center)
+                rowGap(4.dp)
+                columnGap(8.dp)
+            }
         ) {
             FilterChip(
                 selected = selectedWeekdays == PlanMealUiState.DEFAULT_WEEKDAYS,
@@ -1356,7 +1363,6 @@ private fun WeekdaysScheduleControls(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SingleDayScheduleControls(
     date: LocalDate,
@@ -1370,9 +1376,12 @@ private fun SingleDayScheduleControls(
     val tomorrow = today.plusDays(1)
     val label = formatDateWithWeekday(date, today, locale)
     val dateCd = stringResource(R.string.plan_meal_date_cd, label)
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+    FlexBox(
+        config = {
+            wrap(FlexWrap.Wrap)
+            rowGap(4.dp)
+            columnGap(8.dp)
+        }
     ) {
         FilterChip(
             selected = date == today,

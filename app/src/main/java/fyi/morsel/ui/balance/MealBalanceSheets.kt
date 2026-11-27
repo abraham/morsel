@@ -3,8 +3,8 @@ package fyi.morsel.ui.balance
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlexBox
+import androidx.compose.foundation.layout.FlexWrap
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -73,7 +73,7 @@ private data class EditingSpanTarget(
     val initialCategories: List<PlateCategory>
 )
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SlotBalanceBottomSheet(
     title: String,
@@ -307,7 +307,6 @@ fun SlotBalanceBottomSheet(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SpanRow(span: ParsedFoodSpan, plateColors: fyi.morsel.ui.theme.MorselPlateColors, onEdit: () -> Unit) {
     Row(
@@ -324,9 +323,12 @@ private fun SpanRow(span: ParsedFoodSpan, plateColors: fyi.morsel.ui.theme.Morse
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurface
             )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+            FlexBox(
+                config = {
+                    wrap(FlexWrap.Wrap)
+                    rowGap(4.dp)
+                    columnGap(6.dp)
+                }
             ) {
                 span.categories.forEach { category ->
                     val catColors = plateColors.forCategory(category)
@@ -353,7 +355,6 @@ private fun SpanRow(span: ParsedFoodSpan, plateColors: fyi.morsel.ui.theme.Morse
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CategoryOverridePicker(
     target: EditingSpanTarget,
@@ -418,7 +419,12 @@ private fun CategoryOverridePicker(
             }
         )
 
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlexBox(
+            config = {
+                wrap(FlexWrap.Wrap)
+                columnGap(8.dp)
+            }
+        ) {
             FilterChip(
                 selected = ignoreSelected,
                 onClick = {
@@ -475,7 +481,6 @@ private fun CategoryOverridePicker(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CategoryPickerGroup(
     label: String,
@@ -489,9 +494,12 @@ private fun CategoryPickerGroup(
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+        FlexBox(
+            config = {
+                wrap(FlexWrap.Wrap)
+                rowGap(4.dp)
+                columnGap(8.dp)
+            }
         ) {
             categories.forEach { category ->
                 FilterChip(

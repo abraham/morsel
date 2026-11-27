@@ -6,8 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlexBox
+import androidx.compose.foundation.layout.FlexWrap
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -34,7 +35,6 @@ import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -90,7 +90,7 @@ import fyi.morsel.ui.common.FoodAutocompleteChipStrip
 import fyi.morsel.ui.common.FoodAutocompletePanel
 import fyi.morsel.ui.common.IncognitoTextInput
 import fyi.morsel.ui.common.labelRes
-import fyi.morsel.ui.common.rememberSyncedTextFieldValue
+import fyi.morsel.ui.common.rememberSyncedTextFieldState
 import fyi.morsel.ui.theme.tabularNumbers
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -98,11 +98,7 @@ import java.time.LocalTime
 
 private data class EditableSlotItem(val localId: Int, val type: ItemType, val description: String)
 
-@OptIn(
-    ExperimentalMaterial3Api::class,
-    ExperimentalMaterial3ExpressiveApi::class,
-    ExperimentalLayoutApi::class
-)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun EditWeekSlotSheet(
     slotDraft: WeekSlotDraft,
@@ -313,7 +309,7 @@ internal fun EditWeekSlotSheet(
                         }
                     }
 
-                    val (textValue, onTextValueChange) = rememberSyncedTextFieldValue(
+                    val textState = rememberSyncedTextFieldState(
                         text = item.description,
                         onTextChange = { nextText ->
                             items = items.mapIndexed { i, it ->
@@ -325,8 +321,7 @@ internal fun EditWeekSlotSheet(
                     )
                     IncognitoTextInput {
                         OutlinedTextField(
-                            value = textValue,
-                            onValueChange = onTextValueChange,
+                            state = textState,
                             shape = MaterialTheme.shapes.medium,
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -355,7 +350,7 @@ internal fun EditWeekSlotSheet(
                                     )
                                 )
                             },
-                            minLines = 2,
+                            lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2),
                             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -494,9 +489,12 @@ internal fun EditWeekSlotSheet(
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    FlexBox(
+                        config = {
+                            wrap(FlexWrap.Wrap)
+                            rowGap(4.dp)
+                            columnGap(8.dp)
+                        }
                     ) {
                         if (weekdayEditableDates.isNotEmpty()) {
                             val weekdaysSelected = weekdayEditableDates.all { it in repeatDates }

@@ -5,8 +5,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlexBox
+import androidx.compose.foundation.layout.FlexBoxConfig
+import androidx.compose.foundation.layout.FlexWrap
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -20,8 +21,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -33,8 +34,6 @@ import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -94,7 +93,7 @@ import fyi.morsel.ui.common.MorselErrorBanner
 import fyi.morsel.ui.common.MorselSectionHeader
 import fyi.morsel.ui.common.labelRes
 import fyi.morsel.ui.common.morselScaffoldWindowInsets
-import fyi.morsel.ui.common.rememberSyncedTextFieldValue
+import fyi.morsel.ui.common.rememberSyncedTextFieldState
 import fyi.morsel.ui.theme.MorselTheme
 import fyi.morsel.ui.theme.tabularNumbers
 import java.time.LocalDate
@@ -137,7 +136,6 @@ data class GoalEditorCallbacks(
     val onNavigateBack: () -> Unit = {}
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GoalEditorScreen(uiState: GoalEditorUiState, callbacks: GoalEditorCallbacks, modifier: Modifier = Modifier) {
     var showDiscardDialog by rememberSaveable { mutableStateOf(false) }
@@ -344,16 +342,19 @@ private fun QuickInputSection(
     onParseWithGemma: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val quickInputState = rememberSyncedTextFieldState(
+            text = uiState.quickInput,
+            onTextChange = onQuickInputChange
+        )
         IncognitoTextInput {
             OutlinedTextField(
-                value = uiState.quickInput,
-                onValueChange = onQuickInputChange,
+                state = quickInputState,
                 shape = MaterialTheme.shapes.medium,
                 label = { Text(text = stringResource(R.string.goal_editor_quick_input_label)) },
                 placeholder = { Text(text = stringResource(R.string.goal_editor_quick_input_placeholder)) },
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { onApplyQuickInput() }),
+                onKeyboardAction = { onApplyQuickInput() },
                 trailingIcon = {
                     if (uiState.quickInput.isNotBlank()) {
                         IconButton(onClick = onApplyQuickInput) {
@@ -408,15 +409,16 @@ private fun QuickInputSection(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
+private val ChipGroupFlexConfig = FlexBoxConfig {
+    wrap(FlexWrap.Wrap)
+    gap(8.dp)
+}
+
 @Composable
 private fun SpecificCategorySection(uiState: GoalEditorUiState, callbacks: GoalEditorCallbacks) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SectionHeading(text = stringResource(R.string.goal_editor_section_specific))
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        FlexBox(config = ChipGroupFlexConfig) {
             GoalCategory.entries.forEach { category ->
                 FilterChip(
                     selected = uiState.category == category,
@@ -434,10 +436,7 @@ private fun SpecificCategorySection(uiState: GoalEditorUiState, callbacks: GoalE
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                FlexBox(config = ChipGroupFlexConfig) {
                     Preparation.entries.forEach { preparation ->
                         FilterChip(
                             selected = preparation in uiState.preparations,
@@ -459,10 +458,7 @@ private fun SpecificCategorySection(uiState: GoalEditorUiState, callbacks: GoalE
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                FlexBox(config = ChipGroupFlexConfig) {
                     EntrySlot.entries.forEach { slot ->
                         FilterChip(
                             selected = uiState.slot == slot,
@@ -477,10 +473,7 @@ private fun SpecificCategorySection(uiState: GoalEditorUiState, callbacks: GoalE
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                FlexBox(config = ChipGroupFlexConfig) {
                     val driftOptions: List<Int?> = listOf(null, 15, 30, 60)
                     driftOptions.forEach { drift ->
                         val label = if (drift == null) {
@@ -508,18 +501,17 @@ private fun SpecificCategorySection(uiState: GoalEditorUiState, callbacks: GoalE
             }
 
             GoalCategory.KEYWORD_FREQUENCY -> {
-                val (keywordValue, onKeywordValueChange) = rememberSyncedTextFieldValue(
+                val keywordState = rememberSyncedTextFieldState(
                     text = uiState.keyword,
                     onTextChange = callbacks.onKeywordChange
                 )
                 IncognitoTextInput {
                     OutlinedTextField(
-                        value = keywordValue,
-                        onValueChange = onKeywordValueChange,
+                        state = keywordState,
                         shape = MaterialTheme.shapes.medium,
                         label = { Text(text = stringResource(R.string.goal_editor_keyword_label)) },
                         placeholder = { Text(text = stringResource(R.string.goal_editor_keyword_placeholder)) },
-                        singleLine = true,
+                        lineLimits = TextFieldLineLimits.SingleLine,
                         modifier = Modifier
                             .fillMaxWidth()
                             .onFocusChanged { callbacks.onKeywordFocusChanged(it.isFocused) }
@@ -566,7 +558,6 @@ private fun SpecificCategorySection(uiState: GoalEditorUiState, callbacks: GoalE
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PlateBalanceRuleControls(
     uiState: GoalEditorUiState,
@@ -580,10 +571,7 @@ private fun PlateBalanceRuleControls(
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        FlexBox(config = ChipGroupFlexConfig) {
             PlateBalanceGoalRuleType.entries.forEach { ruleType ->
                 FilterChip(
                     selected = uiState.plateBalanceRuleType == ruleType,
@@ -639,10 +627,7 @@ private fun PlateBalanceRuleControls(
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            FlexBox(config = ChipGroupFlexConfig) {
                 categoryOptions.forEach { category ->
                     FilterChip(
                         selected = uiState.plateBalanceCategory == category,
@@ -658,10 +643,7 @@ private fun PlateBalanceRuleControls(
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            FlexBox(config = ChipGroupFlexConfig) {
                 FilterChip(
                     selected = uiState.plateBalanceSlot == null,
                     onClick = { onSlotChange(null) },
@@ -681,7 +663,6 @@ private fun PlateBalanceRuleControls(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun EatingWindowControls(
     uiState: GoalEditorUiState,
@@ -758,7 +739,6 @@ private fun EatingWindowControls(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun MeasurableTargetSection(uiState: GoalEditorUiState, callbacks: GoalEditorCallbacks) {
     val locale = LocalLocale.current.platformLocale
@@ -809,10 +789,7 @@ private fun MeasurableTargetSection(uiState: GoalEditorUiState, callbacks: GoalE
 
         val allowedUnits = uiState.effectiveAllowedUnits
         if (allowedUnits.size > 1) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            FlexBox(config = ChipGroupFlexConfig) {
                 allowedUnits.forEach { unit ->
                     FilterChip(
                         selected = uiState.targetUnit == unit,
@@ -841,7 +818,6 @@ private fun MeasurableTargetSection(uiState: GoalEditorUiState, callbacks: GoalE
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun TimeBoundSection(
     uiState: GoalEditorUiState,
@@ -891,10 +867,7 @@ private fun TimeBoundSection(
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        FlexBox(config = ChipGroupFlexConfig) {
             GoalDurationPreset.entries.forEach { preset ->
                 val label = when (preset) {
                     GoalDurationPreset.ONGOING -> stringResource(R.string.goal_duration_ongoing)
@@ -948,25 +921,31 @@ private fun RelevantDetailsSection(
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SectionHeading(text = stringResource(R.string.goal_editor_section_relevant))
 
+        val titleState = rememberSyncedTextFieldState(
+            text = uiState.title,
+            onTextChange = onTitleChange
+        )
         IncognitoTextInput {
             OutlinedTextField(
-                value = uiState.title,
-                onValueChange = onTitleChange,
+                state = titleState,
                 shape = MaterialTheme.shapes.medium,
                 label = { Text(text = stringResource(R.string.goal_editor_title_label)) },
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 modifier = Modifier.fillMaxWidth()
             )
         }
 
+        val motivationState = rememberSyncedTextFieldState(
+            text = uiState.motivationNote,
+            onTextChange = onMotivationNoteChange
+        )
         IncognitoTextInput {
             OutlinedTextField(
-                value = uiState.motivationNote,
-                onValueChange = onMotivationNoteChange,
+                state = motivationState,
                 shape = MaterialTheme.shapes.medium,
                 label = { Text(text = stringResource(R.string.goal_editor_motivation_label)) },
                 placeholder = { Text(text = stringResource(R.string.goal_editor_motivation_placeholder)) },
-                maxLines = 3,
+                lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 3),
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -1046,7 +1025,6 @@ private fun EditLifecycleSection(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ItemTypeFilterRow(selected: ItemType?, onSelect: (ItemType?) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1055,10 +1033,7 @@ private fun ItemTypeFilterRow(selected: ItemType?, onSelect: (ItemType?) -> Unit
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        FlexBox(config = ChipGroupFlexConfig) {
             FilterChip(
                 selected = selected == null,
                 onClick = { onSelect(null) },

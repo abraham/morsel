@@ -5,8 +5,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlexBox
+import androidx.compose.foundation.layout.FlexJustifyContent
+import androidx.compose.foundation.layout.FlexWrap
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,7 +29,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -102,7 +102,6 @@ data class GoalsCallbacks(
     val onNavigateBack: () -> Unit = {}
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GoalsScreen(uiState: GoalsUiState, callbacks: GoalsCallbacks, modifier: Modifier = Modifier) {
     val snackbarHostState = remember { SnackbarHostState() }
@@ -274,7 +273,6 @@ fun GoalsScreen(uiState: GoalsUiState, callbacks: GoalsCallbacks, modifier: Modi
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EmptyGoalsState(
     onCreateGoal: () -> Unit,
@@ -301,9 +299,12 @@ private fun EmptyGoalsState(
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(MorselSpacing.Small, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(MorselSpacing.Small)
+            FlexBox(
+                config = {
+                    wrap(FlexWrap.Wrap)
+                    justifyContent(FlexJustifyContent.Center)
+                    gap(MorselSpacing.Small)
+                }
             ) {
                 GoalStarterTemplates.ALL.forEach { template ->
                     SuggestionChip(

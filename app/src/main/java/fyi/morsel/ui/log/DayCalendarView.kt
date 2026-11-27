@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -54,6 +55,11 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
 
+internal val CalendarCacheWindow: LazyLayoutCacheWindow = LazyLayoutCacheWindow(
+    aheadFraction = 0.5f,
+    behindFraction = 0.25f
+)
+
 @Composable
 internal fun DayCalendarList(
     sections: List<CalendarDaySection>,
@@ -85,7 +91,8 @@ internal fun DayCalendarList(
     LazyColumn(
         state = listState,
         modifier = modifier,
-        contentPadding = PaddingValues(start = sidePadding, end = sidePadding, bottom = 96.dp)
+        contentPadding = PaddingValues(start = sidePadding, end = sidePadding, bottom = 96.dp),
+        cacheWindow = CalendarCacheWindow
     ) {
         items(
             items = sections,

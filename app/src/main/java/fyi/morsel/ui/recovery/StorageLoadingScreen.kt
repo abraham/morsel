@@ -1,6 +1,6 @@
 package fyi.morsel.ui.recovery
 
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.CapturedAnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -70,7 +70,7 @@ fun StorageLoadingScreen(migrating: Boolean, modifier: Modifier = Modifier) {
                 .fillMaxSize()
                 .safeDrawingPadding()
         ) {
-            AnimatedVisibility(
+            CapturedAnimatedVisibility(
                 visible = showIndicator,
                 enter = fadeIn()
             ) {

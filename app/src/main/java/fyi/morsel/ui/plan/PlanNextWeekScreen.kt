@@ -1,6 +1,13 @@
 package fyi.morsel.ui.plan
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.CapturedAnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -34,7 +41,6 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -53,7 +59,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -133,7 +139,6 @@ data class PlanNextWeekCallbacks(
     val onNavigateBack: () -> Unit = {}
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlanNextWeekScreen(
     uiState: PlanNextWeekUiState,
@@ -186,7 +191,7 @@ fun PlanNextWeekScreen(
     }
 
     val visibleDayIndex by remember(uiState.draft.days) {
-        derivedStateOf {
+        computedStateOf {
             listState.firstVisibleItemIndex.coerceIn(0, (uiState.draft.days.size - 1).coerceAtLeast(0))
         }
     }
@@ -333,17 +338,25 @@ fun PlanNextWeekScreen(
                         .fillMaxWidth()
                 )
 
-                uiState.swapOrigin?.let { origin ->
-                    val dayName = DateTimeFormatting.formatFullWeekday(origin.date.dayOfWeek, locale)
-                    val slotName = stringResource(origin.slot.labelRes())
-                    SwapModeBanner(
-                        sourceLabel = "$dayName $slotName",
-                        onCancel = callbacks.onCancelSwap,
-                        modifier = Modifier
-                            .widthIn(max = MaxContentWidth)
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 6.dp)
-                    )
+                val swapOrigin = uiState.swapOrigin
+                val reducedMotion = context.isReducedMotionEnabled()
+                CapturedAnimatedVisibility(
+                    visible = swapOrigin != null,
+                    enter = if (reducedMotion) EnterTransition.None else fadeIn() + expandVertically(),
+                    exit = if (reducedMotion) ExitTransition.None else fadeOut() + shrinkVertically()
+                ) {
+                    if (swapOrigin != null) {
+                        val dayName = DateTimeFormatting.formatFullWeekday(swapOrigin.date.dayOfWeek, locale)
+                        val slotName = stringResource(swapOrigin.slot.labelRes())
+                        SwapModeBanner(
+                            sourceLabel = "$dayName $slotName",
+                            onCancel = callbacks.onCancelSwap,
+                            modifier = Modifier
+                                .widthIn(max = MaxContentWidth)
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                        )
+                    }
                 }
 
                 swapAnnouncement?.let { announcement ->

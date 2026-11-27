@@ -1,5 +1,12 @@
 package fyi.morsel.ui.editor
 
+import androidx.compose.animation.CapturedAnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,10 +21,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.ButtonGroupDefaults
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -34,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -52,7 +60,8 @@ import fyi.morsel.ui.common.FoodAutocompletePanel
 import fyi.morsel.ui.common.IncognitoTextInput
 import fyi.morsel.ui.common.MorselCard
 import fyi.morsel.ui.common.labelRes
-import fyi.morsel.ui.common.rememberSyncedTextFieldValue
+import fyi.morsel.ui.common.rememberSyncedTextFieldState
+import fyi.morsel.ui.log.isReducedMotionEnabled
 
 @Composable
 internal fun EditorItemComposer(
@@ -117,13 +126,21 @@ internal fun EditorItemComposer(
             onSelectType = onItemTypeChange
         )
 
-        item.suggestedItemType?.let { suggested ->
-            ItemTypeSuggestionBanner(
-                suggestedType = suggested,
-                enabled = !isSaving,
-                onAccept = onAcceptSuggestedItemType,
-                onDismiss = onDismissSuggestedItemType
-            )
+        val suggested = item.suggestedItemType
+        val reducedMotion = LocalContext.current.isReducedMotionEnabled()
+        CapturedAnimatedVisibility(
+            visible = suggested != null,
+            enter = if (reducedMotion) EnterTransition.None else fadeIn() + expandVertically(),
+            exit = if (reducedMotion) ExitTransition.None else fadeOut() + shrinkVertically()
+        ) {
+            if (suggested != null) {
+                ItemTypeSuggestionBanner(
+                    suggestedType = suggested,
+                    enabled = !isSaving,
+                    onAccept = onAcceptSuggestedItemType,
+                    onDismiss = onDismissSuggestedItemType
+                )
+            }
         }
 
         if (item.photoFileNames.isNotEmpty()) {
@@ -147,14 +164,13 @@ internal fun EditorItemComposer(
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            val (descriptionValue, onDescriptionValueChange) = rememberSyncedTextFieldValue(
+            val descriptionState = rememberSyncedTextFieldState(
                 text = item.description,
                 onTextChange = onDescriptionChange
             )
             IncognitoTextInput {
                 OutlinedTextField(
-                    value = descriptionValue,
-                    onValueChange = onDescriptionValueChange,
+                    state = descriptionState,
                     shape = MaterialTheme.shapes.medium,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -183,7 +199,7 @@ internal fun EditorItemComposer(
                             )
                         )
                     },
-                    minLines = 2,
+                    lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     textStyle = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier
@@ -319,7 +335,6 @@ private fun ItemTypeSuggestionBanner(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ItemTypeSelector(
     selectedType: ItemType,
