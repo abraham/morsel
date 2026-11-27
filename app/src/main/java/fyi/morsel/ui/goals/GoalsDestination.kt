@@ -2,6 +2,7 @@ package fyi.morsel.ui.goals
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalLocale
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -43,13 +44,13 @@ internal fun GoalsDestination(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val pendingDeletedGoal by handoffViewModel.pendingDeletedGoal.collectAsStateWithLifecycle()
 
-    LaunchedEffect(viewModel, zoneId, locale, timeRevision) {
+    SideEffect(viewModel, zoneId, locale, timeRevision) {
         viewModel.onTimeChanged(zoneId = zoneId, locale = locale)
     }
 
-    LaunchedEffect(pendingDeletedGoal) {
-        if (pendingDeletedGoal == null) return@LaunchedEffect
-        val deleted = handoffViewModel.consumeDeletedGoal() ?: return@LaunchedEffect
+    SideEffect(pendingDeletedGoal) {
+        if (pendingDeletedGoal == null) return@SideEffect
+        val deleted = handoffViewModel.consumeDeletedGoal() ?: return@SideEffect
         viewModel.onGoalDeletedExternally(deleted)
     }
 

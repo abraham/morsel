@@ -8,6 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -45,7 +46,7 @@ class MainActivity : ComponentActivity() {
                 val status by container.storage.status.collectAsStateWithLifecycle()
                 val onboardingState by container.onboardingGateResolver.state.collectAsStateWithLifecycle()
 
-                LaunchedEffect(status) {
+                SideEffect(status) {
                     if (status == StorageStatus.Ready) {
                         autoRetriedTransientFailure = false
                         container.applicationScope.launch {

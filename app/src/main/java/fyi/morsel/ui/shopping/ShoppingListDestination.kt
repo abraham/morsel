@@ -2,6 +2,7 @@ package fyi.morsel.ui.shopping
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -35,7 +36,7 @@ internal fun ShoppingListDestination(
     )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-    LaunchedEffect(viewModel, zoneId, timeRevision) {
+    SideEffect(viewModel, zoneId, timeRevision) {
         viewModel.onTimeChanged(zoneId)
     }
 

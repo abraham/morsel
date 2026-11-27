@@ -1,7 +1,7 @@
 package fyi.morsel.ui.log
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalLocale
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -58,18 +58,18 @@ internal fun LogDestination(
     val pendingPlanHandoff by handoffViewModel.pendingPlanHandoff.collectAsStateWithLifecycle()
     val pendingDeletedGoal by handoffViewModel.pendingDeletedGoal.collectAsStateWithLifecycle()
 
-    LaunchedEffect(viewModel, zoneId, locale, timeRevision) {
+    SideEffect(viewModel, zoneId, locale, timeRevision) {
         viewModel.onTimeChanged(zoneId = zoneId, locale = locale)
     }
 
-    LaunchedEffect(pendingDeletedEntry) {
-        if (pendingDeletedEntry == null) return@LaunchedEffect
-        val deleted = handoffViewModel.consumeDelete() ?: return@LaunchedEffect
+    SideEffect(pendingDeletedEntry) {
+        if (pendingDeletedEntry == null) return@SideEffect
+        val deleted = handoffViewModel.consumeDelete() ?: return@SideEffect
         viewModel.onEntryDeletedExternally(deleted)
     }
 
-    LaunchedEffect(pendingPlanHandoff) {
-        if (pendingPlanHandoff == null) return@LaunchedEffect
+    SideEffect(pendingPlanHandoff) {
+        if (pendingPlanHandoff == null) return@SideEffect
         when (val handoff = handoffViewModel.consumePlan()) {
             is PendingPlanHandoff.BatchCreated -> viewModel.onPlanBatchCreated(handoff.batchId, handoff.count)
 
@@ -90,9 +90,9 @@ internal fun LogDestination(
         }
     }
 
-    LaunchedEffect(pendingDeletedGoal) {
-        if (pendingDeletedGoal == null) return@LaunchedEffect
-        val deleted = handoffViewModel.consumeDeletedGoal() ?: return@LaunchedEffect
+    SideEffect(pendingDeletedGoal) {
+        if (pendingDeletedGoal == null) return@SideEffect
+        val deleted = handoffViewModel.consumeDeletedGoal() ?: return@SideEffect
         viewModel.onGoalDeletedExternally(deleted)
     }
 
