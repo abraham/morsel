@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -224,53 +226,57 @@ fun LegalDocumentSheet(document: LegalDocument, onDismiss: () -> Unit) {
 
                 else -> {
                     val parsedBlocks = blocks.orEmpty()
-                    Column(
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .verticalScroll(rememberScrollState())
-                            .padding(vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        parsedBlocks.forEach { block ->
-                            when (block) {
-                                is LegalMarkdownBlock.Heading -> {
-                                    // Skip repeating the top-level H1 since the sheet header already shows it.
-                                    if (block.level > 1) {
-                                        Spacer(modifier = Modifier.height(4.dp))
+                    SelectionContainer(modifier = Modifier.weight(1f, fill = false)) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                                .padding(vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            parsedBlocks.forEach { block ->
+                                when (block) {
+                                    is LegalMarkdownBlock.Heading -> {
+                                        // Skip repeating the top-level H1 since the sheet header already shows it.
+                                        if (block.level > 1) {
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            Text(
+                                                text = LegalMarkdownParser.formatInline(block.text),
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.semantics { heading() }
+                                            )
+                                        }
+                                    }
+
+                                    is LegalMarkdownBlock.Paragraph -> {
                                         Text(
                                             text = LegalMarkdownParser.formatInline(block.text),
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier.semantics { heading() }
-                                        )
-                                    }
-                                }
-
-                                is LegalMarkdownBlock.Paragraph -> {
-                                    Text(
-                                        text = LegalMarkdownParser.formatInline(block.text),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-
-                                is LegalMarkdownBlock.BulletItem -> {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.Top
-                                    ) {
-                                        Text(
-                                            text = "•",
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
-                                        Text(
-                                            text = LegalMarkdownParser.formatInline(block.text),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.weight(1f)
-                                        )
+                                    }
+
+                                    is LegalMarkdownBlock.BulletItem -> {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.Top
+                                        ) {
+                                            DisableSelection {
+                                                Text(
+                                                    text = "•",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            Text(
+                                                text = LegalMarkdownParser.formatInline(block.text),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
                                     }
                                 }
                             }
