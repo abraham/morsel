@@ -36,6 +36,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.isCrossWindowBlurEnabled
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -273,6 +275,10 @@ internal fun EditorPhotoActions(
     }
 }
 
+private val LIGHTBOX_BLUR_BEHIND_RADIUS = 24.dp
+private const val LIGHTBOX_BLUR_SCRIM_ALPHA = 0.55f
+private const val LIGHTBOX_BLUR_BACKDROP_ALPHA = 0.60f
+
 @Composable
 internal fun FullScreenPhotoDialog(
     fileName: String,
@@ -280,15 +286,27 @@ internal fun FullScreenPhotoDialog(
     imageLoader: ImageLoader,
     onDismiss: () -> Unit
 ) {
+    val isCrossWindowBlurEnabled = LocalWindowInfo.current.isCrossWindowBlurEnabled
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+            blurBehindRadius = if (isCrossWindowBlurEnabled) LIGHTBOX_BLUR_BEHIND_RADIUS else 0.dp,
+            scrimAlpha = if (isCrossWindowBlurEnabled) LIGHTBOX_BLUR_SCRIM_ALPHA else 1f
+        )
     ) {
         DarkSystemBarsEffect()
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black)
+                .background(
+                    if (isCrossWindowBlurEnabled) {
+                        Color.Black.copy(alpha = LIGHTBOX_BLUR_BACKDROP_ALPHA)
+                    } else {
+                        Color.Black
+                    }
+                )
         ) {
             AsyncImage(
                 model = EncryptedPhotoRequest(fileName = fileName, thumbnail = false),
