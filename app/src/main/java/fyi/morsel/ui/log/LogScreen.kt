@@ -1,10 +1,15 @@
 package fyi.morsel.ui.log
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.DeferredAnimatedContent
+import androidx.compose.animation.MutableContentTransform
+import androidx.compose.animation.core.DeferredTransitionState
+import androidx.compose.animation.core.rememberDeferredTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -66,6 +71,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -540,6 +546,32 @@ fun LogScreen(
                                         .fillMaxWidth()
                                 )
                             } else {
+                                val reducedMotion = context.isReducedMotionEnabled()
+                                val previewTarget = pinchState.previewTarget
+                                val deferredTarget = if (
+                                    !reducedMotion &&
+                                    pinchState.isPinching &&
+                                    previewTarget != null &&
+                                    previewTarget != uiState.zoomLevel
+                                ) {
+                                    previewTarget
+                                } else {
+                                    null
+                                }
+                                val isDeferringPinch = deferredTarget != null
+                                val zoomTransitionState = remember { DeferredTransitionState(uiState.zoomLevel) }
+                                val zoomTransition = rememberDeferredTransition(
+                                    transitionState = zoomTransitionState,
+                                    label = "calendar_zoom_level"
+                                )
+                                SideEffect(deferredTarget, uiState.zoomLevel) {
+                                    if (deferredTarget != null) {
+                                        zoomTransitionState.defer(deferredTarget)
+                                    } else {
+                                        zoomTransitionState.animateTo(uiState.zoomLevel)
+                                    }
+                                }
+
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
@@ -566,21 +598,52 @@ fun LogScreen(
                                             }
                                         )
                                         .graphicsLayer {
-                                            scaleX = pinchState.visualScale
-                                            scaleY = pinchState.visualScale
+                                            // Keep subtle rubber-band scaling only at zoom boundaries; active
+                                            // level-to-level pinches are driven by DeferredAnimatedContent below.
+                                            val boundaryScale = if (isDeferringPinch) 1f else pinchState.visualScale
+                                            scaleX = boundaryScale
+                                            scaleY = boundaryScale
                                         }
                                 ) {
-                                    val reducedMotion = context.isReducedMotionEnabled()
-                                    AnimatedContent(
-                                        targetState = uiState.zoomLevel,
+                                    zoomTransition.DeferredAnimatedContent(
                                         transitionSpec = {
                                             if (reducedMotion) {
                                                 fadeIn(tween(0)) togetherWith fadeOut(tween(0))
                                             } else {
-                                                fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                                                val zoomingOut = targetState.ordinal > initialState.ordinal
+                                                val enterScale = if (zoomingOut) 1.06f else 0.92f
+                                                val exitScale = if (zoomingOut) 0.92f else 1.06f
+                                                (fadeIn(tween(180)) + scaleIn(tween(180), initialScale = enterScale))
+                                                    .togetherWith(
+                                                        fadeOut(tween(140)) +
+                                                            scaleOut(tween(140), targetScale = exitScale)
+                                                    )
                                             }
                                         },
-                                        label = "calendar_zoom_level"
+                                        mutableTransformSpec = {
+                                            if (reducedMotion) {
+                                                null
+                                            } else {
+                                                val zoomingOut = targetState.ordinal > initialState.ordinal
+                                                MutableContentTransform {
+                                                    initialContentTransform {
+                                                        val progress = pinchState.previewProgress.coerceIn(0f, 1f)
+                                                        scale = pinchState.visualScale
+                                                        alpha = 1f - 0.35f * progress
+                                                    }
+                                                    targetContentTransform {
+                                                        val progress = pinchState.previewProgress.coerceIn(0f, 1f)
+                                                        val remaining = 1f - progress
+                                                        scale = if (zoomingOut) {
+                                                            1f + 0.06f * remaining
+                                                        } else {
+                                                            1f - 0.08f * remaining
+                                                        }
+                                                        alpha = 0.25f * progress
+                                                    }
+                                                }
+                                            }
+                                        }
                                     ) { zoomLevel ->
                                         when (zoomLevel) {
                                             CalendarZoomLevel.DAY -> DayCalendarList(
