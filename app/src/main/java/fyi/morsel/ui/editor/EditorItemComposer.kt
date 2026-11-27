@@ -1,5 +1,12 @@
 package fyi.morsel.ui.editor
 
+import androidx.compose.animation.CapturedAnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -34,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -53,6 +61,7 @@ import fyi.morsel.ui.common.IncognitoTextInput
 import fyi.morsel.ui.common.MorselCard
 import fyi.morsel.ui.common.labelRes
 import fyi.morsel.ui.common.rememberSyncedTextFieldState
+import fyi.morsel.ui.log.isReducedMotionEnabled
 
 @Composable
 internal fun EditorItemComposer(
@@ -117,13 +126,21 @@ internal fun EditorItemComposer(
             onSelectType = onItemTypeChange
         )
 
-        item.suggestedItemType?.let { suggested ->
-            ItemTypeSuggestionBanner(
-                suggestedType = suggested,
-                enabled = !isSaving,
-                onAccept = onAcceptSuggestedItemType,
-                onDismiss = onDismissSuggestedItemType
-            )
+        val suggested = item.suggestedItemType
+        val reducedMotion = LocalContext.current.isReducedMotionEnabled()
+        CapturedAnimatedVisibility(
+            visible = suggested != null,
+            enter = if (reducedMotion) EnterTransition.None else fadeIn() + expandVertically(),
+            exit = if (reducedMotion) ExitTransition.None else fadeOut() + shrinkVertically()
+        ) {
+            if (suggested != null) {
+                ItemTypeSuggestionBanner(
+                    suggestedType = suggested,
+                    enabled = !isSaving,
+                    onAccept = onAcceptSuggestedItemType,
+                    onDismiss = onDismissSuggestedItemType
+                )
+            }
         }
 
         if (item.photoFileNames.isNotEmpty()) {

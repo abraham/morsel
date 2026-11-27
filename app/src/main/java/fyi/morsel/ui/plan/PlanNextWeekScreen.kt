@@ -1,6 +1,13 @@
 package fyi.morsel.ui.plan
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.CapturedAnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -331,17 +338,25 @@ fun PlanNextWeekScreen(
                         .fillMaxWidth()
                 )
 
-                uiState.swapOrigin?.let { origin ->
-                    val dayName = DateTimeFormatting.formatFullWeekday(origin.date.dayOfWeek, locale)
-                    val slotName = stringResource(origin.slot.labelRes())
-                    SwapModeBanner(
-                        sourceLabel = "$dayName $slotName",
-                        onCancel = callbacks.onCancelSwap,
-                        modifier = Modifier
-                            .widthIn(max = MaxContentWidth)
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 6.dp)
-                    )
+                val swapOrigin = uiState.swapOrigin
+                val reducedMotion = context.isReducedMotionEnabled()
+                CapturedAnimatedVisibility(
+                    visible = swapOrigin != null,
+                    enter = if (reducedMotion) EnterTransition.None else fadeIn() + expandVertically(),
+                    exit = if (reducedMotion) ExitTransition.None else fadeOut() + shrinkVertically()
+                ) {
+                    if (swapOrigin != null) {
+                        val dayName = DateTimeFormatting.formatFullWeekday(swapOrigin.date.dayOfWeek, locale)
+                        val slotName = stringResource(swapOrigin.slot.labelRes())
+                        SwapModeBanner(
+                            sourceLabel = "$dayName $slotName",
+                            onCancel = callbacks.onCancelSwap,
+                            modifier = Modifier
+                                .widthIn(max = MaxContentWidth)
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                        )
+                    }
                 }
 
                 swapAnnouncement?.let { announcement ->
