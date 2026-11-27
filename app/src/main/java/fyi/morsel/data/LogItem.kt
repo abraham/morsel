@@ -2,7 +2,9 @@ package fyi.morsel.data
 
 import androidx.annotation.Keep
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneOffset
 
 @Keep
 enum class EntrySlot(val defaultHour: Int, val defaultMinute: Int) {
@@ -63,6 +65,7 @@ data class LogEntry(
     val uuid: String,
     val slot: EntrySlot? = null,
     val consumedAt: Instant,
+    val localDate: LocalDate = consumedAt.atZone(ZoneOffset.UTC).toLocalDate(),
     val location: EntryLocation? = null,
     val createdAt: Instant,
     val updatedAt: Instant,

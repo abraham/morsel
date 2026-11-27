@@ -370,6 +370,44 @@ class GoalsEvaluatorTest {
         assertEquals(0, evaluate(teaGoal, entries).currentPeriod.actualCount)
     }
 
+    @Test
+    fun entryWrittenInAnotherTimeZone_countsOnStoredLocalDate() {
+        val tokyo = ZoneId.of("Asia/Tokyo")
+        val newYork = ZoneId.of("America/New_York")
+        val dailyGoal = goal(
+            category = GoalCategory.PREPARATION,
+            operator = GoalOperator.AT_LEAST,
+            targetCount = 1,
+            targetUnit = GoalTargetUnit.ENTRIES,
+            period = GoalPeriod.DAILY,
+            preparations = setOf(Preparation.HOMEMADE),
+            startDate = wednesday.minusDays(7)
+        )
+        // Logged on Wednesday 07:30 JST == Tuesday 17:30 EST; must count toward Wednesday, not Tuesday.
+        val tokyoEntry = entry(
+            date = wednesday,
+            hour = 7,
+            minute = 30,
+            zoneId = tokyo,
+            items = listOf(ItemSpec(ItemType.FOOD, "Miso soup", Preparation.HOMEMADE))
+        )
+
+        val evaluation = GoalsEvaluator.evaluate(
+            goal = dailyGoal,
+            entries = listOf(tokyoEntry),
+            plannedEntries = emptyList(),
+            reminderSchedule = MealReminderSchedule.default(),
+            zoneId = newYork,
+            locale = Locale.US,
+            now = wednesday.atTime(15, 0).atZone(newYork).toInstant()
+        )
+
+        assertEquals(1, evaluation.currentPeriod.actualCount)
+        assertEquals(GoalPeriodStatus.MET, evaluation.currentPeriod.status)
+        val tuesdayPeriod = evaluation.recentPeriods.first { it.periodStart == wednesday.minusDays(1) }
+        assertEquals(0, tuesdayPeriod.actualCount)
+    }
+
     private data class ItemSpec(val type: ItemType, val description: String, val preparation: Preparation? = null)
 
     private fun evaluate(
@@ -438,6 +476,7 @@ class GoalsEvaluatorTest {
             uuid = "00000000-0000-4000-8000-%012d".format(entryId),
             slot = slot,
             consumedAt = instant,
+            localDate = date,
             createdAt = instant,
             updatedAt = instant,
             items = items.mapIndexed { idx, spec ->

@@ -57,25 +57,22 @@ class FakeEntryDao(private val onEntryDeleted: (Long) -> Unit = {}) : EntryDao {
 
     override fun observeEntriesWithItemsAndPhotos(): Flow<List<EntryWithItemsAndPhotos>> = state.map { snapshotAll() }
 
-    override fun observeEntriesConsumedBetween(
-        startMillis: Long,
-        endMillis: Long
+    override fun observeEntriesInDateRange(
+        startDateIso: String,
+        endDateIso: String
     ): Flow<List<EntryWithItemsAndPhotos>> =
-        state.map { snapshotAll().filter { it.entry.consumedAt in startMillis..endMillis } }
+        state.map { snapshotAll().filter { it.entry.localDate >= startDateIso && it.entry.localDate <= endDateIso } }
 
     override fun observeEntryWithItemsAndPhotos(entryId: Long): Flow<EntryWithItemsAndPhotos?> =
         state.map { snapshotOne(entryId) }
 
     override suspend fun getEntryWithItemsAndPhotos(entryId: Long): EntryWithItemsAndPhotos? = snapshotOne(entryId)
 
-    override suspend fun getEntriesForSlotInRange(
-        slot: String,
-        startMillis: Long,
-        endExclusiveMillis: Long
-    ): List<EntryWithItemsAndPhotos> = entries.values
-        .filter { it.slot == slot && it.consumedAt >= startMillis && it.consumedAt < endExclusiveMillis }
-        .sortedWith(compareBy<EntryEntity> { it.consumedAt }.thenBy { it.id })
-        .mapNotNull { snapshotOne(it.id) }
+    override suspend fun getEntriesForSlotOnDate(localDateIso: String, slot: String): List<EntryWithItemsAndPhotos> =
+        entries.values
+            .filter { it.localDate == localDateIso && it.slot == slot }
+            .sortedWith(compareBy<EntryEntity> { it.consumedAt }.thenBy { it.id })
+            .mapNotNull { snapshotOne(it.id) }
 
     override fun observeHasAnyEntries(): Flow<Boolean> = state.map { entries.isNotEmpty() }
 

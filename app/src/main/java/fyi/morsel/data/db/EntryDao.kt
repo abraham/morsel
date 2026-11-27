@@ -16,10 +16,10 @@ interface EntryDao {
     @Transaction
     @Query(
         "SELECT * FROM entries " +
-            "WHERE consumed_at >= :startMillis AND consumed_at <= :endMillis " +
+            "WHERE local_date >= :startDateIso AND local_date <= :endDateIso " +
             "ORDER BY consumed_at DESC, created_at DESC, id DESC"
     )
-    fun observeEntriesConsumedBetween(startMillis: Long, endMillis: Long): Flow<List<EntryWithItemsAndPhotos>>
+    fun observeEntriesInDateRange(startDateIso: String, endDateIso: String): Flow<List<EntryWithItemsAndPhotos>>
 
     @Transaction
     @Query("SELECT * FROM entries WHERE id = :entryId")
@@ -32,14 +32,10 @@ interface EntryDao {
     @Transaction
     @Query(
         "SELECT * FROM entries " +
-            "WHERE slot = :slot AND consumed_at >= :startMillis AND consumed_at < :endExclusiveMillis " +
+            "WHERE local_date = :localDateIso AND slot = :slot " +
             "ORDER BY consumed_at ASC, id ASC"
     )
-    suspend fun getEntriesForSlotInRange(
-        slot: String,
-        startMillis: Long,
-        endExclusiveMillis: Long
-    ): List<EntryWithItemsAndPhotos>
+    suspend fun getEntriesForSlotOnDate(localDateIso: String, slot: String): List<EntryWithItemsAndPhotos>
 
     @Query("SELECT EXISTS(SELECT 1 FROM entries)")
     fun observeHasAnyEntries(): Flow<Boolean>

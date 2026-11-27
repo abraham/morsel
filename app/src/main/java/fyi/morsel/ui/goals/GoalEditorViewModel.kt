@@ -771,9 +771,10 @@ class GoalEditorViewModel(
             val baseline = try {
                 val now = clock.instant()
                 val today = now.atZone(zoneId).toLocalDate()
-                val startInstant = today.minusDays(29).atStartOfDay(zoneId).toInstant()
-                val endInstant = today.plusDays(2).atStartOfDay(zoneId).toInstant()
-                val entries = entryRepository.observeEntriesBetween(startInstant, endInstant).first()
+                val entries = entryRepository.observeEntriesInDateRange(
+                    startInclusive = today.minusDays(28),
+                    endInclusive = today.plusDays(1)
+                ).first()
                 val plans = plannedEntryRepository?.observeAllPlannedEntries()?.first().orEmpty()
                 val schedule = mealReminderStore.getSchedule()
                 mealBalanceEngine?.warmUp()

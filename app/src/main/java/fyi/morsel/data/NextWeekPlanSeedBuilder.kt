@@ -95,7 +95,7 @@ object NextWeekPlanSeedBuilder {
         val loggedByDateAndSlot = HashMap<Pair<LocalDate, EntrySlot>, LogEntry>()
         val unslottedFoodByDate = HashMap<LocalDate, MutableList<LogEntry>>()
         for (entry in loggedEntries.sortedWith(compareBy<LogEntry> { it.consumedAt }.thenBy { it.id })) {
-            val localDate = entry.consumedAt.atZone(zoneId).toLocalDate()
+            val localDate = entry.localDate
             val explicitSlot = entry.slot
             if (explicitSlot != null) {
                 loggedByDateAndSlot.putIfAbsent(localDate to explicitSlot, entry)

@@ -38,8 +38,8 @@ class EntryRepository(
         entries.map { it.toDomain() }
     }
 
-    fun observeEntriesBetween(startInclusive: Instant, endInclusive: Instant): Flow<List<LogEntry>> =
-        entryDao.observeEntriesConsumedBetween(startInclusive.toEpochMilli(), endInclusive.toEpochMilli())
+    fun observeEntriesInDateRange(startInclusive: LocalDate, endInclusive: LocalDate): Flow<List<LogEntry>> =
+        entryDao.observeEntriesInDateRange(startInclusive.toString(), endInclusive.toString())
             .map { entries -> entries.map { it.toDomain() } }
 
     fun observeEntry(entryId: Long): Flow<LogEntry?> =
@@ -95,7 +95,7 @@ class EntryRepository(
         val hasFood = validatedItems.any { it.type == ItemType.FOOD }
 
         return transactionRunner.runInTransaction {
-            val existingSlotEntry = slot?.let { findEntryForSlotOnDate(it, consumedDate, zoneId) }
+            val existingSlotEntry = slot?.let { findEntryForSlotOnDate(it, consumedDate) }
             val resolvedEntryId = if (existingSlotEntry != null) {
                 val existingPhotoLists = existingSlotEntry.items.map { item -> item.photos.mapNotNull { it.fileName } }
                 validateNoDuplicatePhotosAcrossItems(existingPhotoLists + validatedItems.map { it.photoFileNames })
@@ -190,9 +190,10 @@ class EntryRepository(
         validateNoDuplicatePhotosAcrossItems(validatedItems.map { it.photoFileNames })
 
         val nowMillis = clock.instant().toEpochMilli()
-        val consumedDate = consumedAt.atZone(zoneId).toLocalDate()
+        val consumedAtMillis = consumedAt.toEpochMilli()
         val today = LocalDate.now(clock.withZone(zoneId))
         var foodAffected = validatedItems.any { it.type == ItemType.FOOD }
+        var resolvedTargetDate = consumedAt.atZone(zoneId).toLocalDate()
 
         return transactionRunner.runInTransaction {
             val existing = entryDao.getEntryWithItemsAndPhotos(entryId)
@@ -200,6 +201,12 @@ class EntryRepository(
             if (existing.items.any { it.item.type == ItemType.FOOD.name }) {
                 foodAffected = true
             }
+            val targetLocalDate = if (consumedAtMillis == existing.entry.consumedAt) {
+                LocalDate.parse(existing.entry.localDate)
+            } else {
+                consumedAt.atZone(zoneId).toLocalDate()
+            }
+            resolvedTargetDate = targetLocalDate
 
             val existingItemsById = existing.items.associateBy { it.item.id }
             val retainedIds = validatedItems.mapNotNull { it.id }.toSet()
@@ -212,7 +219,7 @@ class EntryRepository(
             val removedPhotoFileNames = allExistingPhotos.filter { it !in nextPhotoSet }
 
             val conflictingTarget = slot?.let {
-                findEntryForSlotOnDate(it, consumedDate, zoneId, excludeEntryId = entryId)
+                findEntryForSlotOnDate(it, targetLocalDate, excludeEntryId = entryId)
             }
 
             val resolvedEntryId = if (conflictingTarget != null) {
@@ -254,8 +261,8 @@ class EntryRepository(
                 entryDao.updateEntry(
                     existing.entry.copy(
                         slot = slot?.name,
-                        consumedAt = consumedAt.toEpochMilli(),
-                        localDate = consumedDate.toString(),
+                        consumedAt = consumedAtMillis,
+                        localDate = targetLocalDate.toString(),
                         locationLabel = validatedLocation?.label,
                         locationAddress = validatedLocation?.address,
                         locationLatitude = validatedLocation?.latitude,
@@ -293,7 +300,7 @@ class EntryRepository(
 
             if (slot != null) {
                 resolveConflictingPlannedEntriesLocked(
-                    date = consumedDate,
+                    date = targetLocalDate,
                     slot = slot,
                     loggedEntryId = resolvedEntryId,
                     loggedItems = validatedItems.map { item ->
@@ -313,21 +320,16 @@ class EntryRepository(
             UpdateEntryResult(removedPhotoFileNames = removedPhotoFileNames)
         }.also {
             if (foodAffected) onFoodItemsChanged()
-            if (slot != null && consumedDate == today) onSlotLoggedToday(slot)
+            if (slot != null && resolvedTargetDate == today) onSlotLoggedToday(slot)
         }
     }
 
     private suspend fun findEntryForSlotOnDate(
         slot: EntrySlot,
         date: LocalDate,
-        zoneId: ZoneId,
         excludeEntryId: Long? = null
-    ): EntryWithItemsAndPhotos? {
-        val dayStartMillis = date.atStartOfDay(zoneId).toInstant().toEpochMilli()
-        val dayEndExclusiveMillis = date.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli()
-        return entryDao.getEntriesForSlotInRange(slot.name, dayStartMillis, dayEndExclusiveMillis)
-            .firstOrNull { excludeEntryId == null || it.entry.id != excludeEntryId }
-    }
+    ): EntryWithItemsAndPhotos? = entryDao.getEntriesForSlotOnDate(date.toString(), slot.name)
+        .firstOrNull { excludeEntryId == null || it.entry.id != excludeEntryId }
 
     private suspend fun insertNewItemsLocked(
         entryId: Long,
@@ -550,7 +552,7 @@ class EntryRepository(
                     uuid = validatedEntryUuid,
                     slot = entry.slot?.name,
                     consumedAt = entry.consumedAt.toEpochMilli(),
-                    localDate = entry.consumedAt.atZone(clock.zone).toLocalDate().toString(),
+                    localDate = entry.localDate.toString(),
                     locationLabel = validatedLocation?.label,
                     locationAddress = validatedLocation?.address,
                     locationLatitude = validatedLocation?.latitude,
@@ -631,6 +633,7 @@ class EntryRepository(
         uuid = entry.uuid,
         slot = entry.slot?.let(EntrySlot::valueOf),
         consumedAt = Instant.ofEpochMilli(entry.consumedAt),
+        localDate = LocalDate.parse(entry.localDate),
         location = entry.toLocation(),
         createdAt = Instant.ofEpochMilli(entry.createdAt),
         updatedAt = Instant.ofEpochMilli(entry.updatedAt),

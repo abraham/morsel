@@ -21,7 +21,7 @@ internal data class ProjectedEntry(
 
 internal fun projectEntry(entry: LogEntry, zoneId: ZoneId): ProjectedEntry {
     val zdt = entry.consumedAt.atZone(zoneId)
-    val calendarDate = zdt.toLocalDate()
+    val calendarDate = entry.localDate
     val hour = zdt.hour
     val minuteOfDay = hour * 60 + zdt.minute
     val logicalDate = if (hour < DAY_ROLLOVER_HOUR) calendarDate.minusDays(1) else calendarDate

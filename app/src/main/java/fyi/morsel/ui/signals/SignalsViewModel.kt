@@ -89,9 +89,9 @@ class SignalsViewModel(
             zoneId = time.zoneId,
             windowDays = prefs.selectedWindowDays
         )
-        val entriesFlow = entryRepository.observeEntriesBetween(
-            startInclusive = bounds.entryStartInclusive,
-            endInclusive = bounds.entryEndInclusive
+        val entriesFlow = entryRepository.observeEntriesInDateRange(
+            startInclusive = bounds.entryStartDate,
+            endInclusive = bounds.entryEndDate
         )
         val hasAnyEntriesEverFlow = entryRepository.observeHasAnyEntries()
         val eventsFlow = signalEventRepository?.observeEventsBetween(

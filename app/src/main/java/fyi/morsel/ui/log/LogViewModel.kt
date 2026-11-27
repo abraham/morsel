@@ -307,7 +307,7 @@ class LogViewModel(
             val loggedOverrides = storedOverrides.forLoggedItems(allLoggedDescriptions)
             val allPlannedDescriptions = filteredPlanned.flatMap { it.items }.associate { it.id to it.description }
             val plannedOverrides = storedOverrides.forPlannedItems(allPlannedDescriptions)
-            val allEntriesByDate = entries.groupBy { it.consumedAt.atZone(time.zoneId).toLocalDate() }
+            val allEntriesByDate = entries.groupBy { it.localDate }
             rawDaySections.map { section ->
                 val fullDayEntries = allEntriesByDate[section.date].orEmpty()
                 val dayBalance = if (fullDayEntries.isNotEmpty()) {
