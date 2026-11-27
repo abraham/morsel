@@ -6,7 +6,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlexAlignItems
+import androidx.compose.foundation.layout.FlexBox
+import androidx.compose.foundation.layout.FlexWrap
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -852,9 +854,12 @@ private fun PlannedSlotSelector(selectedSlot: EntrySlot, enabled: Boolean, onSel
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+        FlexBox(
+            config = {
+                wrap(FlexWrap.Wrap)
+                rowGap(4.dp)
+                columnGap(8.dp)
+            },
             modifier = Modifier.selectableGroup()
         ) {
             EntrySlot.entries.forEach { slot ->
@@ -1100,9 +1105,12 @@ private fun SpanScheduleControls(
     val tomorrow = today.plusDays(1)
     val decrementCd = stringResource(R.string.plan_meal_days_decrement_cd)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+        FlexBox(
+            config = {
+                wrap(FlexWrap.Wrap)
+                rowGap(4.dp)
+                columnGap(8.dp)
+            }
         ) {
             FilterChip(
                 selected = dayCount == 1 && startDate == today,
@@ -1134,10 +1142,13 @@ private fun SpanScheduleControls(
             )
         }
 
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            itemVerticalAlignment = Alignment.CenterVertically
+        FlexBox(
+            config = {
+                wrap(FlexWrap.Wrap)
+                alignItems(FlexAlignItems.Center)
+                rowGap(8.dp)
+                columnGap(16.dp)
+            }
         ) {
             val startLabel = formatDateWithWeekday(startDate, today, locale)
             val startCd = stringResource(R.string.plan_meal_date_cd, startLabel)
@@ -1229,9 +1240,11 @@ private fun WeekdaysScheduleControls(
     val weekOptions = listOf(1, 2, 4)
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+        FlexBox(
+            config = {
+                wrap(FlexWrap.Wrap)
+                gap(4.dp)
+            }
         ) {
             orderedDays.forEach { day ->
                 val isSelected = day in selectedWeekdays
@@ -1276,10 +1289,13 @@ private fun WeekdaysScheduleControls(
             }
         }
 
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            itemVerticalAlignment = Alignment.CenterVertically
+        FlexBox(
+            config = {
+                wrap(FlexWrap.Wrap)
+                alignItems(FlexAlignItems.Center)
+                rowGap(4.dp)
+                columnGap(8.dp)
+            }
         ) {
             FilterChip(
                 selected = selectedWeekdays == PlanMealUiState.DEFAULT_WEEKDAYS,
@@ -1360,9 +1376,12 @@ private fun SingleDayScheduleControls(
     val tomorrow = today.plusDays(1)
     val label = formatDateWithWeekday(date, today, locale)
     val dateCd = stringResource(R.string.plan_meal_date_cd, label)
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+    FlexBox(
+        config = {
+            wrap(FlexWrap.Wrap)
+            rowGap(4.dp)
+            columnGap(8.dp)
+        }
     ) {
         FilterChip(
             selected = date == today,

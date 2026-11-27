@@ -5,7 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlexBox
+import androidx.compose.foundation.layout.FlexWrap
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
@@ -89,12 +90,15 @@ internal fun EditorEntryDetailsBar(
         contentPadding = PaddingValues(top = 8.dp, bottom = 4.dp),
         verticalSpacing = 0.dp
     ) {
-        FlowRow(
+        FlexBox(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            config = {
+                wrap(FlexWrap.Wrap)
+                rowGap(2.dp)
+                columnGap(8.dp)
+            }
         ) {
             CompactMealSlotChip(
                 selectedSlot = selectedSlot,

@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Grid
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -87,8 +88,6 @@ private fun MonthGridSection(
     val orderedWeekdays = remember(section.firstDayOfWeek) {
         DateTimeFormatting.orderedDaysOfWeek(section.firstDayOfWeek)
     }
-    val totalSlots = section.leadingEmptyCells + section.days.size
-    val weekRowCount = (totalSlots + DAYS_PER_WEEK - 1) / DAYS_PER_WEEK
 
     Column(
         modifier = modifier
@@ -106,38 +105,38 @@ private fun MonthGridSection(
                 .semantics { heading() }
         )
 
-        Row(modifier = Modifier.fillMaxWidth()) {
-            orderedWeekdays.forEach { dayOfWeek ->
+        Grid(
+            config = {
+                repeat(DAYS_PER_WEEK) { column(1.fr) }
+                rowGap(6.dp)
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            orderedWeekdays.forEachIndexed { colIndex, dayOfWeek ->
                 Text(
                     text = DateTimeFormatting.formatNarrowWeekday(dayOfWeek),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .gridItem(row = 1, column = colIndex + 1)
                 )
             }
-        }
 
-        for (rowIndex in 0 until weekRowCount) {
-            Row(modifier = Modifier.fillMaxWidth()) {
-                for (colIndex in 0 until DAYS_PER_WEEK) {
-                    val slotIndex = rowIndex * DAYS_PER_WEEK + colIndex
-                    val dayIndex = slotIndex - section.leadingEmptyCells
-                    if (dayIndex in section.days.indices) {
-                        MonthDayCell(
-                            day = section.days[dayIndex],
-                            onOpenDateInDayView = onOpenDateInDayView,
-                            onPlanForDate = onPlanForDate,
-                            modifier = Modifier.weight(1f)
+            section.days.forEachIndexed { dayIndex, day ->
+                val slotIndex = section.leadingEmptyCells + dayIndex
+                MonthDayCell(
+                    day = day,
+                    onOpenDateInDayView = onOpenDateInDayView,
+                    onPlanForDate = onPlanForDate,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .gridItem(
+                            row = (slotIndex / DAYS_PER_WEEK) + 2,
+                            column = (slotIndex % DAYS_PER_WEEK) + 1
                         )
-                    } else {
-                        Spacer(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(54.dp)
-                        )
-                    }
-                }
+                )
             }
         }
 

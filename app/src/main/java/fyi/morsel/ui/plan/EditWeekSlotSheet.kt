@@ -6,7 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlexBox
+import androidx.compose.foundation.layout.FlexWrap
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -488,9 +489,12 @@ internal fun EditWeekSlotSheet(
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    FlexBox(
+                        config = {
+                            wrap(FlexWrap.Wrap)
+                            rowGap(4.dp)
+                            columnGap(8.dp)
+                        }
                     ) {
                         if (weekdayEditableDates.isNotEmpty()) {
                             val weekdaysSelected = weekdayEditableDates.all { it in repeatDates }

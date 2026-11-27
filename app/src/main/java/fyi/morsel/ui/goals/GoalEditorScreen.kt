@@ -5,7 +5,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlexBox
+import androidx.compose.foundation.layout.FlexBoxConfig
+import androidx.compose.foundation.layout.FlexWrap
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -404,14 +406,16 @@ private fun QuickInputSection(
     }
 }
 
+private val ChipGroupFlexConfig = FlexBoxConfig {
+    wrap(FlexWrap.Wrap)
+    gap(8.dp)
+}
+
 @Composable
 private fun SpecificCategorySection(uiState: GoalEditorUiState, callbacks: GoalEditorCallbacks) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SectionHeading(text = stringResource(R.string.goal_editor_section_specific))
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        FlexBox(config = ChipGroupFlexConfig) {
             GoalCategory.entries.forEach { category ->
                 FilterChip(
                     selected = uiState.category == category,
@@ -429,10 +433,7 @@ private fun SpecificCategorySection(uiState: GoalEditorUiState, callbacks: GoalE
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                FlexBox(config = ChipGroupFlexConfig) {
                     Preparation.entries.forEach { preparation ->
                         FilterChip(
                             selected = preparation in uiState.preparations,
@@ -454,10 +455,7 @@ private fun SpecificCategorySection(uiState: GoalEditorUiState, callbacks: GoalE
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                FlexBox(config = ChipGroupFlexConfig) {
                     EntrySlot.entries.forEach { slot ->
                         FilterChip(
                             selected = uiState.slot == slot,
@@ -472,10 +470,7 @@ private fun SpecificCategorySection(uiState: GoalEditorUiState, callbacks: GoalE
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                FlexBox(config = ChipGroupFlexConfig) {
                     val driftOptions: List<Int?> = listOf(null, 15, 30, 60)
                     driftOptions.forEach { drift ->
                         val label = if (drift == null) {
@@ -574,10 +569,7 @@ private fun PlateBalanceRuleControls(
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        FlexBox(config = ChipGroupFlexConfig) {
             PlateBalanceGoalRuleType.entries.forEach { ruleType ->
                 FilterChip(
                     selected = uiState.plateBalanceRuleType == ruleType,
@@ -633,10 +625,7 @@ private fun PlateBalanceRuleControls(
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            FlexBox(config = ChipGroupFlexConfig) {
                 categoryOptions.forEach { category ->
                     FilterChip(
                         selected = uiState.plateBalanceCategory == category,
@@ -652,10 +641,7 @@ private fun PlateBalanceRuleControls(
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            FlexBox(config = ChipGroupFlexConfig) {
                 FilterChip(
                     selected = uiState.plateBalanceSlot == null,
                     onClick = { onSlotChange(null) },
@@ -801,10 +787,7 @@ private fun MeasurableTargetSection(uiState: GoalEditorUiState, callbacks: GoalE
 
         val allowedUnits = uiState.effectiveAllowedUnits
         if (allowedUnits.size > 1) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            FlexBox(config = ChipGroupFlexConfig) {
                 allowedUnits.forEach { unit ->
                     FilterChip(
                         selected = uiState.targetUnit == unit,
@@ -882,10 +865,7 @@ private fun TimeBoundSection(
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        FlexBox(config = ChipGroupFlexConfig) {
             GoalDurationPreset.entries.forEach { preset ->
                 val label = when (preset) {
                     GoalDurationPreset.ONGOING -> stringResource(R.string.goal_duration_ongoing)
@@ -1045,10 +1025,7 @@ private fun ItemTypeFilterRow(selected: ItemType?, onSelect: (ItemType?) -> Unit
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        FlexBox(config = ChipGroupFlexConfig) {
             FilterChip(
                 selected = selected == null,
                 onClick = { onSelect(null) },

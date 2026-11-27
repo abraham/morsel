@@ -5,7 +5,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlexBox
+import androidx.compose.foundation.layout.FlexWrap
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -598,10 +599,12 @@ fun LiveMealBalancePreview(summary: SlotBalanceSummary, modifier: Modifier = Mod
                 )
             }
 
-            FlowRow(
+            FlexBox(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                config = {
+                    wrap(FlexWrap.Wrap)
+                    gap(6.dp)
+                }
             ) {
                 allSpans.forEach { span ->
                     val catColors = plateColors.forCategory(span.primaryCategory)

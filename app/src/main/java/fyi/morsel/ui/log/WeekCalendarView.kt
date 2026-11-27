@@ -4,7 +4,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlexBox
+import androidx.compose.foundation.layout.FlexWrap
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
@@ -217,10 +218,12 @@ private fun WeekDayRow(day: CalendarWeekDay, onEntryClick: (Long) -> Unit, onOpe
             val remainingSlots = (MAX_WEEK_CHIPS_PER_DAY - visiblePlanned.size).coerceAtLeast(0)
             val visibleLogged = dayLoggedItems.take(remainingSlots)
             val overflowCount = (totalChipCount - visiblePlanned.size - visibleLogged.size).coerceAtLeast(0)
-            FlowRow(
+            FlexBox(
                 modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                config = {
+                    wrap(FlexWrap.Wrap)
+                    gap(8.dp)
+                }
             ) {
                 visiblePlanned.forEach { plan ->
                     WeekPlannedChip(
