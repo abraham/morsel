@@ -1,0 +1,74 @@
+{
+  "protocolVersion": 1,
+  "cases": [
+    {
+      "name": "primary-vault-v1",
+      "inputs": {
+        "vaultId": "550e8400-e29b-41d4-a716-446655440000",
+        "vaultKeyHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "deviceId": "9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f",
+        "photoPlaintextHex": "ffd8ffe000104a46494600010100000100010000ffd9",
+        "fileSaltHex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+        "relativePath": "segments/0123456789abcdef0123456789abcdef/3f-fedcba9876543210fedcba9876543210.mseg"
+      },
+      "expected": {
+        "vaultIdBytesHex": "550e8400e29b41d4a716446655440000",
+        "vaultMacKeyHex": "739e869b121b3df0e3e09aaedbbae77ad8b11137bd3096f867704dd953a31de6",
+        "deviceIdKeyHex": "160c30ea1351ece405fab9c5310b83eca55caac371f23c9c283c4a35634aeb87",
+        "photoIdKeyHex": "4af4e4315750a2e9a234b76fbe1cb1eadfbf8065e22a439e3ff0b6060a365fb8",
+        "fileMasterKeyHex": "764ecb4391f6ab5f8f5d88878a72fe639b5597623f73c64302b6617ab6d0b9e2",
+        "pointerMac": "35ea062bbf5ef2f31829c27a13f347bd4b064f7981ff6a1b0fc15936ce3c760a",
+        "deviceHash": "d87e2b1a33b1787a105d402e1801a2ab",
+        "photoSha256Hex": "d20f6ffd523b78a86cd2f916fa34af5d1918d75f7b142237c752ad6b254213ab",
+        "blobId": "2cc00f5b8b7f9330daf6ce942080dc16bbd44375807fbd2d575c6fb9c8c080ad",
+        "fileKeyHex": "2c919894cc80feb57435fa361edf73ae5182035a8b49d71f6b8c84edec92e32d"
+      }
+    },
+    {
+      "name": "different-vault-id-same-key",
+      "inputs": {
+        "vaultId": "6ba7b810-9dad-41d1-80b4-00c04fd430c8",
+        "vaultKeyHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "deviceId": "9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f",
+        "photoPlaintextHex": "ffd8ffe000104a46494600010100000100010000ffd9",
+        "fileSaltHex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+        "relativePath": "devices/0123456789abcdef0123456789abcdef.mdev"
+      },
+      "expected": {
+        "vaultIdBytesHex": "6ba7b8109dad41d180b400c04fd430c8",
+        "vaultMacKeyHex": "3b3b6ec95e37d0d1f1ffbf435149d4e4d108f592558ffe04b7ce88163f3c334c",
+        "deviceIdKeyHex": "90b7e755fa739131229d0294fd0ef6ec442cd2e1058e661083770f644836715d",
+        "photoIdKeyHex": "72ad471239f71028fc19d1a0c6b6a0d20ac5c06d9ede68b17bba871c3acf9d5b",
+        "fileMasterKeyHex": "4bc8f48b540eb9e44a7b35342796649d34433e177d7604cc23d5156d9a6853fd",
+        "pointerMac": "a20febdb729ae9528772a11e4a0e123aab98bffbb2da88dfb17cfe519cc3a5b3",
+        "deviceHash": "abb9a738606b5dafefdfdda13e75218f",
+        "photoSha256Hex": "d20f6ffd523b78a86cd2f916fa34af5d1918d75f7b142237c752ad6b254213ab",
+        "blobId": "3d8089ff21636740399f93eeca139e7da249ffcca3d25ebb780ca129c91813a1",
+        "fileKeyHex": "2176f87e6af47d3a3b2f4511faa5ade6681db74a1081f8463f8897a55e78115f"
+      }
+    },
+    {
+      "name": "empty-photo-and-high-entropy-key",
+      "inputs": {
+        "vaultId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+        "vaultKeyHex": "ffeeddccbbaa998877665544332211000f1e2d3c4b5a69788796a5b4c3d2e1f0",
+        "deviceId": "123e4567-e89b-42d3-a456-426614174000",
+        "photoPlaintextHex": "",
+        "fileSaltHex": "0000000000000000000000000000000000000000000000000000000000000001",
+        "relativePath": "blobs/ab/abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789.mblob"
+      },
+      "expected": {
+        "vaultIdBytesHex": "f47ac10b58cc4372a5670e02b2c3d479",
+        "vaultMacKeyHex": "15f98f195e7758ed19eb75efce74a11ff74335261523f9a74183b5d21ce7aec9",
+        "deviceIdKeyHex": "275b5e51088bc8ace89326d40d6c5e28d51d96d77c391ca8f52b4bd67851ef10",
+        "photoIdKeyHex": "25ef80206a672caafc3a2d174e2a78e0ab8482e6f1554b8b4a26a6ac48a6ca2e",
+        "fileMasterKeyHex": "f693584954aec985e852d69cb5147520fc3b6366a6786f6271bf0b3b68806719",
+        "pointerMac": "3b6a5a10378f7f0fc4b069e86632125abc5848d690abb5f79359de790d9ad258",
+        "deviceHash": "be3da0bce2f1637f57d89a2425bba4b6",
+        "photoSha256Hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "blobId": "6bdefb1de4c2b682088a563b09c38b3fc3fba3f5c1b596751be78d2853d64a2f",
+        "fileKeyHex": "e9c465673c9b13d1c8dc87002ee64f20ce37b38ba1e27c7c8a3c95359e17e5df"
+      }
+    }
+  ]
+}
