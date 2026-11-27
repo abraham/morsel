@@ -42,6 +42,10 @@ android {
         }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunnerArguments += mapOf(
+            "androidx.compose.ui.test.failure.isScreenshotCaptureEnabled" to "true",
+            "androidx.compose.ui.test.failure.isUiHierarchyCaptureEnabled" to "true"
+        )
     }
 
     val localProperties = Properties().apply {
