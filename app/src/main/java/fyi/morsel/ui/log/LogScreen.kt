@@ -67,7 +67,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -231,20 +231,16 @@ fun LogScreen(
         CalendarZoomLevel.MONTH -> uiState.monthSections.isNotEmpty()
     }
 
-    val visibleAnchorDate by remember(
+    val visibleYearMonth by remember(
         uiState.zoomLevel,
         uiState.daySections,
         uiState.weekSections,
         uiState.monthSections,
         uiState.today
     ) {
-        derivedStateOf {
-            resolveDateAtIndex(uiState, activeListState.firstVisibleItemIndex) ?: uiState.today
+        computedStateOf {
+            YearMonth.from(resolveDateAtIndex(uiState, activeListState.firstVisibleItemIndex) ?: uiState.today)
         }
-    }
-
-    val visibleYearMonth by remember(visibleAnchorDate) {
-        derivedStateOf { YearMonth.from(visibleAnchorDate) }
     }
 
     val isTodayVisible by remember(
@@ -254,20 +250,22 @@ fun LogScreen(
         uiState.monthSections,
         uiState.today
     ) {
-        derivedStateOf {
-            val visibleIndices = activeListState.layoutInfo.visibleItemsInfo.map { it.index }
+        computedStateOf {
+            val visibleItems = activeListState.layoutInfo.visibleItemsInfo
             when (uiState.zoomLevel) {
-                CalendarZoomLevel.DAY -> visibleIndices.any { idx ->
-                    uiState.daySections.getOrNull(idx)?.isToday == true
+                CalendarZoomLevel.DAY -> visibleItems.any { item ->
+                    uiState.daySections.getOrNull(item.index)?.isToday == true
                 }
 
-                CalendarZoomLevel.WEEK -> visibleIndices.any { idx ->
-                    uiState.weekSections.getOrNull(idx)?.isCurrentWeek == true
+                CalendarZoomLevel.WEEK -> visibleItems.any { item ->
+                    uiState.weekSections.getOrNull(item.index)?.isCurrentWeek == true
                 }
 
                 CalendarZoomLevel.MONTH -> {
                     val currentMonth = YearMonth.from(uiState.today)
-                    visibleIndices.any { idx -> uiState.monthSections.getOrNull(idx)?.yearMonth == currentMonth }
+                    visibleItems.any { item ->
+                        uiState.monthSections.getOrNull(item.index)?.yearMonth == currentMonth
+                    }
                 }
             }
         }
@@ -435,7 +433,11 @@ fun LogScreen(
                         ZoomLevelMenuButton(
                             currentLevel = uiState.zoomLevel,
                             onSelectLevel = { level ->
-                                callbacks.onZoomLevelChange(level, visibleAnchorDate, 0f)
+                                val anchorDate = resolveDateAtIndex(
+                                    uiState,
+                                    activeListState.firstVisibleItemIndex
+                                ) ?: uiState.today
+                                callbacks.onZoomLevelChange(level, anchorDate, 0f)
                             }
                         )
                     }

@@ -53,7 +53,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -186,7 +186,7 @@ fun PlanNextWeekScreen(
     }
 
     val visibleDayIndex by remember(uiState.draft.days) {
-        derivedStateOf {
+        computedStateOf {
             listState.firstVisibleItemIndex.coerceIn(0, (uiState.draft.days.size - 1).coerceAtLeast(0))
         }
     }
