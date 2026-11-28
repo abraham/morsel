@@ -187,7 +187,7 @@ class LocationsSettingsUiTest {
         composeRule.onNodeWithContentDescription("Back").performClick()
         composeRule.onNodeWithContentDescription("Log food or drink").performClick()
         composeRule.onNodeWithText("Log drink", useUnmergedTree = true).performClick()
-        composeRule.onNodeWithText("Add location").performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription("Add location").performScrollTo().performClick()
         composeRule.waitUntil(5_000L) {
             composeRule.onAllNodesWithText("Office").fetchSemanticsNodes().isNotEmpty()
         }

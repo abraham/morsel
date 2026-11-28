@@ -35,7 +35,10 @@
     <string name="editor_description_placeholder_drink">Oat milk latte, sparkling water…</string>
     <string name="editor_eaten_at_cd">Change eaten time: %1$s</string>
     <string name="editor_drunk_at_cd">Change drink time: %1$s</string>
-    <string name="editor_time_picker_title">Select time</string>
+    <string name="editor_date_time_sheet_title">Date &amp; time</string>
+    <string name="editor_date_tab_label">Date</string>
+    <string name="editor_time_tab_label">Time</string>
+    <string name="editor_sheet_done">Done</string>
     <string name="editor_metadata_created_edited">Created %1$s · Edited %2$s</string>
     <string name="editor_discard_title">Discard changes?</string>
     <string name="editor_discard_message">Your unsaved changes will be lost.</string>
@@ -93,7 +96,8 @@
     <string name="storage_reset_message">Everything stored in Morsel on this device will be permanently deleted. This can’t be undone.</string>
     <string name="action_delete_everything">Delete everything</string>
     <string name="editor_add_location">Add location</string>
-    <string name="editor_change_location">Change location</string>
+    <string name="editor_location_chip_unset">Location</string>
+    <string name="editor_location_picker_cd">Change location: %1$s</string>
     <string name="editor_remove_location_cd">Remove location</string>
     <string name="location_picker_title_add">Add location</string>
     <string name="location_picker_title_change">Change location</string>
@@ -179,6 +183,9 @@
     <string name="editor_slot_clear">No entry slot</string>
     <string name="editor_slot_picker_cd">Select entry slot: %1$s</string>
     <string name="editor_preparation_label">Preparation</string>
+    <string name="editor_preparation_clear">No preparation</string>
+    <string name="editor_preparation_mixed">Mixed</string>
+    <string name="editor_preparation_picker_cd">Select preparation: %1$s</string>
     <string name="editor_time_cd">Change consumed time: %1$s</string>
     <string name="editor_title_new_entry">Log entry</string>
     <string name="editor_title_edit_entry">Edit entry</string>

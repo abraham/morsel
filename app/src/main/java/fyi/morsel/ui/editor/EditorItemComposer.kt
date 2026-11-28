@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -25,7 +23,6 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.ButtonGroupDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -53,7 +50,6 @@ import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import fyi.morsel.R
 import fyi.morsel.data.ItemType
-import fyi.morsel.data.Preparation
 import fyi.morsel.data.autocomplete.FoodAutocompleteSuggestion
 import fyi.morsel.data.balance.ParsedItemBalance
 import fyi.morsel.ui.balance.rememberMealBalanceOutputTransformation
@@ -61,7 +57,6 @@ import fyi.morsel.ui.common.FoodAutocompleteChipStrip
 import fyi.morsel.ui.common.FoodAutocompletePanel
 import fyi.morsel.ui.common.IncognitoTextInput
 import fyi.morsel.ui.common.MorselCard
-import fyi.morsel.ui.common.labelRes
 import fyi.morsel.ui.common.rememberSyncedTextFieldState
 import fyi.morsel.ui.log.isReducedMotionEnabled
 
@@ -79,7 +74,6 @@ internal fun EditorItemComposer(
     descriptionFocusRequester: FocusRequester?,
     autocompleteSuggestions: List<FoodAutocompleteSuggestion>,
     onItemTypeChange: (ItemType) -> Unit,
-    onPreparationChange: (Preparation?) -> Unit,
     onDescriptionChange: (String) -> Unit,
     onFocusChanged: (Boolean) -> Unit,
     onSelectAutocomplete: (FoodAutocompleteSuggestion) -> Unit,
@@ -250,39 +244,6 @@ internal fun EditorItemComposer(
                 onAddFromCamera = onAddFromCamera,
                 onAddFromGallery = onAddFromGallery
             )
-        }
-
-        PreparationSelector(
-            selectedPreparation = item.preparation,
-            enabled = !isSaving,
-            onSelectPreparation = onPreparationChange
-        )
-    }
-}
-
-@Composable
-private fun PreparationSelector(
-    selectedPreparation: Preparation?,
-    enabled: Boolean,
-    onSelectPreparation: (Preparation?) -> Unit
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-            text = stringResource(R.string.editor_preparation_label),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(Preparation.entries, key = { it.name }) { preparation ->
-                val selected = selectedPreparation == preparation
-                FilterChip(
-                    selected = selected,
-                    onClick = { onSelectPreparation(if (selected) null else preparation) },
-                    enabled = enabled,
-                    label = { Text(text = stringResource(preparation.labelRes())) },
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                )
-            }
         }
     }
 }

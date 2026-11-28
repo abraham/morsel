@@ -167,6 +167,7 @@ internal fun EditorDestination(
             onLocationPermissionDenied = pickerViewModel::onLocationPermissionDenied,
             onToggleSaved = pickerViewModel::toggleSaved,
             onSelect = viewModel::onLocationChange,
+            onRemove = { viewModel.onLocationChange(null) },
             onDismiss = { showLocationPicker = false }
         )
     }

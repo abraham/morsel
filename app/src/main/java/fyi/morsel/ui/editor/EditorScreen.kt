@@ -25,7 +25,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -114,8 +113,9 @@ fun EditorScreen(
     val descriptionUpdatedMessage = stringResource(R.string.editor_ai_description_updated)
     val undoLabel = stringResource(R.string.action_undo)
     var showDiscardDialog by rememberSaveable { mutableStateOf(false) }
-    var showDatePicker by rememberSaveable { mutableStateOf(false) }
-    var pickedUtcDateMillis by rememberSaveable { mutableStateOf<Long?>(null) }
+    var showPreparationSheet by rememberSaveable { mutableStateOf(false) }
+    var showSlotSheet by rememberSaveable { mutableStateOf(false) }
+    var showDateTimeSheet by rememberSaveable { mutableStateOf(false) }
     var fullScreenPhotoFileName by rememberSaveable { mutableStateOf<String?>(null) }
     var fullScreenPhotoIsDrink by rememberSaveable { mutableStateOf(false) }
     var galleryTargetItemIndex by rememberSaveable { mutableIntStateOf(0) }
@@ -189,6 +189,16 @@ fun EditorScreen(
 
     val isSingleDrink = uiState.isSingleItem && uiState.primaryItem.itemType == ItemType.DRINK
     val isSingleEntry = uiState.isSingleItem
+    val today = clock.instant().atZone(zoneId).toLocalDate()
+    val consumedAtLabel = formatConsumedAtChipLabel(uiState.consumedAt, today, zoneId)
+    val consumedAtCd = stringResource(
+        when {
+            !isSingleEntry -> R.string.editor_time_cd
+            isSingleDrink -> R.string.editor_drunk_at_cd
+            else -> R.string.editor_eaten_at_cd
+        },
+        consumedAtLabel
+    )
 
     Scaffold(
         modifier = modifier
@@ -201,12 +211,28 @@ fun EditorScreen(
                 isSingleEntry = isSingleEntry,
                 isSingleDrink = isSingleDrink,
                 hasSlot = uiState.slot != null,
-                canSave = uiState.canSave,
                 canDelete = !uiState.isSaving && !uiState.isLoading,
                 onBack = handleBack,
-                onDelete = callbacks.onDelete,
-                onSave = callbacks.onSave
+                onDelete = callbacks.onDelete
             )
+        },
+        bottomBar = {
+            if (!uiState.isLoading) {
+                EditorBottomActionBar(
+                    items = uiState.items,
+                    selectedSlot = uiState.slot,
+                    consumedAtLabel = consumedAtLabel,
+                    consumedAtCd = consumedAtCd,
+                    location = uiState.location,
+                    enabled = !uiState.isSaving,
+                    canSave = uiState.canSave,
+                    onEditPreparation = { showPreparationSheet = true },
+                    onEditSlot = { showSlotSheet = true },
+                    onEditTime = { showDateTimeSheet = true },
+                    onEditLocation = callbacks.onEditLocation,
+                    onSave = callbacks.onSave
+                )
+            }
         },
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { innerPadding ->
@@ -217,17 +243,6 @@ fun EditorScreen(
                     .padding(innerPadding)
             )
         } else {
-            val today = clock.instant().atZone(zoneId).toLocalDate()
-            val consumedAtLabel = formatConsumedAtChipLabel(uiState.consumedAt, today, zoneId)
-            val consumedAtCd = stringResource(
-                when {
-                    !isSingleEntry -> R.string.editor_time_cd
-                    isSingleDrink -> R.string.editor_drunk_at_cd
-                    else -> R.string.editor_eaten_at_cd
-                },
-                consumedAtLabel
-            )
-
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -286,7 +301,6 @@ fun EditorScreen(
                             emptyList()
                         },
                         onItemTypeChange = { type -> callbacks.onItemTypeChange(index, type) },
-                        onPreparationChange = { preparation -> callbacks.onPreparationChange(index, preparation) },
                         onDescriptionChange = { text -> callbacks.onDescriptionChange(index, text) },
                         onFocusChanged = { focused -> callbacks.onItemFocusChanged(index, focused) },
                         onSelectAutocomplete = { suggestion ->
@@ -329,18 +343,6 @@ fun EditorScreen(
                     LiveMealBalancePreview(summary = summary)
                 }
 
-                EditorEntryDetailsBar(
-                    selectedSlot = uiState.slot,
-                    consumedAtLabel = consumedAtLabel,
-                    consumedAtCd = consumedAtCd,
-                    location = uiState.location,
-                    enabled = !uiState.isSaving,
-                    onSelectSlot = callbacks.onSlotChange,
-                    onEditTime = { showDatePicker = true },
-                    onEditLocation = callbacks.onEditLocation,
-                    onRemoveLocation = callbacks.onRemoveLocation
-                )
-
                 if (uiState.isEditMode && uiState.createdAt != null && uiState.updatedAt != null) {
                     Text(
                         text = stringResource(
@@ -367,22 +369,33 @@ fun EditorScreen(
         )
     }
 
-    EditorDateTimePickers(
-        consumedAt = uiState.consumedAt,
-        zoneId = zoneId,
-        showDatePicker = showDatePicker,
-        pickedUtcDateMillis = pickedUtcDateMillis,
-        onDatePicked = { millis ->
-            pickedUtcDateMillis = millis
-            showDatePicker = false
-        },
-        onDismissDatePicker = { showDatePicker = false },
-        onTimeConfirmed = { updated ->
-            callbacks.onConsumedAtChange(updated)
-            pickedUtcDateMillis = null
-        },
-        onDismissTimePicker = { pickedUtcDateMillis = null }
-    )
+    if (showPreparationSheet) {
+        EditorPreparationSheet(
+            items = uiState.items,
+            onSelectPreparation = callbacks.onPreparationChange,
+            onDismiss = { showPreparationSheet = false }
+        )
+    }
+
+    if (showSlotSheet) {
+        EditorSlotSheet(
+            selectedSlot = uiState.slot,
+            onSelectSlot = callbacks.onSlotChange,
+            onDismiss = { showSlotSheet = false }
+        )
+    }
+
+    if (showDateTimeSheet) {
+        EditorDateTimeSheet(
+            consumedAt = uiState.consumedAt,
+            zoneId = zoneId,
+            onConfirm = { updated ->
+                callbacks.onConsumedAtChange(updated)
+                showDateTimeSheet = false
+            },
+            onDismiss = { showDateTimeSheet = false }
+        )
+    }
 
     val previewFileName = fullScreenPhotoFileName
     if (previewFileName != null && imageLoader != null) {
@@ -401,11 +414,9 @@ private fun EditorTopBar(
     isSingleEntry: Boolean,
     isSingleDrink: Boolean,
     hasSlot: Boolean,
-    canSave: Boolean,
     canDelete: Boolean,
     onBack: () -> Unit,
-    onDelete: () -> Unit,
-    onSave: () -> Unit
+    onDelete: () -> Unit
 ) {
     TopAppBar(
         title = {
@@ -445,16 +456,6 @@ private fun EditorTopBar(
                         )
                     )
                 }
-            }
-            FilledTonalButton(
-                onClick = onSave,
-                enabled = canSave,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
-                modifier = Modifier
-                    .padding(end = 8.dp)
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            ) {
-                Text(text = stringResource(R.string.action_save))
             }
         }
     )
