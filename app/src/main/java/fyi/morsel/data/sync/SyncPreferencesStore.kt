@@ -30,7 +30,9 @@ data class SyncPreferences(
     val cadence: SyncCadence = SyncCadence.EVERY_6_HOURS,
     val wifiOnlyPhotos: Boolean = true,
     val recoveryPhraseBackedUp: Boolean = false,
-    val lastStatusSummary: String? = null
+    val lastStatusSummary: String? = null,
+    val lastDailyGcAtMs: Long? = null,
+    val lastWeeklyStraySweepAtMs: Long? = null
 )
 
 interface SyncPreferencesStore {
@@ -42,6 +44,8 @@ interface SyncPreferencesStore {
     suspend fun setWifiOnlyPhotos(wifiOnly: Boolean): SyncPreferences
     suspend fun setRecoveryPhraseBackedUp(backedUp: Boolean): SyncPreferences
     suspend fun setLastStatusSummary(summary: String?): SyncPreferences
+    suspend fun setLastDailyGcAtMs(epochMs: Long?): SyncPreferences
+    suspend fun setLastWeeklyStraySweepAtMs(epochMs: Long?): SyncPreferences
     suspend fun clear(): SyncPreferences
 }
 
@@ -65,6 +69,12 @@ class InMemorySyncPreferencesStore(initial: SyncPreferences = SyncPreferences())
 
     override suspend fun setLastStatusSummary(summary: String?): SyncPreferences =
         _preferences.value.copy(lastStatusSummary = summary).also { _preferences.value = it }
+
+    override suspend fun setLastDailyGcAtMs(epochMs: Long?): SyncPreferences =
+        _preferences.value.copy(lastDailyGcAtMs = epochMs).also { _preferences.value = it }
+
+    override suspend fun setLastWeeklyStraySweepAtMs(epochMs: Long?): SyncPreferences =
+        _preferences.value.copy(lastWeeklyStraySweepAtMs = epochMs).also { _preferences.value = it }
 
     override suspend fun clear(): SyncPreferences = SyncPreferences().also { _preferences.value = it }
 }
@@ -138,6 +148,32 @@ class SharedPreferencesSyncPreferencesStore(
         updated
     }
 
+    override suspend fun setLastDailyGcAtMs(epochMs: Long?): SyncPreferences = mutex.withLock {
+        val updated = ensureLoadedLocked().copy(lastDailyGcAtMs = epochMs)
+        withContext(ioDispatcher) {
+            prefsLocked().edit(commit = true) {
+                if (epochMs == null) remove(KEY_LAST_DAILY_GC_AT) else putLong(KEY_LAST_DAILY_GC_AT, epochMs)
+            }
+        }
+        _preferences.value = updated
+        updated
+    }
+
+    override suspend fun setLastWeeklyStraySweepAtMs(epochMs: Long?): SyncPreferences = mutex.withLock {
+        val updated = ensureLoadedLocked().copy(lastWeeklyStraySweepAtMs = epochMs)
+        withContext(ioDispatcher) {
+            prefsLocked().edit(commit = true) {
+                if (epochMs == null) {
+                    remove(KEY_LAST_WEEKLY_STRAY_SWEEP_AT)
+                } else {
+                    putLong(KEY_LAST_WEEKLY_STRAY_SWEEP_AT, epochMs)
+                }
+            }
+        }
+        _preferences.value = updated
+        updated
+    }
+
     override suspend fun clear(): SyncPreferences = mutex.withLock {
         withContext(ioDispatcher) {
             prefsLocked().edit(commit = true) { clear() }
@@ -160,7 +196,17 @@ class SharedPreferencesSyncPreferencesStore(
                 cadence = cadence,
                 wifiOnlyPhotos = prefs.getBoolean(KEY_WIFI_ONLY_PHOTOS, true),
                 recoveryPhraseBackedUp = prefs.getBoolean(KEY_RECOVERY_PHRASE_BACKED_UP, false),
-                lastStatusSummary = prefs.getString(KEY_LAST_STATUS_SUMMARY, null)
+                lastStatusSummary = prefs.getString(KEY_LAST_STATUS_SUMMARY, null),
+                lastDailyGcAtMs = if (prefs.contains(KEY_LAST_DAILY_GC_AT)) {
+                    prefs.getLong(KEY_LAST_DAILY_GC_AT, 0L)
+                } else {
+                    null
+                },
+                lastWeeklyStraySweepAtMs = if (prefs.contains(KEY_LAST_WEEKLY_STRAY_SWEEP_AT)) {
+                    prefs.getLong(KEY_LAST_WEEKLY_STRAY_SWEEP_AT, 0L)
+                } else {
+                    null
+                }
             )
         }
         loaded = true
@@ -178,5 +224,7 @@ class SharedPreferencesSyncPreferencesStore(
         private const val KEY_WIFI_ONLY_PHOTOS = "wifi_only_photos"
         private const val KEY_RECOVERY_PHRASE_BACKED_UP = "recovery_phrase_backed_up"
         private const val KEY_LAST_STATUS_SUMMARY = "last_status_summary"
+        private const val KEY_LAST_DAILY_GC_AT = "sync_last_daily_gc_at"
+        private const val KEY_LAST_WEEKLY_STRAY_SWEEP_AT = "sync_last_weekly_stray_sweep_at"
     }
 }

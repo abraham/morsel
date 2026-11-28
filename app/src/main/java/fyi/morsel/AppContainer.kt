@@ -83,6 +83,7 @@ import fyi.morsel.data.signals.SignalsPreferencesStore
 import fyi.morsel.data.sync.PersistentHlcClock
 import fyi.morsel.data.sync.SharedPreferencesSyncPreferencesStore
 import fyi.morsel.data.sync.SyncBlobTransferManager
+import fyi.morsel.data.sync.SyncGarbageCollector
 import fyi.morsel.data.sync.SyncKeyManager
 import fyi.morsel.data.sync.SyncPreferencesStore
 import fyi.morsel.data.sync.SyncProjector
@@ -131,7 +132,8 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
         val syncSeeder: SyncSeeder,
         val syncPublisher: SyncPublisher,
         val syncPuller: SyncPuller,
-        val syncBlobTransferManager: SyncBlobTransferManager
+        val syncBlobTransferManager: SyncBlobTransferManager,
+        val syncGarbageCollector: SyncGarbageCollector
     )
 
     private val databaseLock = Any()
@@ -167,6 +169,14 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
                 val cm = appContext.getSystemService(ConnectivityManager::class.java)
                 cm?.isActiveNetworkMetered ?: true
             },
+            clock = clock
+        )
+        val syncGarbageCollector = SyncGarbageCollector(
+            syncOwnSegmentDao = db.syncOwnSegmentDao(),
+            syncPeerDao = db.syncPeerDao(),
+            syncRecordDao = db.syncRecordDao(),
+            syncBlobQueueDao = db.syncBlobQueueDao(),
+            preferencesStore = syncPreferencesStore,
             clock = clock
         )
         val syncProjector = SyncProjector(
@@ -334,7 +344,8 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             syncSeeder = syncSeeder,
             syncPublisher = syncPublisher,
             syncPuller = syncPuller,
-            syncBlobTransferManager = syncBlobTransferManager
+            syncBlobTransferManager = syncBlobTransferManager,
+            syncGarbageCollector = syncGarbageCollector
         )
     }
 
