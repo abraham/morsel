@@ -144,15 +144,15 @@ Run the same checks that [`.github/workflows/ci.yml`](.github/workflows/ci.yml) 
 ./gradlew spotlessApply
 npm run format
 
-# Verify formatting, Detekt static analysis, Android Lint (warnings are errors), unit tests, and privacy audit
+# Verify formatting, Detekt static analysis, file modularity limits, Android Lint (warnings are errors), unit tests, and privacy audit
 npm run format:check
-./gradlew spotlessCheck detektMain detektTest detektDebugAndroidTest lintDebug testDebugUnitTest verifyReleaseManifestPrivacy
+./gradlew spotlessCheck detektMain detektTest detektDebugAndroidTest verifyFileModularity lintDebug testDebugUnitTest verifyReleaseManifestPrivacy
 
 # Verify release build (R8 minification + resource shrinking)
 ./gradlew assembleRelease
 ```
 
-[`config/detekt.yml`](config/detekt.yml) enforces targeted correctness rules (preventing swallowed `CancellationException`, catching `Throwable`, and non-locale-aware date patterns).
+[`config/detekt.yml`](config/detekt.yml) enforces targeted correctness rules (preventing swallowed `CancellationException`, catching `Throwable`, and non-locale-aware date patterns) as well as file complexity and layer-isolation rules (`LargeClass`, `TooManyFunctions`, `NestedBlockDepth`, and `ForbiddenImport`), alongside the `verifyFileModularity` Gradle task for file line ceilings.
 
 If you modify `.github/workflows/`, update and verify the Actions lockfile:
 

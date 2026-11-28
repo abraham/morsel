@@ -35,6 +35,13 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for full architecture, privacy/security i
 - Keep linear, chronological definitions together when reading in order matters most (e.g., `MorselDatabaseMigrations.kt`).
 - Keep cohesive single-transaction repositories (e.g., `EntryRepository.kt`, `PlannedEntryRepository.kt`) intact unless an independently testable concern emerges.
 
+## Automated enforcement
+
+CI enforces file modularity and layer boundaries via:
+
+- **Detekt (`config/detekt.yml`)**: `LargeClass` (max 750 SLOC, excluding `MorselDatabaseMigrations.kt`), `TooManyFunctions` (max 20 per file, 40 per class, 35 per interface, 25 per object, 15 per enum), `NestedBlockDepth` (max depth 5), and `ForbiddenImport` (blocking `fyi.morsel.data.*` from importing `AppContainer`, `DatabaseGraphFactory`, `MorselApplication`, or `fyi.morsel.ui.*`).
+- **Gradle `verifyFileModularity` (`app/build.gradle.kts`)**: Enforces raw line ceilings across production `.kt` files (900 lines, allowlisting `MorselDatabaseMigrations.kt`), test `.kt` files (1,000 lines), and `values/strings*.xml` files (300 lines).
+
 ## Validation checklist
 
 Before finishing a code change or refactor, run the relevant checks from [CONTRIBUTING.md](CONTRIBUTING.md#code-quality-and-ci-checks):
@@ -42,5 +49,5 @@ Before finishing a code change or refactor, run the relevant checks from [CONTRI
 ```sh
 ./gradlew spotlessApply
 npm run format:check
-./gradlew spotlessCheck :app:detekt :app:lintDebug :app:compileDebugAndroidTestKotlin :app:testDebugUnitTest
+./gradlew spotlessCheck detektMain detektTest detektDebugAndroidTest verifyFileModularity lintDebug compileDebugAndroidTestKotlin testDebugUnitTest
 ```
