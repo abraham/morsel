@@ -2,7 +2,6 @@ package fyi.morsel
 
 import android.app.KeyguardManager
 import android.content.Intent
-import android.content.pm.ApplicationInfo
 import android.os.Bundle
 import android.view.View
 import androidx.activity.ComponentActivity
@@ -104,21 +103,16 @@ class MainActivity : ComponentActivity() {
                             logFoodReminderTrigger = 0
                             logFoodReminderSlot = null
                         }
-                        val showDeviceSync = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
                         StorageRecoveryScreen(
                             unrecoverable = current.unrecoverable,
                             // Runs on the app scope so a rotation mid-reset can't cancel it.
                             onRetry = { container.applicationScope.launch { container.storage.check() } },
                             onReset = { container.applicationScope.launch { container.storage.reset() } },
-                            onResetAndRestoreFromSync = if (showDeviceSync) {
-                                {
-                                    container.applicationScope.launch {
-                                        container.storage.reset()
-                                        openSyncRestoreTrigger += 1
-                                    }
+                            onResetAndRestoreFromSync = {
+                                container.applicationScope.launch {
+                                    container.storage.reset()
+                                    openSyncRestoreTrigger += 1
                                 }
-                            } else {
-                                null
                             }
                         )
                     }

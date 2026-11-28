@@ -75,6 +75,7 @@ internal class ReminderDestinationResolver(
             destination.hasRoute<ShoppingListRoute>() ||
             destination.hasRoute<MealNotificationsRoute>() ||
             destination.hasRoute<AiSettingsRoute>() ||
-            destination.hasRoute<LocationsSettingsRoute>()
+            destination.hasRoute<LocationsSettingsRoute>() ||
+            destination.hasRoute<SyncSettingsRoute>()
     }
 }

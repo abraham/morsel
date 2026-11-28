@@ -98,7 +98,7 @@ data class AppDependencies(
     val goalAiParser: GoalAiParser? = null,
     val mealBalanceAiParser: MealBalanceAiParser? = null,
     val aiDownloadScope: CoroutineScope? = null,
-    // Hidden in release builds until Phase 5.3; enabled in debug builds and sync UI tests.
+    // Enabled in all builds via AppContainer.toDependencies(); defaults to false for minimal non-sync tests.
     val showDeviceSync: Boolean = false,
     val syncPreferencesStore: SyncPreferencesStore = InMemorySyncPreferencesStore(),
     val syncKeyManager: SyncKeyManager? = null,
