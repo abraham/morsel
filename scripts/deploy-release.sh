@@ -2,11 +2,12 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$REPO_ROOT"
+ANDROID_DIR="$REPO_ROOT/apps/android"
+cd "$ANDROID_DIR"
 
 APP_ID="fyi.morsel"
 MAIN_ACTIVITY="$APP_ID/fyi.morsel.MainActivity"
-APK_PATH="$REPO_ROOT/app/build/outputs/apk/release/app-release.apk"
+APK_PATH="$ANDROID_DIR/app/build/outputs/apk/release/app-release.apk"
 
 LAUNCH_APP=1
 VERIFY_PRIVACY=1
@@ -28,7 +29,7 @@ Options:
 
 Signing configuration:
   Set releaseStoreFile, releaseStorePassword, releaseKeyAlias, and
-  releaseKeyPassword in local.properties (or MORSEL_RELEASE_* env vars).
+  releaseKeyPassword in apps/android/local.properties (or MORSEL_RELEASE_* env vars).
 EOF
 }
 
@@ -94,7 +95,7 @@ fi
 
 has_local_prop() {
     local prop="$1"
-    [[ -f "$REPO_ROOT/local.properties" ]] && grep -Eq "^[[:space:]]*${prop}[[:space:]]*=[[:space:]]*[^[:space:]]+" "$REPO_ROOT/local.properties"
+    [[ -f "$ANDROID_DIR/local.properties" ]] && grep -Eq "^[[:space:]]*${prop}[[:space:]]*=[[:space:]]*[^[:space:]]+" "$ANDROID_DIR/local.properties"
 }
 
 has_signing_value() {
@@ -113,7 +114,7 @@ check_release_signing() {
     if [[ ${#missing[@]} -gt 0 ]]; then
         echo "Error: Release signing is not configured. Missing:" >&2
         printf '  - %s\n' "${missing[@]}" >&2
-        echo "Configure these in local.properties or environment variables before deploying a release build." >&2
+        echo "Configure these in apps/android/local.properties or environment variables before deploying a release build." >&2
         exit 1
     fi
 }

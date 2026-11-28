@@ -23,7 +23,7 @@ The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHOULD**, **SHO
 
 ### 2.1 Settings Screen Entry Point (`SettingsScreen`)
 
-[`SettingsScreen`](../app/src/main/java/fyi/morsel/ui/settings/SettingsScreen.kt) MUST add an **On-device AI** navigation row linking to `AiSettingsRoute`:
+[`SettingsScreen`](../apps/android/app/src/main/java/fyi/morsel/ui/settings/SettingsScreen.kt) MUST add an **On-device AI** navigation row linking to `AiSettingsRoute`:
 
 ```text
 +--------------------------------------------------+

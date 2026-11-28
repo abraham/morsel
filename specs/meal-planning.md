@@ -101,7 +101,7 @@ PlannedEntryItem
 
 ### 3.1 Entry Points (`LogScreen` & FAB Menu)
 
-1. **Home FAB Menu:** [`LogScreen`](../app/src/main/java/fyi/morsel/ui/log/LogScreen.kt)'s `FloatingActionButtonMenu` adds a third menu item:
+1. **Home FAB Menu:** [`LogScreen`](../apps/android/app/src/main/java/fyi/morsel/ui/log/LogScreen.kt)'s `FloatingActionButtonMenu` adds a third menu item:
    - **Plan meal** (`Icons` calendar/event-note vector) → opens `PlanMealRoute(initialDate = null, initialSlot = null)`.
    - **Log drink** → unchanged.
    - **Log food** → unchanged.
@@ -262,7 +262,7 @@ Supported patterns (case-insensitive, English v1 with clean separation for futur
 
 ### 4.2 Tier 2: Optional On-Device Gemma Fallback (NPU Devices with Model Ready)
 
-When [`GemmaModelDownloader`](../app/src/main/java/fyi/morsel/data/ai/GemmaModelDownloader.kt) reports `Ready` and Tier 1 returns `ParseConfidence.LOW` or `PARTIAL`:
+When [`GemmaModelDownloader`](../apps/android/app/src/main/java/fyi/morsel/data/ai/GemmaModelDownloader.kt) reports `Ready` and Tier 1 returns `ParseConfidence.LOW` or `PARTIAL`:
 
 - Offers an explicit `"Parse with Gemma"` chip (or runs on tapping the Quick Input submit arrow) using the existing single-owner LiteRT-LM `Engine` (`ThinkingConfig(enableThinking = false)`, `maxOutputToken = 160`, `temperature = 0.1`, text-only ephemeral `Conversation` closed in `finally`).
 - **System prompt contract:** Passes today's civil date (`YYYY-MM-DD`), weekday, and device time (never past meals or user history!) and requests a single JSON object `{description, slot, time, mode, startDate, dayCount, weekdays, weekCount}`.

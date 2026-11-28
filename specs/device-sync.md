@@ -37,7 +37,7 @@ AndroidKeyStore (non-exportable AES-256-GCM, StrongBox preferred / TEE fallback,
                 webDav { baseUrl, username, passwordOrToken }
 ```
 
-- **Storage & durability:** `morsel_sync.key` MUST use [`WrappedKeyFile`](../app/src/main/java/fyi/morsel/data/crypto/WrappedKeyFile.kt) (`domain = "sync-state"`) with atomic `fsync` + rename writes ([`on-device-encryption.md`](./on-device-encryption.md) Section 6).
+- **Storage & durability:** `morsel_sync.key` MUST use [`WrappedKeyFile`](../apps/android/app/src/main/java/fyi/morsel/data/crypto/WrappedKeyFile.kt) (`domain = "sync-state"`) with atomic `fsync` + rename writes ([`on-device-encryption.md`](./on-device-encryption.md) Section 6).
 - **No credentials in `SharedPreferences`:** WebDAV URLs, usernames, passwords/app tokens, and `vaultKey` MUST NEVER be stored in `SharedPreferences` or `morsel.db`. Non-sensitive toggles (sync enabled, cadence, Wi-Fi-only photos, last status summary, recovery-phrase-backed-up flag) MAY live in `morsel_sync_prefs`.
 - **Local re-encryption:** Downloaded records and photos are decrypted in memory and re-encrypted under the receiving device's own SQLCipher database and Tink `StreamingAead` photo keyset with fresh local `<uuid>.enc` filenames.
 - **Buffer hygiene:** Unwrapped `vaultKey`, derived subkeys, recovery words, and WebDAV credentials MUST be zeroed in `finally` blocks immediately after use.
@@ -177,7 +177,7 @@ expectedFileLength = 71 + totalPlaintextBytes + 16 × N
 
 - **Path binding:** `relativePath` is relative to `vaults/<vaultId>/` (e.g., `segments/<hash>/3f-<id>.mseg`). Binding it into both `fileKey` and every chunk's AAD prevents renaming or substituting files across paths or types. A fresh `fileSalt` per write makes nonce reuse impossible even when a path is overwritten.
 - **Size limits:** `totalPlaintextBytes` MUST be `<= 4 MiB` for `.mdev` and `<= 16 MiB` for `.mseg` and `.mblob`.
-- **Payloads:** `.mdev` and `.mseg` contain **GZIP-compressed UTF-8 JSON**, streamed through the chunker. `.mblob` contains **raw EXIF-stripped JPEG bytes** (`<= 2048 px` longest edge, quality `85`, sourced from [`PhotoStore`](../app/src/main/java/fyi/morsel/data/photo/PhotoStore.kt)); thumbnails are never uploaded.
+- **Payloads:** `.mdev` and `.mseg` contain **GZIP-compressed UTF-8 JSON**, streamed through the chunker. `.mblob` contains **raw EXIF-stripped JPEG bytes** (`<= 2048 px` longest edge, quality `85`, sourced from [`PhotoStore`](../apps/android/app/src/main/java/fyi/morsel/data/photo/PhotoStore.kt)); thumbnails are never uploaded.
 - **Header validation:** Readers MUST check magic, `formatVersion == 1`, `cipherSuite == 1`, `vaultId`, `chunkPlaintextSize == 65536`, and size limits before decrypting.
 - **Transient vs. integrity failures:**
   - **Transient (retry with backoff):** transport errors, timeouts, `5xx`, `404` for a file a manifest still references (owner may have just republished), or a download shorter than `expectedFileLength`.
@@ -393,7 +393,7 @@ All paths are validated per Section 4.1. A deterministic in-memory fake backs JV
 - **Change detection:** Clients SHOULD skip downloading a manifest whose `getetag` (or `getlastmodified` + `getcontentlength`) is unchanged since the last cycle.
 - **XML hygiene:** `PROPFIND` responses MUST be parsed with `DOCTYPE`/external entities disabled and a `<= 8 MiB` size bound.
 - **Transport privacy:** Base URLs MUST use `https://`; URLs with embedded credentials MUST be rejected. Cross-origin redirects (scheme, host, or port change) MUST be rejected so credentials never leak; a single same-origin HTTPS redirect (e.g., trailing `/`) MAY be followed. Connect timeout `15 s`, read timeout `60 s`.
-- **TLS:** Honors [`network_security_config.xml`](../app/src/main/res/xml/network_security_config.xml) (system CAs only, no cleartext). **Deliberate v1 boundary:** self-signed and private-CA servers are unsupported; self-hosted servers need a publicly trusted certificate (e.g., Let's Encrypt or Tailscale HTTPS).
+- **TLS:** Honors [`network_security_config.xml`](../apps/android/app/src/main/res/xml/network_security_config.xml) (system CAs only, no cleartext). **Deliberate v1 boundary:** self-signed and private-CA servers are unsupported; self-hosted servers need a publicly trusted certificate (e.g., Let's Encrypt or Tailscale HTTPS).
 
 ---
 
@@ -437,7 +437,7 @@ When records are created from pre-existing rows (vault creation, Merge join, or 
 1. **Create:** After a successful probe with no pointer present, generate `vaultId`, `vaultKey`, and `deviceId`; write `morsel_sync.key`; seed `sync_records` from all synced tables (Section 7.3); compute `blob_id`s and enqueue all photos (`UPLOAD`); publish segments and manifest; then create the pointer (Section 4.2).
 2. **Join with no local data** (`!hasExistingUserData`): Read every manifest, merge every bucket, project, enqueue visible photos (`DOWNLOAD`), then publish this device's manifest.
 3. **Join with existing local data:** Before modifying anything, the setup flow MUST offer:
-   - **Merge with this vault (default):** Seed local records (or keep existing `sync_records` when re-pairing after a re-key), merge all remote buckets, and project. Local `saved_places` matching a remote place by [`PlaceKey`](../app/src/main/java/fyi/morsel/data/PlaceKey.kt) adopt the remote UUID instead of duplicating. Same-slot entries and same-slot plans combine through projection (Section 5.5). Enqueue local-only photos (`UPLOAD`).
+   - **Merge with this vault (default):** Seed local records (or keep existing `sync_records` when re-pairing after a re-key), merge all remote buckets, and project. Local `saved_places` matching a remote place by [`PlaceKey`](../apps/android/app/src/main/java/fyi/morsel/data/PlaceKey.kt) adopt the remote UUID instead of duplicating. Same-slot entries and same-slot plans combine through projection (Section 5.5). Enqueue local-only photos (`UPLOAD`).
    - **Replace local data with vault:** Delete local synced tables and photo files in one transaction, then join as in step 2.
    - **Cancel:** Abort without writing `morsel_sync.key` or changing local data.
 4. **`.morsel` import while sync is enabled:** Imported rows are seeded and merged (Section 7.3), affected keys are re-projected, and imported photos are enqueued (`UPLOAD`).
@@ -491,7 +491,7 @@ No remote GC waits on offline peers: a device that returns after any amount of t
 
 ### 8.1 Route Contracts
 
-Four `@Serializable` routes join [`MorselRoutes.kt`](../app/src/main/java/fyi/morsel/navigation/MorselRoutes.kt) and [`routing.md`](./routing.md):
+Four `@Serializable` routes join [`MorselRoutes.kt`](../apps/android/app/src/main/java/fyi/morsel/navigation/MorselRoutes.kt) and [`routing.md`](./routing.md):
 
 ```kotlin
 @Serializable
@@ -508,7 +508,7 @@ data object SyncRecoveryPhraseRoute
 ```
 
 - **No secrets in route arguments or `SavedStateHandle`:** WebDAV credentials, `vaultKey`, QR payloads, and recovery words live only in `ViewModel` memory and are cleared in `onCleared()`.
-- **`SettingsScreen` entry point:** A **Device sync** row in [`SettingsScreen`](../app/src/main/java/fyi/morsel/ui/settings/SettingsScreen.kt) (`Icons.Filled.Sync`) with a factual summary:
+- **`SettingsScreen` entry point:** A **Device sync** row in [`SettingsScreen`](../apps/android/app/src/main/java/fyi/morsel/ui/settings/SettingsScreen.kt) (`Icons.Filled.Sync`) with a factual summary:
   - Disabled: `"Off · Data stays on this device only"`
   - Synced: `"Synced 4 min ago · 2 devices"` (locale-aware via `DateTimeFormatting`)
   - Syncing: `"Syncing…"`

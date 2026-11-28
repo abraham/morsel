@@ -193,7 +193,7 @@ Suggestions are sorted deterministically by descending score across these tiers:
 
 - The bottom `"Add item for this trip…"` `IncognitoTextInput` displays a compact horizontal suggestion strip or anchored list **above** the bottom input bar when typing (`>= 2` chars).
 - Boosts catalog items with `isIngredient == true` (e.g., `"Greek yogurt"`, `"Spinach"`, `"Olive oil"`) over composed restaurant dishes.
-- **Bonus deterministic categorization synergy:** [`ShoppingCategoryClassifier`](../app/src/main/java/fyi/morsel/data/shopping/ShoppingCategoryClassifier.kt) MAY consult the bundled catalog's `shoppingCategory` for exact normalized matches before falling back to its keyword rules, improving grocery-aisle accuracy for both planned-meal items and manual items.
+- **Bonus deterministic categorization synergy:** [`ShoppingCategoryClassifier`](../apps/android/app/src/main/java/fyi/morsel/data/shopping/ShoppingCategoryClassifier.kt) MAY consult the bundled catalog's `shoppingCategory` for exact normalized matches before falling back to its keyword rules, improving grocery-aisle accuracy for both planned-meal items and manual items.
 
 ### 4.4 SMART Goal Keyword Input (`GoalEditorScreen`)
 
@@ -202,7 +202,7 @@ Suggestions are sorted deterministically by descending score across these tiers:
 
 ### 4.5 Settings Toggle (`SettingsScreen`)
 
-- [`SettingsScreen`](../app/src/main/java/fyi/morsel/ui/settings/SettingsScreen.kt) MAY expose a lightweight **Food suggestions** preference (or sub-setting) with a simple boolean toggle:
+- [`SettingsScreen`](../apps/android/app/src/main/java/fyi/morsel/ui/settings/SettingsScreen.kt) MAY expose a lightweight **Food suggestions** preference (or sub-setting) with a simple boolean toggle:
   - **Built-in food suggestions** (`ON` by default): enables/disables the bundled offline catalog while personal history suggestions remain available (or a single `"Autocomplete suggestions"` toggle controlling both).
 - Stored as a single non-sensitive boolean in dedicated `SharedPreferences` (e.g., `morsel_autocomplete_prefs`, strictly cleared on `EncryptedStorage.reset()`), containing ZERO food text or user history.
 
@@ -213,7 +213,7 @@ Suggestions are sorted deterministically by descending score across these tiers:
 1. **Zero plaintext personal data outside `morsel.db`:**
    - Personal history queries run directly against SQLCipher-encrypted `morsel.db`.
    - Active autocomplete query text and suggestion lists live strictly in ViewModel in-memory `StateFlow`s—NEVER written to `SavedStateHandle`, `SharedPreferences`, disk caches, or `Log.*` calls.
-2. **Keyboard privacy preserved:** Every text field wired to autocomplete MUST remain wrapped in [`IncognitoTextInput`](../app/src/main/java/fyi/morsel/ui/common/IncognitoTextInput.kt) (`IME_FLAG_NO_PERSONALIZED_LEARNING` + autofill disabled) so the OS keyboard never learns private eating habits.
+2. **Keyboard privacy preserved:** Every text field wired to autocomplete MUST remain wrapped in [`IncognitoTextInput`](../apps/android/app/src/main/java/fyi/morsel/ui/common/IncognitoTextInput.kt) (`IME_FLAG_NO_PERSONALIZED_LEARNING` + autofill disabled) so the OS keyboard never learns private eating habits.
 3. **Fail-closed when encrypted storage is locked:** If encrypted storage is unavailable or locked, `PersonalFoodHistorySource` returns an empty list without buffering or throwing; autocomplete continues seamlessly from the non-PII bundled catalog (or hides gracefully).
 4. **StrictMode & frame-budget compliance:**
    - Catalog asset loading and token matching run on `Dispatchers.Default`; SQLCipher history queries run on `Dispatchers.IO`.

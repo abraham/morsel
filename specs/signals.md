@@ -28,7 +28,7 @@ The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHOULD**, **SHO
 
 ### 2.1 Settings Screen Entry Point (`SettingsScreen`)
 
-[`SettingsScreen`](../app/src/main/java/fyi/morsel/ui/settings/SettingsScreen.kt) MUST add a **Signals** navigation row linking to `SignalsRoute` (`launchSingleTop = true`):
+[`SettingsScreen`](../apps/android/app/src/main/java/fyi/morsel/ui/settings/SettingsScreen.kt) MUST add a **Signals** navigation row linking to `SignalsRoute` (`launchSingleTop = true`):
 
 ```text
 +--------------------------------------------------+
@@ -360,7 +360,7 @@ Measures daily food vs. drink counts and drink spacing without imposing hydratio
 
 ### 5.6 Signal 5: Places & Dining Habits
 
-Measures where the user tends to eat and drink using `entry.location` snapshots (`EntryLocation`) and [`PlaceKey`](../app/src/main/java/fyi/morsel/data/PlaceKey.kt)—counting **visits (`LogEntry`s)** so a 3-item dinner at one restaurant counts as `1` visit rather than `3`.
+Measures where the user tends to eat and drink using `entry.location` snapshots (`EntryLocation`) and [`PlaceKey`](../apps/android/app/src/main/java/fyi/morsel/data/PlaceKey.kt)—counting **visits (`LogEntry`s)** so a 3-item dinner at one restaurant counts as `1` visit rather than `3`.
 
 - **Minimum sample threshold:** Shown whenever `entries.isNotEmpty()`; place breakdown requires `>= 1` entry with `location != null`.
 - **Metrics:**

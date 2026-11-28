@@ -39,8 +39,8 @@ class LegalMarkdownParserTest {
 
     @Test
     fun bundledRepoPrivacyAndTermsMarkdownFiles_existAndParseCleanly() {
-        val rootCandidates = listOf(File("."), File(".."))
-        val repoRoot = rootCandidates.firstOrNull { File(it, "PRIVACY.md").isFile && File(it, "TERMS.md").isFile }
+        val repoRoot = generateSequence(File(".").canonicalFile) { it.parentFile }
+            .firstOrNull { File(it, "PRIVACY.md").isFile && File(it, "TERMS.md").isFile }
             ?: error("Could not locate PRIVACY.md and TERMS.md from ${File(".").absolutePath}")
 
         val privacyBlocks = LegalMarkdownParser.parse(File(repoRoot, "PRIVACY.md").readText())

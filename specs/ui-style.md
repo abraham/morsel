@@ -65,7 +65,7 @@ The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHOULD**, **SHO
 
 ### 3.1 Type Scale & Editorial Hierarchy
 
-Morsel uses clean, native **Android sans-serif / Roboto Flex** (zero network font fetching) configured through a complete `MorselTypography` scale in [`Type.kt`](../app/src/main/java/fyi/morsel/ui/theme/Type.kt) with clear contrast between display headings, body copy, and quiet metadata:
+Morsel uses clean, native **Android sans-serif / Roboto Flex** (zero network font fetching) configured through a complete `MorselTypography` scale in [`Type.kt`](../apps/android/app/src/main/java/fyi/morsel/ui/theme/Type.kt) with clear contrast between display headings, body copy, and quiet metadata:
 
 | Role             | Size / Line Height | Weight   | Tracking   | Primary Usage                                                            |
 | ---------------- | ------------------ | -------- | ---------- | ------------------------------------------------------------------------ |
@@ -123,7 +123,7 @@ All padding, margins, and gaps MUST adhere to the `4.dp` scale:
 
 ### 5.2 Adaptive Width & Edge-to-Edge Geometry
 
-- **Readable measure cap:** On screens wider than `600.dp` (tablets, foldables, landscape), primary lists, forms, and settings columns MUST center content within `MaxContentWidth = 600.dp` ([`Layout.kt`](../app/src/main/java/fyi/morsel/ui/common/Layout.kt)) while keeping the scrollable surface full-bleed so touch scrolling works across the entire viewport.
+- **Readable measure cap:** On screens wider than `600.dp` (tablets, foldables, landscape), primary lists, forms, and settings columns MUST center content within `MaxContentWidth = 600.dp` ([`Layout.kt`](../apps/android/app/src/main/java/fyi/morsel/ui/common/Layout.kt)) while keeping the scrollable surface full-bleed so touch scrolling works across the entire viewport.
 - **Full edge-to-edge:** Every screen MUST draw behind transparent status and navigation bars (`enableEdgeToEdge()`), applying `Scaffold` `innerPadding`, `navigationBarsPadding()`, and `imePadding()` so interactive controls are never obscured by system bars, display cutouts, or the soft keyboard.
 - **Bottom chrome alignment invariant:**
   - `MorselFloatingToolbar` (`HorizontalFloatingToolbar`, `64.dp` height, `16.dp` bottom offset above `navigationBarsPadding()`) sits at `Alignment.BottomCenter` (or `BottomStart` paired with the FAB on `LogScreen`).
@@ -166,13 +166,13 @@ All padding, margins, and gaps MUST adhere to the `4.dp` scale:
 - **Standard card recipe:** `Card` with `shape = MaterialTheme.shapes.large` (`20.dp`), `containerColor = MaterialTheme.colorScheme.surfaceContainerLow`, `16.dp` padding, `10.dp`–`12.dp` internal vertical gap.
 - **Photography-first meal cards:**
   - Meal photos render in Material 3 carousels (`HorizontalMultiBrowseCarousel` in log cards and the item editor, and `HorizontalUncontainedCarousel` in camera capture) with `maskClip` organic corners (`shapes.large` / `shapes.medium` / `shapes.small`) and `ContentScale.Crop`.
-  - Full-screen inspection uses pure black backdrop + [`DarkSystemBarsEffect`](../app/src/main/java/fyi/morsel/ui/common/SystemBars.kt) and a translucent circular close button (`48.dp × 48.dp`).
+  - Full-screen inspection uses pure black backdrop + [`DarkSystemBarsEffect`](../apps/android/app/src/main/java/fyi/morsel/ui/common/SystemBars.kt) and a translucent circular close button (`48.dp × 48.dp`).
 - **Inline metadata line:** Pair secondary details with middle dots in `bodySmall` `onSurfaceVariant` (e.g., `8:15 AM · Breakfast · Home made · Tartine`), wrapping cleanly rather than truncating essential context.
 
 ### 7.3 Inputs, Autocomplete & Sheets
 
-- **Privacy-preserving text inputs:** Every free-text `OutlinedTextField` MUST be wrapped in [`IncognitoTextInput`](../app/src/main/java/fyi/morsel/ui/common/IncognitoTextInput.kt) (`IME_FLAG_NO_PERSONALIZED_LEARNING` + autofill disabled) and use `shape = MaterialTheme.shapes.medium` (`16.dp`).
-- **Inline autocomplete:** Uses [`FoodAutocompletePanel`](../app/src/main/java/fyi/morsel/ui/common/FoodAutocompletePanel.kt) or `FoodAutocompleteChipStrip` without stealing focus, with `rememberSyncedTextFieldValue` keeping the caret at the end on selection.
+- **Privacy-preserving text inputs:** Every free-text `OutlinedTextField` MUST be wrapped in [`IncognitoTextInput`](../apps/android/app/src/main/java/fyi/morsel/ui/common/IncognitoTextInput.kt) (`IME_FLAG_NO_PERSONALIZED_LEARNING` + autofill disabled) and use `shape = MaterialTheme.shapes.medium` (`16.dp`).
+- **Inline autocomplete:** Uses [`FoodAutocompletePanel`](../apps/android/app/src/main/java/fyi/morsel/ui/common/FoodAutocompletePanel.kt) or `FoodAutocompleteChipStrip` without stealing focus, with `rememberSyncedTextFieldValue` keeping the caret at the end on selection.
 - **Modal bottom sheets:** Always use M3 `1.5+` `rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))` (never deprecated `rememberModalBottomSheetState`) with drag handle, `extraLarge` top corners, and generous bottom `navigationBarsPadding()`.
 
 ### 7.4 Empty States, Loading & Feedback
@@ -192,7 +192,7 @@ All padding, margins, and gaps MUST adhere to the `4.dp` scale:
 - **Calm & matter-of-fact:** Prefer `"3/2 (max) · This week"` and `"Over limit"` over `"You failed your goal!"`.
 - **Direct verbs on actions:** `"Log food"`, `"Plan meal"`, `"Create goal"`, `"Update"`, `"Clear list"`, `"Parse with Gemma"`.
 - **Honest privacy clarity:** When a feature is local or optional (e.g., Signals action tracking, On-device AI download, Built-in food suggestions), explain clearly in 1 concise sentence what stays on-device and how to turn it off.
-- **Locale-aware formatting:** Always format dates, weekday starts, and 12h/24h times via [`DateTimeFormatting`](../app/src/main/java/fyi/morsel/ui/common/DateTimeFormatting.kt) and `LocalLocale.current.platformLocale`; always use Android `<plurals>` for countable nouns (`PluralsCandidate` clean).
+- **Locale-aware formatting:** Always format dates, weekday starts, and 12h/24h times via [`DateTimeFormatting`](../apps/android/app/src/main/java/fyi/morsel/ui/common/DateTimeFormatting.kt) and `LocalLocale.current.platformLocale`; always use Android `<plurals>` for countable nouns (`PluralsCandidate` clean).
 
 ---
 
@@ -220,7 +220,7 @@ Every screen and shared component MUST satisfy these non-negotiable standards:
 Morsel already implements edge-to-edge insets, `MaxContentWidth`, `MorselFloatingToolbar`, `IncognitoTextInput`, connected M3 Expressive toggle groups, and ATF-checked UI tests. Closing the remaining gap to this ideal design system breaks cleanly into 4 phases:
 
 1. **Phase 1 — Theme & Token Foundation (`ui/theme/`):**
-   - Complete the Warm Sage & Stone `surfaceContainerLowest..Highest` and `outlineVariant` tokens in [`Color.kt`](../app/src/main/java/fyi/morsel/ui/theme/Color.kt) and [`Theme.kt`](../app/src/main/java/fyi/morsel/ui/theme/Theme.kt).
+   - Complete the Warm Sage & Stone `surfaceContainerLowest..Highest` and `outlineVariant` tokens in [`Color.kt`](../apps/android/app/src/main/java/fyi/morsel/ui/theme/Color.kt) and [`Theme.kt`](../apps/android/app/src/main/java/fyi/morsel/ui/theme/Theme.kt).
    - Upgrade `MorselTheme` to `MaterialExpressiveTheme` with `MotionScheme.expressive()`, explicit `MorselShapes`, and the full `MorselTypography` scale (including tabular numeral helper `tnum` style).
 2. **Phase 2 — Shared Design Primitives (`ui/common/`):**
    - Extract reusable `MorselSpacing` constants, `MorselCard`, `MorselSectionHeader` (with `heading()` semantics), `MorselEmptyState`, and `MorselErrorBanner` so every screen shares identical radii, padding, and hierarchy.

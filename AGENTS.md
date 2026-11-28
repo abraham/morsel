@@ -24,11 +24,11 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for full architecture, privacy/security i
   - Isolate large static word/phrase tables from classification logic (e.g., `MealBalanceRules.kt` + `MealBalance*Lexicon.kt`) so dictionary updates do not mix with rule changes.
 - **Manual dependency injection**:
   - Keep `AppContainer.kt` focused on application-scoped singletons and lifecycle management; wire cohesive subgraphs (like `DatabaseGraphFactory.kt` / `SyncGraph`) in dedicated factories that can be unit-tested with fakes.
-- **String resources (`app/src/main/res/values/`)**:
+- **String resources (`apps/android/app/src/main/res/values/`)**:
   - Add feature-specific copy to domain resource files (`strings_settings.xml`, `strings_ai.xml`, `strings_plan.xml`, `strings_signals.xml`, `strings_goals.xml`, `strings_balance.xml`, `strings_sync.xml`). Reserve `strings.xml` for core app, log/calendar, editor, camera, storage recovery, and shared copy.
 - **Tests**:
   - Split large test suites by concern (e.g., `MorselDatabaseMigrationTest.kt` vs. `MorselDatabaseDaoTest.kt`) so failures are quick to locate and run selectively.
-  - Pair newly extracted helpers/coordinators with focused JVM unit tests under `app/src/test/` and extracted Compose components/sheets with UI + accessibility tests (`composeRule.enableAccessibilityChecks()`) under `app/src/androidTest/`.
+  - Pair newly extracted helpers/coordinators with focused JVM unit tests under `apps/android/app/src/test/` and extracted Compose components/sheets with UI + accessibility tests (`composeRule.enableAccessibilityChecks()`) under `apps/android/app/src/androidTest/`.
 
 ### When not to split
 
@@ -39,15 +39,15 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for full architecture, privacy/security i
 
 CI enforces file modularity and layer boundaries via:
 
-- **Detekt (`config/detekt.yml`)**: `LargeClass` (max 750 SLOC, excluding `MorselDatabaseMigrations.kt`), `TooManyFunctions` (max 20 per file, 40 per class, 35 per interface, 25 per object, 15 per enum), `NestedBlockDepth` (max depth 5), and `ForbiddenImport` (blocking `fyi.morsel.data.*` from importing `AppContainer`, `DatabaseGraphFactory`, `MorselApplication`, or `fyi.morsel.ui.*`).
-- **Gradle `verifyFileModularity` (`app/build.gradle.kts`)**: Enforces raw line ceilings across production `.kt` files (900 lines, allowlisting `MorselDatabaseMigrations.kt`), test `.kt` files (1,000 lines), and `values/strings*.xml` files (300 lines).
+- **Detekt (`apps/android/config/detekt.yml`)**: `LargeClass` (max 750 SLOC, excluding `MorselDatabaseMigrations.kt`), `TooManyFunctions` (max 20 per file, 40 per class, 35 per interface, 25 per object, 15 per enum), `NestedBlockDepth` (max depth 5), and `ForbiddenImport` (blocking `fyi.morsel.data.*` from importing `AppContainer`, `DatabaseGraphFactory`, `MorselApplication`, or `fyi.morsel.ui.*`).
+- **Gradle `verifyFileModularity` (`apps/android/app/build.gradle.kts`)**: Enforces raw line ceilings across production `.kt` files (900 lines, allowlisting `MorselDatabaseMigrations.kt`), test `.kt` files (1,000 lines), and `values/strings*.xml` files (300 lines).
 
 ## Validation checklist
 
 Before finishing a code change or refactor, run the relevant checks from [CONTRIBUTING.md](CONTRIBUTING.md#code-quality-and-ci-checks):
 
 ```sh
-./gradlew spotlessApply
+(cd apps/android && ./gradlew spotlessApply)
 npm run format:check
-./gradlew spotlessCheck detektMain detektTest detektDebugAndroidTest verifyFileModularity lintDebug compileDebugAndroidTestKotlin testDebugUnitTest
+(cd apps/android && ./gradlew spotlessCheck detektMain detektTest detektDebugAndroidTest verifyFileModularity lintDebug compileDebugAndroidTestKotlin testDebugUnitTest)
 ```
