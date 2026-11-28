@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.input.OutputTransformation
+import androidx.compose.foundation.text.input.TextFieldBuffer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -21,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -108,23 +110,29 @@ internal fun SlotBalanceSummary?.findParsedItem(nonBlankIndex: Int, description:
 }
 
 /**
- * Returns an [OutputTransformation] that highlights matched Healthy Eating Plate phrases directly
- * inside a state-based text field without modifying the underlying plain text.
+ * Returns a stable [OutputTransformation] that highlights matched Healthy Eating Plate phrases
+ * directly inside a state-based text field without modifying the underlying plain text.
+ *
+ * Keeping the [OutputTransformation] instance constant across parse updates avoids recreating
+ * `TransformedTextFieldState` inside `BasicTextField`, which would otherwise restart the active
+ * Android IME session and block typing or press-and-hold backspace.
  */
 @Composable
-fun rememberMealBalanceOutputTransformation(parsedItem: ParsedItemBalance?): OutputTransformation? {
-    val spans = parsedItem?.spans.orEmpty()
-    if (spans.isEmpty()) return null
-    val plateColors = LocalMorselPlateColors.current
-    return remember(spans, plateColors) {
-        buildMealBalanceOutputTransformation(spans = spans, plateColors = plateColors)
+fun rememberMealBalanceOutputTransformation(parsedItem: ParsedItemBalance?): OutputTransformation {
+    val latestSpansState = rememberUpdatedState(parsedItem?.spans.orEmpty())
+    val latestPlateColorsState = rememberUpdatedState(LocalMorselPlateColors.current)
+    return remember {
+        OutputTransformation {
+            applyMealBalanceHighlights(
+                spans = latestSpansState.value,
+                plateColors = latestPlateColorsState.value
+            )
+        }
     }
 }
 
-internal fun buildMealBalanceOutputTransformation(
-    spans: List<ParsedFoodSpan>,
-    plateColors: MorselPlateColors
-): OutputTransformation = OutputTransformation {
+internal fun TextFieldBuffer.applyMealBalanceHighlights(spans: List<ParsedFoodSpan>, plateColors: MorselPlateColors) {
+    if (spans.isEmpty()) return
     val currentText = asCharSequence()
     for (span in spans) {
         if (span.startIndex in 0 until span.endIndex && span.endIndex <= length) {
