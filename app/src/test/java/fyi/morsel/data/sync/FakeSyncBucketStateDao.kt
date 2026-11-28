@@ -6,6 +6,11 @@ import fyi.morsel.data.db.SyncBucketStateDao
 import fyi.morsel.data.db.SyncBucketStateEntity
 import fyi.morsel.data.db.SyncLocalStateDao
 import fyi.morsel.data.db.SyncLocalStateEntity
+import fyi.morsel.data.db.SyncOwnSegmentDao
+import fyi.morsel.data.db.SyncOwnSegmentEntity
+import fyi.morsel.data.db.SyncPeerBucketEntity
+import fyi.morsel.data.db.SyncPeerDao
+import fyi.morsel.data.db.SyncPeerEntity
 
 class FakeSyncBucketStateDao : SyncBucketStateDao {
     internal val rows = LinkedHashMap<String, SyncBucketStateEntity>()
@@ -65,5 +70,75 @@ class FakeSyncBlobQueueDao : SyncBlobQueueDao {
 
     override suspend fun clearAll() {
         rows.clear()
+    }
+}
+
+class FakeSyncOwnSegmentDao : SyncOwnSegmentDao {
+    internal val rows = LinkedHashMap<String, SyncOwnSegmentEntity>()
+
+    override suspend fun getBySegmentId(segmentId: String): SyncOwnSegmentEntity? = rows[segmentId]
+
+    override suspend fun getByBucketAndState(bucket: String, state: String): List<SyncOwnSegmentEntity> =
+        rows.values.filter { it.bucket == bucket && it.state == state }
+
+    override suspend fun getByStateOlderThan(state: String, cutoffEpochMs: Long): List<SyncOwnSegmentEntity> =
+        rows.values.filter { it.state == state && it.changedAt <= cutoffEpochMs }
+
+    override suspend fun getAll(): List<SyncOwnSegmentEntity> = rows.values.toList()
+
+    override suspend fun upsert(segment: SyncOwnSegmentEntity) {
+        rows[segment.segmentId] = segment
+    }
+
+    override suspend fun updateState(segmentId: String, state: String, changedAt: Long) {
+        val current = rows[segmentId] ?: return
+        rows[segmentId] = current.copy(state = state, changedAt = changedAt)
+    }
+
+    override suspend fun deleteBySegmentId(segmentId: String) {
+        rows.remove(segmentId)
+    }
+
+    override suspend fun clearAll() {
+        rows.clear()
+    }
+}
+
+class FakeSyncPeerDao : SyncPeerDao {
+    internal val peers = LinkedHashMap<String, SyncPeerEntity>()
+    internal val peerBuckets = LinkedHashMap<Pair<String, String>, SyncPeerBucketEntity>()
+
+    override suspend fun getPeer(deviceId: String): SyncPeerEntity? = peers[deviceId]
+
+    override suspend fun getAllPeers(): List<SyncPeerEntity> = peers.values.sortedBy { it.deviceId }
+
+    override suspend fun upsertPeer(peer: SyncPeerEntity) {
+        peers[peer.deviceId] = peer
+    }
+
+    override suspend fun deletePeer(deviceId: String) {
+        peers.remove(deviceId)
+    }
+
+    override suspend fun clearAllPeers() {
+        peers.clear()
+    }
+
+    override suspend fun getPeerBucket(deviceId: String, bucket: String): SyncPeerBucketEntity? =
+        peerBuckets[deviceId to bucket]
+
+    override suspend fun getPeerBuckets(deviceId: String): List<SyncPeerBucketEntity> =
+        peerBuckets.values.filter { it.deviceId == deviceId }
+
+    override suspend fun upsertPeerBucket(bucket: SyncPeerBucketEntity) {
+        peerBuckets[bucket.deviceId to bucket.bucket] = bucket
+    }
+
+    override suspend fun deletePeerBuckets(deviceId: String) {
+        peerBuckets.keys.removeAll { it.first == deviceId }
+    }
+
+    override suspend fun clearAllPeerBuckets() {
+        peerBuckets.clear()
     }
 }

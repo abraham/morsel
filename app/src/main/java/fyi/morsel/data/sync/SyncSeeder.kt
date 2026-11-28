@@ -655,7 +655,7 @@ class SyncSeeder(
         for (bucket in buckets) {
             val existing = syncBucketStateDao.getBucket(bucket)
             syncBucketStateDao.upsertBucket(
-                existing?.copy(dirty = true) ?: SyncBucketStateEntity(bucket = bucket, dirty = true)
+                existing?.copy(dirty = true, contentHash = null) ?: SyncBucketStateEntity(bucket = bucket, dirty = true)
             )
         }
     }

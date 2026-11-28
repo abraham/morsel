@@ -84,6 +84,7 @@ import fyi.morsel.data.sync.SharedPreferencesSyncPreferencesStore
 import fyi.morsel.data.sync.SyncKeyManager
 import fyi.morsel.data.sync.SyncPreferencesStore
 import fyi.morsel.data.sync.SyncProjector
+import fyi.morsel.data.sync.SyncPublisher
 import fyi.morsel.data.sync.SyncRecordWriter
 import fyi.morsel.data.sync.SyncSeeder
 import java.time.Clock
@@ -124,7 +125,8 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
         val mealBalanceOverrideRepository: MealBalanceOverrideRepository,
         val syncRecordWriter: SyncRecordWriter,
         val syncProjector: SyncProjector,
-        val syncSeeder: SyncSeeder
+        val syncSeeder: SyncSeeder,
+        val syncPublisher: SyncPublisher
     )
 
     private val databaseLock = Any()
@@ -169,6 +171,15 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             goalDao = db.goalDao(),
             mealBalanceDao = db.mealBalanceDao(),
             isSyncEnabled = { syncPreferencesStore.preferences.value.enabled }
+        )
+        val syncPublisher = SyncPublisher(
+            syncRecordDao = db.syncRecordDao(),
+            syncBucketStateDao = db.syncBucketStateDao(),
+            syncOwnSegmentDao = db.syncOwnSegmentDao(),
+            syncLocalStateDao = db.syncLocalStateDao(),
+            syncPeerDao = db.syncPeerDao(),
+            transactionRunner = transactionRunner,
+            clock = clock
         )
         val entries = EntryRepository(
             entryDao = db.entryDao(),
@@ -276,7 +287,8 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             mealBalanceOverrideRepository = mealBalanceOverrides,
             syncRecordWriter = syncRecordWriter,
             syncProjector = syncProjector,
-            syncSeeder = syncSeeder
+            syncSeeder = syncSeeder,
+            syncPublisher = syncPublisher
         )
     }
 

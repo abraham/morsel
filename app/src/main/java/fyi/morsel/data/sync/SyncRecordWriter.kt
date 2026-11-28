@@ -373,7 +373,7 @@ class SyncRecordWriter(
     private suspend fun markBucketDirty(bucket: String) {
         val existing = syncBucketStateDao.getBucket(bucket)
         syncBucketStateDao.upsertBucket(
-            existing?.copy(dirty = true) ?: SyncBucketStateEntity(bucket = bucket, dirty = true)
+            existing?.copy(dirty = true, contentHash = null) ?: SyncBucketStateEntity(bucket = bucket, dirty = true)
         )
     }
 }
