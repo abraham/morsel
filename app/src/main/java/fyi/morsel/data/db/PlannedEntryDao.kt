@@ -46,6 +46,13 @@ interface PlannedEntryDao {
     suspend fun getPlannedEntry(plannedEntryId: Long): PlannedEntryWithItems?
 
     @Transaction
+    @Query("SELECT * FROM planned_entries WHERE uuid = :uuid LIMIT 1")
+    suspend fun getPlannedEntryByUuid(uuid: String): PlannedEntryWithItems?
+
+    @Query("SELECT * FROM planned_entry_items WHERE uuid = :uuid LIMIT 1")
+    suspend fun getPlannedEntryItemByUuid(uuid: String): PlannedEntryItemEntity?
+
+    @Transaction
     @Query("SELECT * FROM planned_entries WHERE batch_id = :batchId ORDER BY planned_date ASC, id ASC")
     suspend fun getPlannedEntriesByBatchId(batchId: String): List<PlannedEntryWithItems>
 
@@ -94,8 +101,17 @@ interface PlannedEntryDao {
     @Insert
     suspend fun insertPlannedEntryItems(items: List<PlannedEntryItemEntity>)
 
+    @Update
+    suspend fun updatePlannedEntryItem(item: PlannedEntryItemEntity): Int
+
+    @Query("DELETE FROM planned_entry_items WHERE id = :itemId")
+    suspend fun deletePlannedEntryItemById(itemId: Long): Int
+
     @Query("DELETE FROM planned_entry_items WHERE planned_entry_id = :plannedEntryId")
     suspend fun deleteItemsForPlannedEntry(plannedEntryId: Long)
+
+    @Query("DELETE FROM planned_entries")
+    suspend fun deleteAllPlannedEntries()
 
     @Query(
         "SELECT i.description AS description, i.type AS type, e.slot AS slot, " +

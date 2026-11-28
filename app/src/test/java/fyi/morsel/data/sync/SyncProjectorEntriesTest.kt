@@ -2,6 +2,7 @@ package fyi.morsel.data.sync
 
 import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.FakeEntryDao
+import fyi.morsel.data.FakePlannedEntryDao
 import fyi.morsel.data.FakeSavedPlaceDao
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.Preparation
@@ -38,6 +39,7 @@ class SyncProjectorEntriesTest {
         projector = SyncProjector(
             syncRecordDao = syncRecordDao,
             entryDao = entryDao,
+            plannedEntryDao = FakePlannedEntryDao(entryDao),
             savedPlaceDao = FakeSavedPlaceDao(entryDao),
             goalDao = FakeGoalDao(),
             mealBalanceDao = FakeMealBalanceDao()

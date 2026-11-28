@@ -51,6 +51,10 @@ class FakeMealBalanceDao : MealBalanceDao {
         return before - itemOverrides.value.size
     }
 
+    override suspend fun deleteAllItemOverrides() {
+        itemOverrides.value = emptyList()
+    }
+
     override suspend fun upsertPhraseOverride(entity: PhrasePlateOverrideEntity) {
         phraseOverrides.value = phraseOverrides.value
             .filterNot { it.normalizedPhrase == entity.normalizedPhrase } + entity

@@ -29,6 +29,9 @@ interface MealBalanceDao {
     @Query("DELETE FROM item_plate_overrides WHERE planned_item_id = :plannedItemId")
     suspend fun deleteItemOverrideByPlannedItemId(plannedItemId: Long): Int
 
+    @Query("DELETE FROM item_plate_overrides")
+    suspend fun deleteAllItemOverrides()
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertPhraseOverride(entity: PhrasePlateOverrideEntity)
 

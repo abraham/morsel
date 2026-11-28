@@ -447,6 +447,12 @@ class FakePlannedEntryDao(private val entryDao: FakeEntryDao? = null) : PlannedE
     override suspend fun getPlannedEntry(plannedEntryId: Long): PlannedEntryWithItems? =
         plannedEntries[plannedEntryId]?.let(::snapshot)
 
+    override suspend fun getPlannedEntryByUuid(uuid: String): PlannedEntryWithItems? =
+        plannedEntries.values.firstOrNull { it.uuid == uuid }?.let(::snapshot)
+
+    override suspend fun getPlannedEntryItemByUuid(uuid: String): PlannedEntryItemEntity? =
+        plannedItems.firstOrNull { it.uuid == uuid }
+
     override suspend fun getPlannedEntriesByBatchId(batchId: String): List<PlannedEntryWithItems> =
         plannedEntries.values
             .filter { it.batchId == batchId }
@@ -585,6 +591,39 @@ class FakePlannedEntryDao(private val entryDao: FakeEntryDao? = null) : PlannedE
 
     override suspend fun deleteItemsForPlannedEntry(plannedEntryId: Long) {
         plannedItems.removeAll { it.plannedEntryId == plannedEntryId }
+        notifyChanged()
+    }
+
+    override suspend fun updatePlannedEntryItem(item: PlannedEntryItemEntity): Int {
+        val idx = plannedItems.indexOfFirst { it.id == item.id }
+        if (idx < 0) return 0
+        check(plannedEntries.containsKey(item.plannedEntryId)) {
+            "Missing parent planned entry: ${item.plannedEntryId}"
+        }
+        check(plannedItems.none { it.id != item.id && it.uuid == item.uuid }) {
+            "UNIQUE constraint failed: planned_entry_items.uuid"
+        }
+        check(
+            plannedItems.none {
+                it.id != item.id && it.plannedEntryId == item.plannedEntryId && it.position == item.position
+            }
+        ) {
+            "UNIQUE constraint failed: planned_entry_items.planned_entry_id, position"
+        }
+        plannedItems[idx] = item
+        notifyChanged()
+        return 1
+    }
+
+    override suspend fun deletePlannedEntryItemById(itemId: Long): Int {
+        val removed = plannedItems.removeAll { it.id == itemId }
+        if (removed) notifyChanged()
+        return if (removed) 1 else 0
+    }
+
+    override suspend fun deleteAllPlannedEntries() {
+        plannedEntries.clear()
+        plannedItems.clear()
         notifyChanged()
     }
 
