@@ -108,6 +108,26 @@ jobs:
       - name: Assemble release APK
         run: ./gradlew assembleRelease
 
+  web-build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version-file: apps/web/package.json
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Build and verify website
+        run: npm run check
+
   commitlint:
     # Commits reach main only through pull requests, so they're validated there.
     if: ${{ github.event_name == 'pull_request' }}
@@ -141,7 +161,7 @@ jobs:
 
   ci-required:
     if: ${{ !cancelled() }}
-    needs: [lint, android-static-analysis, android-lint, android-test, android-build, commitlint]
+    needs: [lint, android-static-analysis, android-lint, android-test, android-build, web-build, commitlint]
     runs-on: ubuntu-latest
     permissions: {}
     steps:

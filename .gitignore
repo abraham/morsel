@@ -8,8 +8,12 @@ build/
 .kotlin/
 **/.kotlin/
 
-# Node (commit message tooling)
+# Node
 node_modules/
+
+# Website (Eleventy & Firebase CLI)
+apps/web/_site/
+.firebase/
 
 # Android / Local configuration
 local.properties

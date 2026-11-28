@@ -108,9 +108,9 @@ Add a `web-build` job that runs unconditionally on every `push` to `main`, `pull
 - `actions/setup-node` with `node-version-file: apps/web/package.json`, `cache: npm`, and `cache-dependency-path: apps/web/package-lock.json`
 - Runs `npm ci --no-audit --no-fund` and `npm run check` (build + output/link verification).
 
-### 6.2 Deployment (`.github/workflows/deploy.yml`)
+### 6.2 Deployment (`.github/workflows/deploy.yml` & `.github/workflows/preview.yml`)
 
-Create a dedicated deployment workflow separate from `ci.yml` that authenticates with **`abraham/firebase-wif`** (pinned to a full release tag, using Workload Identity Federation — never `FIREBASE_TOKEN` or service account key secrets):
+Create dedicated deployment workflows separate from `ci.yml` that authenticate with **`abraham/firebase-wif`** (pinned to a full release tag, using Workload Identity Federation — never `FIREBASE_TOKEN` or service account key secrets):
 
 - **Shared setup:** `defaults.run.working-directory: apps/web`, `permissions: { contents: read, id-token: write }`, `actions/setup-node` reading `apps/web/package.json`, `npm ci --no-audit --no-fund`, `npm run build`, and `abraham/firebase-wif` using `vars.FIREBASE_WIF_PROVIDER` and `vars.FIREBASE_WIF_SERVICE_ACCOUNT`.
 - **Production (`deploy` job):** Runs on `push` to `main`, `environment: { name: production, url: https://morsel.fyi }`, `concurrency: { group: deploy-production, cancel-in-progress: false }`, and runs `firebase-tools deploy --only hosting --non-interactive`.

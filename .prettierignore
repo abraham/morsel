@@ -1,4 +1,7 @@
 package-lock.json
+apps/web/package-lock.json
+apps/web/_site/
+apps/web/src/**/*.njk
 skills-lock.json
 # Generated and committed by Room's schema export.
 apps/android/app/schemas/
