@@ -24,6 +24,7 @@ morsel/
 ├── apps/
 │   ├── android/         # Self-contained Android Gradle project (fyi.morsel)
 │   └── web/             # Self-contained static website (tech stack TBD)
+├── features/            # Platform-agnostic Cucumber (.feature) behavior specs
 ├── scripts/             # Thin repo-level developer entrypoints
 ├── specs/               # Technical & design specifications (repo, Android, web)
 ├── PRIVACY.md           # Single source of truth for Privacy Policy
@@ -43,6 +44,7 @@ morsel/
 | ------------- | --------------- | ----------------------------------------------------------------------- | ------------------------------------------------------ |
 | `/` (root)    | Repository-wide | Governance docs, legal docs, repo tooling, formatting/editor/CI config  | App source, Gradle/SSG configs, build outputs          |
 | `apps/<app>/` | Single app      | App source, build files, pinned toolchain/lockfiles, linters, tests     | Other apps' files, generated outputs, duplicated legal |
+| `features/`   | Cross-project   | Platform-agnostic Cucumber `.feature` behavior specs                    | Platform-specific step code or UI mechanics            |
 | `specs/`      | Cross-project   | Specifications for repo organization, Android features, and website/SSG | Source code or build artifacts                         |
 | `scripts/`    | Developer UX    | Thin convenience wrappers delegating into `apps/<app>/`                 | App business logic, secrets, keystores                 |
 
