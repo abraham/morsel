@@ -225,6 +225,86 @@ abstract class SyncLegalAssetsTask : DefaultTask() {
     }
 }
 
+abstract class VerifyFileModularityTask : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val mainKotlinFiles: ConfigurableFileCollection
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val testKotlinFiles: ConfigurableFileCollection
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val stringResourceFiles: ConfigurableFileCollection
+
+    @get:Input
+    abstract val maxMainKotlinLines: Property<Int>
+
+    @get:Input
+    abstract val maxTestKotlinLines: Property<Int>
+
+    @get:Input
+    abstract val maxStringResourceLines: Property<Int>
+
+    @get:Input
+    abstract val allowlistedRelativePaths: SetProperty<String>
+
+    @get:Internal
+    abstract val repoRootDir: DirectoryProperty
+
+    @TaskAction
+    fun verify() {
+        val rootPath = repoRootDir.get().asFile.toPath()
+        val allowlist = allowlistedRelativePaths.get()
+        val violations = mutableListOf<String>()
+
+        fun audit(files: ConfigurableFileCollection, limit: Int, category: String) {
+            files.files.sorted().forEach { file ->
+                if (!file.isFile) return@forEach
+                val relativePath = rootPath.relativize(file.toPath()).toString().replace('\\', '/')
+                if (relativePath in allowlist) return@forEach
+                val lineCount = file.useLines { it.count() }
+                if (lineCount > limit) {
+                    violations += "$relativePath: $lineCount lines ($category limit: $limit)"
+                }
+            }
+        }
+
+        audit(mainKotlinFiles, maxMainKotlinLines.get(), "main Kotlin")
+        audit(testKotlinFiles, maxTestKotlinLines.get(), "test Kotlin")
+        audit(stringResourceFiles, maxStringResourceLines.get(), "string resource")
+
+        if (violations.isNotEmpty()) {
+            throw GradleException(
+                buildString {
+                    appendLine("File modularity check failed (see AGENTS.md for decomposition patterns):")
+                    violations.forEach { appendLine("  - $it") }
+                }
+            )
+        }
+    }
+}
+
+tasks.register<VerifyFileModularityTask>("verifyFileModularity") {
+    group = "verification"
+    description = "Enforces line-count ceilings on Kotlin source files, test suites, and string resource files."
+
+    mainKotlinFiles.from(fileTree("src/main/java") { include("**/*.kt") })
+    testKotlinFiles.from(
+        fileTree("src/test/java") { include("**/*.kt") },
+        fileTree("src/androidTest/java") { include("**/*.kt") }
+    )
+    stringResourceFiles.from(fileTree("src/main/res/values") { include("strings*.xml") })
+
+    maxMainKotlinLines.set(900)
+    maxTestKotlinLines.set(1000)
+    maxStringResourceLines.set(300)
+    // Chronological Room migrations stay in one file for linear auditing (see AGENTS.md).
+    allowlistedRelativePaths.set(setOf("app/src/main/java/fyi/morsel/data/db/MorselDatabaseMigrations.kt"))
+    repoRootDir.set(rootProject.layout.projectDirectory)
+}
+
 androidComponents {
     onVariants { variant ->
         val taskName = "sync${variant.name.replaceFirstChar { it.uppercase() }}LegalAssets"

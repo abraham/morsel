@@ -1,7 +1,38 @@
 # detekt runs only the rules enabled here (buildUponDefaultConfig = false in app/build.gradle.kts).
-# Each one guards against a class of bug found in the Android best-practices review.
+# Each one guards against a class of bug found in the Android best-practices review or enforces
+# file modularity and architectural boundaries documented in AGENTS.md / CONTRIBUTING.md.
 config:
   validation: true
+
+complexity:
+  active: true
+  LargeClass:
+    active: true
+    excludes:
+      - '**/test/**'
+      - '**/androidTest/**'
+      - '**/MorselDatabaseMigrations.kt'
+    allowedLines: 750
+  TooManyFunctions:
+    active: true
+    excludes:
+      - '**/test/**'
+      - '**/androidTest/**'
+    allowedFunctionsPerFile: 20
+    allowedFunctionsPerClass: 40
+    allowedFunctionsPerInterface: 35
+    allowedFunctionsPerObject: 25
+    allowedFunctionsPerEnum: 15
+    ignoreDeprecated: false
+    ignorePrivate: false
+    ignoreInternal: false
+    ignoreOverridden: true
+  NestedBlockDepth:
+    active: true
+    excludes:
+      - '**/test/**'
+      - '**/androidTest/**'
+    allowedDepth: 5
 
 coroutines:
   active: true
@@ -20,6 +51,20 @@ exceptions:
 
 style:
   active: true
+  # Enforce data-layer isolation: data packages must not import app DI or UI packages.
+  ForbiddenImport:
+    active: true
+    includes:
+      - '**/fyi/morsel/data/**'
+    forbiddenImports:
+      - value: 'fyi.morsel.AppContainer'
+        reason: 'Data packages must not depend on AppContainer (inject dependencies or narrow entry-point interfaces).'
+      - value: 'fyi.morsel.DatabaseGraphFactory'
+        reason: 'Data packages must not depend on DatabaseGraphFactory.'
+      - value: 'fyi.morsel.MorselApplication'
+        reason: 'Data packages must not depend on MorselApplication (use a narrow entry-point interface).'
+      - value: 'fyi.morsel.ui.*'
+        reason: 'Data packages must not depend on UI packages.'
   # Hard-coded patterns ignore the user's locale (e.g. US-only "EEE, MMM d").
   ForbiddenMethodCall:
     active: true

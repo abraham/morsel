@@ -91,7 +91,8 @@ app/src/main/java/fyi/morsel/
 - **Keep data sources main-safe.** Repositories and stores own their I/O dispatchers (Room DAOs and transactions already run off the main thread; SharedPreferences and file stores switch to an injected `ioDispatcher`). ViewModels and composables should not wrap repository calls in `withContext(Dispatchers.IO)`.
 - **Inject `Clock` and `ZoneId`.** Never read `Instant.now()` or `LocalDate.now()` directly in logic that needs deterministic tests.
 - **Use locale-aware date/time formatting.** Always format dates and times through [`DateTimeFormatting`](app/src/main/java/fyi/morsel/ui/common/DateTimeFormatting.kt); hard-coded `DateTimeFormatter.ofPattern` and `SimpleDateFormat` calls are blocked by Detekt.
-- **Keep DB-scoped dependencies resettable.** Any new DAO or repository backed by `MorselDatabase` must be wired inside `AppContainer.DatabaseGraph` so a user-confirmed storage wipe closes and recreates it cleanly.
+- **Keep DB-scoped dependencies resettable.** Any new DAO or repository backed by `MorselDatabase` must be wired inside [`DatabaseGraphFactory.kt`](app/src/main/java/fyi/morsel/DatabaseGraphFactory.kt) (`DatabaseGraph`) so a user-confirmed storage wipe closes and recreates it cleanly.
+- **Keep files focused and modular.** Aim to keep Kotlin files under ~500–600 lines by separating Compose sections/sheets/dialogs, ViewModel `*UiState.kt` models and pure calculators/coordinators, domain-grouped mappers/projectors, and `values/strings_<feature>.xml` resource files. See [`AGENTS.md`](AGENTS.md) for detailed file-complexity conventions.
 
 ## Privacy and security invariants
 
@@ -112,7 +113,7 @@ When modifying Room entities or adding tables:
 1. Increment the `version` in [`MorselDatabase.kt`](app/src/main/java/fyi/morsel/data/db/MorselDatabase.kt).
 2. Add a `Migration` to [`MorselDatabaseMigrations.kt`](app/src/main/java/fyi/morsel/data/db/MorselDatabaseMigrations.kt) and include it in `MorselDatabaseMigrations.ALL`.
 3. Commit the newly exported schema JSON under `app/schemas/fyi.morsel.data.db.MorselDatabase/`.
-4. Add a migration verification test using `MigrationTestHelper` in [`MorselDatabaseTest.kt`](app/src/androidTest/java/fyi/morsel/data/db/MorselDatabaseTest.kt).
+4. Add a migration verification test using `MigrationTestHelper` in [`MorselDatabaseMigrationTest.kt`](app/src/androidTest/java/fyi/morsel/data/db/MorselDatabaseMigrationTest.kt).
 
 ## Testing
 
@@ -143,15 +144,15 @@ Run the same checks that [`.github/workflows/ci.yml`](.github/workflows/ci.yml) 
 ./gradlew spotlessApply
 npm run format
 
-# Verify formatting, Detekt static analysis, Android Lint (warnings are errors), unit tests, and privacy audit
+# Verify formatting, Detekt static analysis, file modularity limits, Android Lint (warnings are errors), unit tests, and privacy audit
 npm run format:check
-./gradlew spotlessCheck detektMain detektTest detektDebugAndroidTest lintDebug testDebugUnitTest verifyReleaseManifestPrivacy
+./gradlew spotlessCheck detektMain detektTest detektDebugAndroidTest verifyFileModularity lintDebug testDebugUnitTest verifyReleaseManifestPrivacy
 
 # Verify release build (R8 minification + resource shrinking)
 ./gradlew assembleRelease
 ```
 
-[`config/detekt.yml`](config/detekt.yml) enforces targeted correctness rules (preventing swallowed `CancellationException`, catching `Throwable`, and non-locale-aware date patterns).
+[`config/detekt.yml`](config/detekt.yml) enforces targeted correctness rules (preventing swallowed `CancellationException`, catching `Throwable`, and non-locale-aware date patterns) as well as file complexity and layer-isolation rules (`LargeClass`, `TooManyFunctions`, `NestedBlockDepth`, and `ForbiddenImport`), alongside the `verifyFileModularity` Gradle task for file line ceilings.
 
 If you modify `.github/workflows/`, update and verify the Actions lockfile:
 

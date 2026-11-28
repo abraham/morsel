@@ -36,8 +36,8 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v6.4.1
-      - name: Check Kotlin formatting and static analysis
-        run: ./gradlew spotlessCheck detektMain detektTest detektDebugAndroidTest
+      - name: Check Kotlin formatting, modularity, and static analysis
+        run: ./gradlew spotlessCheck detektMain detektTest detektDebugAndroidTest verifyFileModularity
 
   android-lint:
     runs-on: ubuntu-latest

@@ -5,66 +5,43 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlexAlignItems
-import androidx.compose.foundation.layout.FlexBox
-import androidx.compose.foundation.layout.FlexWrap
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Place
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
-import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
-import coil3.compose.AsyncImage
 import fyi.morsel.R
 import fyi.morsel.data.EntryLocation
 import fyi.morsel.data.EntrySlot
@@ -73,16 +50,11 @@ import fyi.morsel.data.ItemType
 import fyi.morsel.data.LocationSource
 import fyi.morsel.data.LogEntry
 import fyi.morsel.data.LogItem
-import fyi.morsel.data.PendingItemPhoto
-import fyi.morsel.data.PlannedEntry
-import fyi.morsel.data.PlannedEntryItem
-import fyi.morsel.data.PlannedEntryStatus
 import fyi.morsel.data.Preparation
 import fyi.morsel.data.balance.ParsedItemBalance
 import fyi.morsel.data.balance.PlateCategory
 import fyi.morsel.data.balance.SlotBalanceStatus
 import fyi.morsel.data.balance.SlotBalanceSummary
-import fyi.morsel.data.photo.EncryptedPhotoRequest
 import fyi.morsel.ui.balance.HighlightedFoodText
 import fyi.morsel.ui.balance.MiniPlateIndicator
 import fyi.morsel.ui.balance.SlotBalanceHintRow
@@ -92,280 +64,8 @@ import fyi.morsel.ui.common.labelRes
 import fyi.morsel.ui.theme.MorselPreviewLightDark
 import fyi.morsel.ui.theme.tabularNumbers
 import java.time.Instant
-import java.time.LocalDate
-import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
-import java.util.Locale
-
-@Composable
-internal fun PlannedDayEntryCard(
-    plan: PlannedEntry,
-    isFuture: Boolean,
-    is24Hour: Boolean,
-    locale: Locale,
-    swipeEnabled: Boolean,
-    onLogNow: () -> Unit,
-    onLogWithPhoto: () -> Unit,
-    onOpenActions: () -> Unit,
-    onEdit: () -> Unit,
-    onSkip: () -> Unit,
-    onDelete: () -> Unit,
-    modifier: Modifier = Modifier,
-    slotBalance: SlotBalanceSummary? = null,
-    onInspectBalance: (() -> Unit)? = null
-) {
-    val slotLabel = stringResource(plan.slot.labelRes())
-    val formattedTime = DateTimeFormatting.formatLocalTime(plan.effectiveTime, is24Hour = is24Hour, locale = locale)
-    val itemsSummary = plan.items.joinToString(separator = ", ") { it.description }
-    val cardCd = stringResource(R.string.calendar_planned_card_cd, slotLabel, formattedTime, itemsSummary)
-    val logActionLabel = stringResource(R.string.calendar_planned_action_log)
-    val logShortLabel = stringResource(R.string.calendar_planned_action_log_short)
-    val logWithPhotoLabel = stringResource(R.string.calendar_planned_action_log_with_photo)
-    val editLabel = stringResource(R.string.calendar_planned_action_edit)
-    val skipLabel = stringResource(R.string.calendar_planned_action_skip)
-    val deleteLabel = stringResource(R.string.calendar_planned_action_delete)
-    val logButtonCd = stringResource(R.string.calendar_planned_action_log_cd, slotLabel)
-
-    val cardContent: @Composable () -> Unit = {
-        val borderColor = MaterialTheme.colorScheme.outlineVariant
-        Surface(
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            modifier = Modifier
-                .fillMaxWidth()
-                .dashedRoundedBorder(color = borderColor, cornerRadius = 20.dp, strokeWidth = 1.dp)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = if (isFuture) onEdit else onOpenActions)
-                    .semantics {
-                        contentDescription = cardCd
-                        customActions = buildList {
-                            if (!isFuture) {
-                                add(
-                                    CustomAccessibilityAction(logActionLabel) {
-                                        onLogNow()
-                                        true
-                                    }
-                                )
-                                add(
-                                    CustomAccessibilityAction(logWithPhotoLabel) {
-                                        onLogWithPhoto()
-                                        true
-                                    }
-                                )
-                                add(
-                                    CustomAccessibilityAction(skipLabel) {
-                                        onSkip()
-                                        true
-                                    }
-                                )
-                            }
-                            add(
-                                CustomAccessibilityAction(editLabel) {
-                                    onEdit()
-                                    true
-                                }
-                            )
-                            add(
-                                CustomAccessibilityAction(deleteLabel) {
-                                    onDelete()
-                                    true
-                                }
-                            )
-                        }
-                    }
-                    .padding(
-                        start = 16.dp,
-                        end = 16.dp,
-                        top = 14.dp,
-                        bottom = if (isFuture) 14.dp else 10.dp
-                    ),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        shape = MaterialTheme.shapes.extraSmall,
-                        color = MaterialTheme.colorScheme.secondaryContainer
-                    ) {
-                        Text(
-                            text = stringResource(R.string.calendar_planned_badge),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
-                    }
-                    Text(
-                        text = slotLabel,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (slotBalance != null &&
-                        slotBalance.status != SlotBalanceStatus.SNACK_OR_DRINK &&
-                        slotBalance.status != SlotBalanceStatus.UNCLASSIFIED
-                    ) {
-                        MiniPlateIndicator(
-                            coveredSections = slotBalance.coveredSections,
-                            hasVegetables = PlateCategory.VEGETABLES in slotBalance.coveredCategories,
-                            hasFruits = PlateCategory.FRUITS in slotBalance.coveredCategories,
-                            size = 18.dp,
-                            includeSemantics = false
-                        )
-                    }
-                    Text(
-                        text = formattedTime,
-                        style = MaterialTheme.typography.labelMedium.tabularNumbers(),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val parsedByItemId = slotBalance?.parsedItems?.associateBy { it.itemId }.orEmpty()
-                    plan.items.forEachIndexed { idx, item ->
-                        val parsedItem = parsedByItemId[item.id] ?: slotBalance?.parsedItems?.getOrNull(idx)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            ItemTypeBadge(
-                                itemType = item.type,
-                                badgeSize = 24.dp,
-                                iconSize = 14.dp,
-                                modifier = Modifier.padding(top = 1.dp)
-                            )
-                            HighlightedFoodText(
-                                description = item.description,
-                                parsedItem = parsedItem,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                    if (slotBalance != null) {
-                        SlotBalanceHintRow(summary = slotBalance, onClick = onInspectBalance)
-                    }
-                }
-
-                if (!isFuture) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-                    FlexBox(
-                        modifier = Modifier.fillMaxWidth(),
-                        config = {
-                            wrap(FlexWrap.Wrap)
-                            alignItems(FlexAlignItems.Center)
-                            rowGap(4.dp)
-                            columnGap(8.dp)
-                        }
-                    ) {
-                        FilledTonalButton(
-                            onClick = onLogNow,
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                            modifier = Modifier
-                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                .semantics { contentDescription = logButtonCd }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Check,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(text = logShortLabel, style = MaterialTheme.typography.labelLarge)
-                        }
-                        OutlinedButton(
-                            onClick = onLogWithPhoto,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_camera),
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(text = logWithPhotoLabel, style = MaterialTheme.typography.labelLarge)
-                        }
-                        TextButton(
-                            onClick = onSkip,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        ) {
-                            Text(text = skipLabel, style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    if (isFuture) {
-        val dismissState = rememberSwipeToDismissBoxState()
-        SwipeToDismissBox(
-            state = dismissState,
-            modifier = modifier.clip(MaterialTheme.shapes.large),
-            gesturesEnabled = swipeEnabled,
-            enableDismissFromStartToEnd = false,
-            onDismiss = { direction ->
-                if (direction == SwipeToDismissBoxValue.EndToStart) {
-                    onDelete()
-                }
-            },
-            backgroundContent = {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.errorContainer)
-                        .padding(horizontal = 20.dp),
-                    contentAlignment = Alignment.CenterEnd
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Delete,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onErrorContainer
-                    )
-                }
-            }
-        ) {
-            cardContent()
-        }
-    } else {
-        Box(modifier = modifier) {
-            cardContent()
-        }
-    }
-}
-
-internal fun Modifier.dashedRoundedBorder(color: Color, cornerRadius: Dp, strokeWidth: Dp): Modifier = drawWithContent {
-    drawContent()
-    val strokePx = strokeWidth.toPx()
-    val half = strokePx / 2f
-    val radiusPx = cornerRadius.toPx()
-    drawRoundRect(
-        color = color,
-        topLeft = Offset(half, half),
-        size = Size(size.width - strokePx, size.height - strokePx),
-        cornerRadius = CornerRadius(radiusPx, radiusPx),
-        style = Stroke(
-            width = strokePx,
-            pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 8f), 0f)
-        )
-    )
-}
 
 @Composable
 internal fun SwipeableDayEntryCard(
@@ -787,7 +487,7 @@ private fun EntryCardFooter(locationLabel: String?, showAddItem: Boolean, addIte
 }
 
 @Composable
-private fun ItemTypeBadge(itemType: ItemType, badgeSize: Dp, iconSize: Dp, modifier: Modifier = Modifier) {
+internal fun ItemTypeBadge(itemType: ItemType, badgeSize: Dp, iconSize: Dp, modifier: Modifier = Modifier) {
     val containerColor = when (itemType) {
         ItemType.FOOD -> MaterialTheme.colorScheme.primaryContainer
         ItemType.DRINK -> MaterialTheme.colorScheme.tertiaryContainer
@@ -840,147 +540,9 @@ private fun PreparationPill(label: String, modifier: Modifier = Modifier) {
     }
 }
 
-private sealed interface LogCarouselPhoto {
-    data class Local(val itemType: ItemType, val fileName: String) : LogCarouselPhoto
-    data class Pending(val status: PendingPhotoUiStatus) : LogCarouselPhoto
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun MealPhotoCarousel(
-    photos: List<LogCarouselPhoto>,
-    imageLoader: ImageLoader?,
-    preferredItemWidth: Dp,
-    itemHeight: Dp,
-    itemShape: Shape,
-    modifier: Modifier = Modifier
-) {
-    val totalPhotos = photos.size
-    if (totalPhotos == 0) return
-
-    val extraPhotoCount = (totalPhotos - 1).coerceAtLeast(0)
-    val carouselState = rememberCarouselState { totalPhotos }
-
-    HorizontalMultiBrowseCarousel(
-        state = carouselState,
-        preferredItemWidth = preferredItemWidth,
-        itemSpacing = 8.dp,
-        minSmallItemWidth = 52.dp,
-        maxSmallItemWidth = 72.dp,
-        userScrollEnabled = totalPhotos > 1,
-        modifier = modifier
-            .fillMaxWidth()
-            .wrapContentHeight()
-    ) { index ->
-        when (val photo = photos.getOrNull(index) ?: return@HorizontalMultiBrowseCarousel) {
-            is LogCarouselPhoto.Local -> {
-                val photoDescription = if (index == 0 && extraPhotoCount > 0) {
-                    val pluralRes = when (photo.itemType) {
-                        ItemType.FOOD -> R.plurals.meal_photo_with_extra_cd
-                        ItemType.DRINK -> R.plurals.drink_photo_with_extra_cd
-                    }
-                    pluralStringResource(pluralRes, extraPhotoCount, extraPhotoCount)
-                } else {
-                    stringResource(
-                        when (photo.itemType) {
-                            ItemType.FOOD -> R.string.meal_photo_cd
-                            ItemType.DRINK -> R.string.drink_photo_cd
-                        }
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(itemHeight)
-                        .maskClip(itemShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .clearAndSetSemantics { contentDescription = photoDescription }
-                ) {
-                    if (imageLoader != null) {
-                        AsyncImage(
-                            model = EncryptedPhotoRequest(fileName = photo.fileName, thumbnail = false),
-                            imageLoader = imageLoader,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                }
-            }
-
-            is LogCarouselPhoto.Pending -> {
-                val cd = stringResource(
-                    if (photo.status == PendingPhotoUiStatus.UNAVAILABLE) {
-                        R.string.sync_photo_unavailable_cd
-                    } else {
-                        R.string.sync_photo_pending_cd
-                    }
-                )
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(itemHeight)
-                        .maskClip(itemShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .clearAndSetSemantics { contentDescription = cd }
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_cloud_download),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(28.dp)
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PendingPhotoDownloadActionRow(
-    pendingPhoto: PendingItemPhoto,
-    status: PendingPhotoUiStatus,
-    onDownload: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    if (status == PendingPhotoUiStatus.UNAVAILABLE) {
-        Text(
-            text = stringResource(R.string.sync_photo_unavailable),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = modifier
-        )
-    } else {
-        TextButton(
-            onClick = onDownload,
-            enabled = status == PendingPhotoUiStatus.PENDING && pendingPhoto.blobId != null,
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-            modifier = modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.ic_cloud_download),
-                contentDescription = null,
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = stringResource(
-                    if (status == PendingPhotoUiStatus.DOWNLOADING) {
-                        R.string.sync_photo_downloading
-                    } else {
-                        R.string.sync_photo_download_action
-                    }
-                ),
-                style = MaterialTheme.typography.labelLarge
-            )
-        }
-    }
-}
-
 @MorselPreviewLightDark
 @Composable
-private fun DayEntryCardsPreview() {
+private fun LoggedDayEntryCardsPreview() {
     val now = Instant.parse("2026-11-22T14:15:00Z")
     val drinkEntry = LogEntry(
         id = 1L,
@@ -1067,32 +629,6 @@ private fun DayEntryCardsPreview() {
             )
         )
     )
-    val plannedLunch = PlannedEntry(
-        id = 4L,
-        uuid = "plan-4",
-        plannedDate = LocalDate.of(2026, 11, 22),
-        slot = EntrySlot.LUNCH,
-        plannedTime = LocalTime.of(12, 30),
-        status = PlannedEntryStatus.PLANNED,
-        createdAt = now,
-        updatedAt = now,
-        items = listOf(
-            PlannedEntryItem(
-                id = 40L,
-                plannedEntryId = 4L,
-                position = 0,
-                type = ItemType.FOOD,
-                description = "Chicken grain bowl"
-            ),
-            PlannedEntryItem(
-                id = 41L,
-                plannedEntryId = 4L,
-                position = 1,
-                type = ItemType.DRINK,
-                description = "Sparkling lime water"
-            )
-        )
-    )
 
     Surface(color = MaterialTheme.colorScheme.surface) {
         Column(
@@ -1127,19 +663,6 @@ private fun DayEntryCardsPreview() {
                 swipeEnabled = false,
                 onClick = {},
                 onAddItem = {},
-                onDelete = {}
-            )
-            PlannedDayEntryCard(
-                plan = plannedLunch,
-                isFuture = false,
-                is24Hour = false,
-                locale = Locale.US,
-                swipeEnabled = false,
-                onLogNow = {},
-                onLogWithPhoto = {},
-                onOpenActions = {},
-                onEdit = {},
-                onSkip = {},
                 onDelete = {}
             )
         }
