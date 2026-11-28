@@ -5,6 +5,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneOffset
+import java.util.UUID
 
 @Keep
 enum class EntrySlot(val defaultHour: Int, val defaultMinute: Int) {
@@ -105,7 +106,8 @@ data class SavedPlace(
     val osmType: OsmElementType? = null,
     val osmId: Long? = null,
     val createdAt: Instant,
-    val updatedAt: Instant
+    val updatedAt: Instant,
+    val uuid: String = UUID.randomUUID().toString()
 )
 
 data class NewItemInput(

@@ -49,6 +49,9 @@ interface PlannedEntryDao {
     @Query("SELECT * FROM planned_entries WHERE uuid = :uuid LIMIT 1")
     suspend fun getPlannedEntryByUuid(uuid: String): PlannedEntryWithItems?
 
+    @Query("SELECT * FROM planned_entry_items WHERE id = :itemId LIMIT 1")
+    suspend fun getPlannedEntryItemById(itemId: Long): PlannedEntryItemEntity?
+
     @Query("SELECT * FROM planned_entry_items WHERE uuid = :uuid LIMIT 1")
     suspend fun getPlannedEntryItemByUuid(uuid: String): PlannedEntryItemEntity?
 

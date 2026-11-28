@@ -58,6 +58,8 @@ abstract class MorselDatabase : RoomDatabase() {
 
     abstract fun syncRecordDao(): SyncRecordDao
 
+    abstract fun syncBucketStateDao(): SyncBucketStateDao
+
     private var keying: SqlCipherKeying? = null
 
     /**

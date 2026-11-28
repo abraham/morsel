@@ -79,9 +79,12 @@ import fyi.morsel.data.signals.SharedPreferencesSignalsPreferencesStore
 import fyi.morsel.data.signals.SignalEventCollector
 import fyi.morsel.data.signals.SignalEventRepository
 import fyi.morsel.data.signals.SignalsPreferencesStore
+import fyi.morsel.data.sync.PersistentHlcClock
 import fyi.morsel.data.sync.SharedPreferencesSyncPreferencesStore
 import fyi.morsel.data.sync.SyncKeyManager
 import fyi.morsel.data.sync.SyncPreferencesStore
+import fyi.morsel.data.sync.SyncProjector
+import fyi.morsel.data.sync.SyncRecordWriter
 import java.time.Clock
 import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
@@ -117,7 +120,9 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
         val shoppingListRepository: ShoppingListRepository,
         val goalRepository: GoalRepository,
         val foodAutocompleteRepository: FoodAutocompleteRepository,
-        val mealBalanceOverrideRepository: MealBalanceOverrideRepository
+        val mealBalanceOverrideRepository: MealBalanceOverrideRepository,
+        val syncRecordWriter: SyncRecordWriter,
+        val syncProjector: SyncProjector
     )
 
     private val databaseLock = Any()
@@ -134,6 +139,22 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             onMigrationStarted = { storage.notifyMigrationStarted() }
         )
         val transactionRunner = RoomTransactionRunner(db)
+        val syncHlcClock = PersistentHlcClock(db.syncLocalStateDao(), clock)
+        val syncRecordWriter = SyncRecordWriter(
+            syncRecordDao = db.syncRecordDao(),
+            syncBucketStateDao = db.syncBucketStateDao(),
+            hlcClock = syncHlcClock,
+            isSyncEnabled = { syncPreferencesStore.preferences.value.enabled },
+            selfDeviceIdProvider = { syncKeyManager.withBundle { it.deviceId } }
+        )
+        val syncProjector = SyncProjector(
+            syncRecordDao = db.syncRecordDao(),
+            entryDao = db.entryDao(),
+            plannedEntryDao = db.plannedEntryDao(),
+            savedPlaceDao = db.savedPlaceDao(),
+            goalDao = db.goalDao(),
+            mealBalanceDao = db.mealBalanceDao()
+        )
         val entries = EntryRepository(
             entryDao = db.entryDao(),
             transactionRunner = transactionRunner,
@@ -172,7 +193,8 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
         val places = SavedPlaceRepository(
             savedPlaceDao = db.savedPlaceDao(),
             transactionRunner = transactionRunner,
-            clock = clock
+            clock = clock,
+            syncRecordWriter = syncRecordWriter
         )
         val planned = PlannedEntryRepository(
             plannedEntryDao = db.plannedEntryDao(),
@@ -204,7 +226,8 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
         val goals = GoalRepository(
             goalDao = db.goalDao(),
             transactionRunner = transactionRunner,
-            clock = clock
+            clock = clock,
+            syncRecordWriter = syncRecordWriter
         )
         val foodAutocomplete = FoodAutocompleteRepository(
             personalHistorySource = RoomPersonalFoodHistorySource(
@@ -218,7 +241,10 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
         val mealBalanceOverrides = MealBalanceOverrideRepository(
             mealBalanceDao = db.mealBalanceDao(),
             transactionRunner = transactionRunner,
-            clock = clock
+            clock = clock,
+            syncRecordWriter = syncRecordWriter,
+            itemUuidById = { itemId -> db.entryDao().getItemById(itemId)?.uuid },
+            plannedItemUuidById = { plannedItemId -> db.plannedEntryDao().getPlannedEntryItemById(plannedItemId)?.uuid }
         )
         return DatabaseGraph(
             database = db,
@@ -230,7 +256,9 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             shoppingListRepository = shoppingList,
             goalRepository = goals,
             foodAutocompleteRepository = foodAutocomplete,
-            mealBalanceOverrideRepository = mealBalanceOverrides
+            mealBalanceOverrideRepository = mealBalanceOverrides,
+            syncRecordWriter = syncRecordWriter,
+            syncProjector = syncProjector
         )
     }
 

@@ -33,6 +33,9 @@ interface EntryDao {
     @Query("SELECT * FROM entries WHERE uuid = :uuid LIMIT 1")
     suspend fun getEntryWithItemsAndPhotosByUuid(uuid: String): EntryWithItemsAndPhotos?
 
+    @Query("SELECT * FROM items WHERE id = :itemId LIMIT 1")
+    suspend fun getItemById(itemId: Long): ItemEntity?
+
     @Query("SELECT * FROM items WHERE uuid = :uuid LIMIT 1")
     suspend fun getItemByUuid(uuid: String): ItemEntity?
 

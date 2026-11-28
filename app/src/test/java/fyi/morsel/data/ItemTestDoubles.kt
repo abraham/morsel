@@ -71,6 +71,8 @@ class FakeEntryDao(private val onEntryDeleted: (Long) -> Unit = {}) : EntryDao {
     override suspend fun getEntryWithItemsAndPhotosByUuid(uuid: String): EntryWithItemsAndPhotos? =
         entries.values.firstOrNull { it.uuid == uuid }?.let { snapshotOne(it.id) }
 
+    override suspend fun getItemById(itemId: Long): ItemEntity? = items[itemId]
+
     override suspend fun getItemByUuid(uuid: String): ItemEntity? = items.values.firstOrNull { it.uuid == uuid }
 
     override suspend fun getPhotoByUuid(uuid: String): ItemPhotoEntity? = photos.firstOrNull { it.uuid == uuid }
@@ -449,6 +451,9 @@ class FakePlannedEntryDao(private val entryDao: FakeEntryDao? = null) : PlannedE
 
     override suspend fun getPlannedEntryByUuid(uuid: String): PlannedEntryWithItems? =
         plannedEntries.values.firstOrNull { it.uuid == uuid }?.let(::snapshot)
+
+    override suspend fun getPlannedEntryItemById(itemId: Long): PlannedEntryItemEntity? =
+        plannedItems.firstOrNull { it.id == itemId }
 
     override suspend fun getPlannedEntryItemByUuid(uuid: String): PlannedEntryItemEntity? =
         plannedItems.firstOrNull { it.uuid == uuid }

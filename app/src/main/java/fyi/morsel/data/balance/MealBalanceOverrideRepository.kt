@@ -5,6 +5,8 @@ import fyi.morsel.data.db.ItemPlateOverrideEntity
 import fyi.morsel.data.db.MealBalanceDao
 import fyi.morsel.data.db.PhrasePlateOverrideEntity
 import fyi.morsel.data.parser.TextNormalizer
+import fyi.morsel.data.sync.SyncOverrideKey
+import fyi.morsel.data.sync.SyncRecordWriter
 import java.security.MessageDigest
 import java.time.Clock
 import java.time.Instant
@@ -134,7 +136,10 @@ internal object PlateOverrideCodec {
 class MealBalanceOverrideRepository(
     private val mealBalanceDao: MealBalanceDao,
     private val transactionRunner: TransactionRunner,
-    private val clock: Clock = Clock.systemUTC()
+    private val clock: Clock = Clock.systemUTC(),
+    private val syncRecordWriter: SyncRecordWriter? = null,
+    private val itemUuidById: suspend (Long) -> String? = { null },
+    private val plannedItemUuidById: suspend (Long) -> String? = { null }
 ) {
     fun observeOverrides(): Flow<StoredMealBalanceOverrides> = combine(
         mealBalanceDao.observeItemOverrides(),
@@ -190,17 +195,21 @@ class MealBalanceOverrideRepository(
             ) {
                 return@runInTransaction false
             }
-            mealBalanceDao.upsertItemOverride(
-                ItemPlateOverrideEntity(
-                    id = existing?.id ?: 0,
-                    itemId = itemId,
-                    plannedItemId = null,
-                    descriptionHash = hash,
-                    spansJson = encoded,
-                    source = source.name,
-                    updatedAt = nowMillis
-                )
+            val entity = ItemPlateOverrideEntity(
+                id = existing?.id ?: 0,
+                itemId = itemId,
+                plannedItemId = null,
+                descriptionHash = hash,
+                spansJson = encoded,
+                source = source.name,
+                updatedAt = nowMillis
             )
+            mealBalanceDao.upsertItemOverride(entity)
+            if (syncRecordWriter != null) {
+                itemUuidById(itemId)?.let { itemUuid ->
+                    syncRecordWriter.captureItemPlateOverride(SyncOverrideKey.loggedItem(itemUuid), entity)
+                }
+            }
             true
         }
     }
@@ -227,27 +236,45 @@ class MealBalanceOverrideRepository(
             ) {
                 return@runInTransaction false
             }
-            mealBalanceDao.upsertItemOverride(
-                ItemPlateOverrideEntity(
-                    id = existing?.id ?: 0,
-                    itemId = null,
-                    plannedItemId = plannedItemId,
-                    descriptionHash = hash,
-                    spansJson = encoded,
-                    source = source.name,
-                    updatedAt = nowMillis
-                )
+            val entity = ItemPlateOverrideEntity(
+                id = existing?.id ?: 0,
+                itemId = null,
+                plannedItemId = plannedItemId,
+                descriptionHash = hash,
+                spansJson = encoded,
+                source = source.name,
+                updatedAt = nowMillis
             )
+            mealBalanceDao.upsertItemOverride(entity)
+            if (syncRecordWriter != null) {
+                plannedItemUuidById(plannedItemId)?.let { plannedItemUuid ->
+                    syncRecordWriter.captureItemPlateOverride(SyncOverrideKey.plannedItem(plannedItemUuid), entity)
+                }
+            }
             true
         }
     }
 
     suspend fun clearLoggedItemOverride(itemId: Long) {
-        mealBalanceDao.deleteItemOverrideByItemId(itemId)
+        transactionRunner.runInTransaction {
+            val deleted = mealBalanceDao.deleteItemOverrideByItemId(itemId) > 0
+            if (deleted && syncRecordWriter != null) {
+                itemUuidById(itemId)?.let { itemUuid ->
+                    syncRecordWriter.captureDeleteItemPlateOverride(SyncOverrideKey.loggedItem(itemUuid))
+                }
+            }
+        }
     }
 
     suspend fun clearPlannedItemOverride(plannedItemId: Long) {
-        mealBalanceDao.deleteItemOverrideByPlannedItemId(plannedItemId)
+        transactionRunner.runInTransaction {
+            val deleted = mealBalanceDao.deleteItemOverrideByPlannedItemId(plannedItemId) > 0
+            if (deleted && syncRecordWriter != null) {
+                plannedItemUuidById(plannedItemId)?.let { plannedItemUuid ->
+                    syncRecordWriter.captureDeleteItemPlateOverride(SyncOverrideKey.plannedItem(plannedItemUuid))
+                }
+            }
+        }
     }
 
     suspend fun savePhraseOverride(phrase: String, categories: List<PlateCategory>) {
@@ -255,28 +282,37 @@ class MealBalanceOverrideRepository(
         val normalized = TextNormalizer.normalize(display)
         require(normalized.isNotEmpty()) { "Phrase override must not be blank" }
         val nowMillis = clock.instant().toEpochMilli()
-        mealBalanceDao.upsertPhraseOverride(
-            PhrasePlateOverrideEntity(
-                normalizedPhrase = normalized,
-                displayPhrase = display,
-                categoriesCsv = PlateOverrideCodec.encodeCategoriesCsv(categories),
-                updatedAt = nowMillis
-            )
+        val entity = PhrasePlateOverrideEntity(
+            normalizedPhrase = normalized,
+            displayPhrase = display,
+            categoriesCsv = PlateOverrideCodec.encodeCategoriesCsv(categories),
+            updatedAt = nowMillis
         )
+        transactionRunner.runInTransaction {
+            mealBalanceDao.upsertPhraseOverride(entity)
+            syncRecordWriter?.capturePhrasePlateOverride(entity)
+        }
     }
 
     suspend fun deletePhraseOverride(normalizedPhrase: String) {
-        mealBalanceDao.deletePhraseOverride(normalizedPhrase)
+        transactionRunner.runInTransaction {
+            val deleted = mealBalanceDao.deletePhraseOverride(normalizedPhrase) > 0
+            if (deleted) {
+                syncRecordWriter?.captureDeletePhrasePlateOverride(normalizedPhrase)
+            }
+        }
     }
 
     suspend fun restorePhraseOverride(override: PersonalPhraseOverride) {
-        mealBalanceDao.upsertPhraseOverride(
-            PhrasePlateOverrideEntity(
-                normalizedPhrase = override.normalizedPhrase,
-                displayPhrase = override.displayPhrase,
-                categoriesCsv = PlateOverrideCodec.encodeCategoriesCsv(override.categories),
-                updatedAt = override.updatedAt.toEpochMilli()
-            )
+        val entity = PhrasePlateOverrideEntity(
+            normalizedPhrase = override.normalizedPhrase,
+            displayPhrase = override.displayPhrase,
+            categoriesCsv = PlateOverrideCodec.encodeCategoriesCsv(override.categories),
+            updatedAt = override.updatedAt.toEpochMilli()
         )
+        transactionRunner.runInTransaction {
+            mealBalanceDao.upsertPhraseOverride(entity)
+            syncRecordWriter?.capturePhrasePlateOverride(entity)
+        }
     }
 }
