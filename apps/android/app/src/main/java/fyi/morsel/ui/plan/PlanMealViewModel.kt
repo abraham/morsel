@@ -27,6 +27,8 @@ import fyi.morsel.data.balance.MealBalanceEngine
 import fyi.morsel.data.balance.MealBalanceOverrideRepository
 import fyi.morsel.data.balance.MealBalancePreferencesStore
 import fyi.morsel.data.balance.StoredMealBalanceOverrides
+import fyi.morsel.data.meals.SavedMealQuickPickRanker
+import fyi.morsel.data.meals.SavedMealRepository
 import fyi.morsel.data.notifications.InMemoryMealReminderStore
 import fyi.morsel.data.notifications.MealReminderStore
 import fyi.morsel.data.parser.ItemTextPipeline
@@ -50,6 +52,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -68,6 +71,9 @@ class PlanMealViewModel(
     private val mealBalanceEngine: MealBalanceEngine? = null,
     private val mealBalancePreferencesStore: MealBalancePreferencesStore = InMemoryMealBalancePreferencesStore(),
     private val mealBalanceOverrideRepository: MealBalanceOverrideRepository? = null,
+    private val savedMealRepository: SavedMealRepository? = null,
+    private val savedMealId: Long? = null,
+    private val prefillDescription: String? = null,
     private val clock: Clock = Clock.systemUTC(),
     private val zoneId: ZoneId = ZoneId.systemDefault(),
     private val computationDispatcher: CoroutineDispatcher = Dispatchers.Default
@@ -201,7 +207,35 @@ class PlanMealViewModel(
             val schedule = mealReminderStore.getSchedule()
             slotReminderTimes = schedule.reminders.associate { it.slot.toEntrySlot() to it.time }
 
-            val recent = plannedEntryRepository.getRecentMealSuggestions(zoneId = zoneId)
+            val rawRecent = plannedEntryRepository.getRecentMealSuggestions(zoneId = zoneId)
+            val savedSummaries = try {
+                savedMealRepository?.observeMealSummaries()?.first().orEmpty()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+            val loadedSavedMeal = if (plannedEntryId == null && savedMealId != null && savedMealRepository != null) {
+                try {
+                    savedMealRepository.getSavedMeal(savedMealId)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+            } else {
+                null
+            }
+            val initialPrefillText = loadedSavedMeal?.description ?: prefillDescription?.trim()?.takeIf {
+                it.isNotEmpty()
+            }
+            val initialPrefillSlot = loadedSavedMeal?.defaultSlot
+            val activeSlotForRanking = initialPrefillSlot ?: _uiState.value.slot
+            val recent = SavedMealQuickPickRanker.mergeForPlanning(
+                summaries = savedSummaries,
+                recentSuggestions = rawRecent,
+                activeSlot = activeSlotForRanking
+            )
 
             val aiAvailable = if (plannedEntryId == null && mealPlanAiParser != null) {
                 try {
@@ -255,10 +289,28 @@ class PlanMealViewModel(
                 }
             } else {
                 _uiState.update { state ->
-                    state.copy(
+                    val nextSlot = if (!slotManuallyChanged && initialPrefillSlot != null) {
+                        initialPrefillSlot
+                    } else {
+                        state.slot
+                    }
+                    val nextItems = if (initialPrefillText != null) {
+                        listOf(
+                            state.items.first().copy(
+                                itemType = ItemType.FOOD,
+                                description = initialPrefillText
+                            )
+                        )
+                    } else {
+                        state.items
+                    }
+                    state.withUpdatedFields(
+                        items = nextItems,
+                        slot = nextSlot,
+                        defaultSlotTime = defaultTimeFor(nextSlot)
+                    ).copy(
                         recentSuggestions = recent,
-                        canParseWithGemma = aiAvailable,
-                        defaultSlotTime = defaultTimeFor(state.slot)
+                        canParseWithGemma = aiAvailable
                     )
                 }
             }
@@ -757,6 +809,9 @@ class PlanMealViewModel(
             mealBalanceEngine: MealBalanceEngine? = null,
             mealBalancePreferencesStore: MealBalancePreferencesStore = InMemoryMealBalancePreferencesStore(),
             mealBalanceOverrideRepository: MealBalanceOverrideRepository? = null,
+            savedMealRepository: SavedMealRepository? = null,
+            savedMealId: Long? = null,
+            prefillDescription: String? = null,
             clock: Clock = Clock.systemUTC(),
             zoneId: ZoneId = ZoneId.systemDefault()
         ): ViewModelProvider.Factory = viewModelFactory {
@@ -772,6 +827,9 @@ class PlanMealViewModel(
                     mealBalanceEngine = mealBalanceEngine,
                     mealBalancePreferencesStore = mealBalancePreferencesStore,
                     mealBalanceOverrideRepository = mealBalanceOverrideRepository,
+                    savedMealRepository = savedMealRepository,
+                    savedMealId = savedMealId,
+                    prefillDescription = prefillDescription,
                     clock = clock,
                     zoneId = zoneId
                 )

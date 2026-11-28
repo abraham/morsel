@@ -8,6 +8,7 @@ import fyi.morsel.data.LogEntry
 import fyi.morsel.data.Preparation
 import fyi.morsel.data.autocomplete.FoodAutocompleteSuggestion
 import fyi.morsel.data.balance.SlotBalanceSummary
+import fyi.morsel.data.meals.SavedMeal
 import fyi.morsel.ui.common.EditorPendingPhoto
 import java.time.Instant
 
@@ -51,6 +52,7 @@ data class EditorUiState(
     val items: List<EditorItemUiState> = listOf(EditorItemUiState(localId = 0)),
     val autocompleteItemIndex: Int? = null,
     val autocompleteSuggestions: List<FoodAutocompleteSuggestion> = emptyList(),
+    val quickPickSavedMeals: List<SavedMeal> = emptyList(),
     val liveBalanceSummary: SlotBalanceSummary? = null,
     val plannedBanner: PlannedEntryBannerUiState? = null,
     val hasUnsavedChanges: Boolean = false,

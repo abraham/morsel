@@ -1,8 +1,10 @@
 package fyi.morsel.navigation
 
 import androidx.lifecycle.ViewModel
+import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.LogEntry
 import fyi.morsel.data.PlannedEntry
+import fyi.morsel.data.Preparation
 import fyi.morsel.data.goals.Goal
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,9 +22,15 @@ internal sealed interface PendingPlanHandoff {
     ) : PendingPlanHandoff
 }
 
+internal data class PendingMealPrefill(
+    val description: String,
+    val defaultSlot: EntrySlot? = null,
+    val defaultPreparation: Preparation? = null
+)
+
 /**
- * Holds editor/planner/capture -> log undo handoffs in memory across configuration changes without
- * serializing plaintext entry content into Android IPC Bundles.
+ * Holds editor/planner/capture -> log undo handoffs and meal prefills in memory across
+ * configuration changes without serializing plaintext entry content into Android IPC Bundles.
  */
 internal class LogHandoffViewModel : ViewModel() {
     private val _pendingDeletedEntry = MutableStateFlow<LogEntry?>(null)
@@ -33,6 +41,8 @@ internal class LogHandoffViewModel : ViewModel() {
 
     private val _pendingDeletedGoal = MutableStateFlow<Goal?>(null)
     val pendingDeletedGoal: StateFlow<Goal?> = _pendingDeletedGoal.asStateFlow()
+
+    private var pendingMealPrefill: PendingMealPrefill? = null
 
     fun setPendingDelete(entry: LogEntry) {
         _pendingDeletedEntry.value = entry
@@ -51,4 +61,10 @@ internal class LogHandoffViewModel : ViewModel() {
     }
 
     fun consumeDeletedGoal(): Goal? = _pendingDeletedGoal.value.also { _pendingDeletedGoal.value = null }
+
+    fun setPendingMealPrefill(prefill: PendingMealPrefill) {
+        pendingMealPrefill = prefill
+    }
+
+    fun consumeMealPrefill(): PendingMealPrefill? = pendingMealPrefill.also { pendingMealPrefill = null }
 }

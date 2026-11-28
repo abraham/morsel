@@ -13,6 +13,7 @@ import fyi.morsel.data.db.ItemPhotoEntity
 import fyi.morsel.data.db.ItemPlateOverrideEntity
 import fyi.morsel.data.db.PhrasePlateOverrideEntity
 import fyi.morsel.data.db.PlannedEntryItemEntity
+import fyi.morsel.data.db.SavedMealEntity
 import fyi.morsel.data.db.SavedPlaceEntity
 import fyi.morsel.data.goals.GoalCategory
 import fyi.morsel.data.goals.GoalOperator
@@ -165,6 +166,34 @@ data class SavedPlaceFieldsPayload(
         longitude = longitudeE7?.let(SyncCoordinates::fromE7),
         osmType = osmType?.name,
         osmId = osmId,
+        createdAt = createdAt,
+        updatedAt = updatedAt
+    )
+}
+
+data class SavedMealFieldsPayload(
+    val normalizedKey: String,
+    val name: String?,
+    val description: String,
+    val isFavorite: Boolean,
+    val defaultSlot: EntrySlot?,
+    val defaultPreparation: Preparation?,
+    val createdAt: Long
+) {
+    fun toEntity(
+        uuid: String,
+        updatedAt: Long,
+        id: Long = 0L,
+        isFavoriteOverride: Boolean = isFavorite
+    ): SavedMealEntity = SavedMealEntity(
+        id = id,
+        uuid = uuid,
+        normalizedKey = normalizedKey,
+        name = name,
+        description = description,
+        isFavorite = isFavoriteOverride,
+        defaultSlot = defaultSlot?.name,
+        defaultPreparation = defaultPreparation?.name,
         createdAt = createdAt,
         updatedAt = updatedAt
     )

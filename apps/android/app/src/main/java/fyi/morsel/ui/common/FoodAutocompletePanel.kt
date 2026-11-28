@@ -148,6 +148,7 @@ fun FoodAutocompletePanel(
                     sourceLabel
                 )
                 val iconRes = when {
+                    suggestion.isFavorite -> R.drawable.ic_star
                     suggestion.source == FoodAutocompleteSource.PERSONAL -> R.drawable.ic_history
                     suggestion.type == ItemType.DRINK -> R.drawable.ic_drink
                     else -> R.drawable.ic_food
@@ -166,21 +167,34 @@ fun FoodAutocompletePanel(
                     Icon(
                         painter = painterResource(iconRes),
                         contentDescription = null,
-                        tint = if (suggestion.source == FoodAutocompleteSource.PERSONAL) {
+                        tint = if (suggestion.source == FoodAutocompleteSource.PERSONAL || suggestion.isFavorite) {
                             MaterialTheme.colorScheme.primary
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
                         modifier = Modifier.size(18.dp)
                     )
-                    Text(
-                        text = visibleLabel,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = visibleLabel,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        suggestion.supportingText?.let { subtitle ->
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                     if (contextItemType != null && suggestion.type != contextItemType) {
                         Surface(
                             shape = MaterialTheme.shapes.extraSmall,
@@ -263,6 +277,7 @@ fun FoodAutocompleteChipStrip(
                     sourceLabel
                 )
                 val iconRes = when {
+                    suggestion.isFavorite -> R.drawable.ic_star
                     suggestion.source == FoodAutocompleteSource.PERSONAL -> R.drawable.ic_history
                     suggestion.type == ItemType.DRINK -> R.drawable.ic_drink
                     else -> R.drawable.ic_food

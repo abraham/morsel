@@ -34,6 +34,7 @@ internal fun LogDestination(
     onNavigateToEditor: (EditorRoute) -> Unit,
     onNavigateToPlanMeal: (PlanMealRoute) -> Unit,
     onNavigateToPlanNextWeek: (PlanNextWeekRoute) -> Unit,
+    onNavigateToMeals: () -> Unit,
     onNavigateToShoppingList: () -> Unit,
     onNavigateToGoal: (Long) -> Unit,
     onNavigateToSettings: () -> Unit
@@ -174,6 +175,7 @@ internal fun LogDestination(
             } else {
                 null
             },
+            onOpenMeals = if (dependencies.savedMealRepository != null) onNavigateToMeals else null,
             onOpenShoppingList = if (dependencies.plannedEntryRepository != null &&
                 dependencies.shoppingListRepository != null
             ) {

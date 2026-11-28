@@ -16,6 +16,7 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         EntryDraftEntity::class,
         EntryDraftItemEntity::class,
         SavedPlaceEntity::class,
+        SavedMealEntity::class,
         PlannedEntryEntity::class,
         PlannedEntryItemEntity::class,
         SignalEventEntity::class,
@@ -32,7 +33,7 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         SyncLocalStateEntity::class,
         SyncBlobQueueEntity::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = true
 )
 abstract class MorselDatabase : RoomDatabase() {
@@ -41,6 +42,8 @@ abstract class MorselDatabase : RoomDatabase() {
     abstract fun entryDraftDao(): EntryDraftDao
 
     abstract fun savedPlaceDao(): SavedPlaceDao
+
+    abstract fun savedMealDao(): SavedMealDao
 
     abstract fun plannedEntryDao(): PlannedEntryDao
 

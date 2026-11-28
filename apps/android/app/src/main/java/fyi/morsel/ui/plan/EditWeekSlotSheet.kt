@@ -185,8 +185,14 @@ internal fun EditWeekSlotSheet(
 
     val matchingRecent = remember(recentSuggestions, slotDraft.slot) {
         recentSuggestions
-            .sortedByDescending { it.inferredSlot == slotDraft.slot }
-            .take(8)
+            .sortedWith(
+                compareByDescending<RecentMealSuggestion> { it.isFavorite && it.inferredSlot == slotDraft.slot }
+                    .thenByDescending { it.isFavorite }
+                    .thenByDescending { it.isSaved && it.inferredSlot == slotDraft.slot }
+                    .thenByDescending { it.isSaved }
+                    .thenByDescending { it.inferredSlot == slotDraft.slot }
+            )
+            .take(10)
     }
 
     ModalBottomSheet(
@@ -430,9 +436,27 @@ internal fun EditWeekSlotSheet(
                                         )
                                     }
                                 },
+                                leadingIcon = if (suggestion.isFavorite || suggestion.isSaved) {
+                                    {
+                                        Icon(
+                                            painter = painterResource(
+                                                if (suggestion.isFavorite) R.drawable.ic_star else R.drawable.ic_meals
+                                            ),
+                                            contentDescription = null,
+                                            tint = if (suggestion.isFavorite) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
                                 label = {
                                     Text(
-                                        text = suggestion.description,
+                                        text = suggestion.displayTitle,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )

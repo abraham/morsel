@@ -8,6 +8,7 @@ import fyi.morsel.data.db.ItemPlateOverrideEntity
 import fyi.morsel.data.db.PhrasePlateOverrideEntity
 import fyi.morsel.data.db.PlannedEntryEntity
 import fyi.morsel.data.db.PlannedEntryItemEntity
+import fyi.morsel.data.db.SavedMealEntity
 import fyi.morsel.data.db.SavedPlaceEntity
 import fyi.morsel.data.db.SyncBlobQueueDao
 import fyi.morsel.data.db.SyncBlobQueueEntity
@@ -260,6 +261,22 @@ class SyncRecordWriter(
     }
 
     suspend fun captureDeleteSavedPlace(uuid: String): Boolean = captureDelete(SyncEntityType.SAVED_PLACE.name, uuid)
+
+    // ---- SAVED_MEAL ----
+
+    suspend fun captureSavedMeal(meal: SavedMealEntity): Boolean = captureAliveRecord(
+        entityType = SyncEntityType.SAVED_MEAL.name,
+        entityKey = meal.uuid
+    ) { existing ->
+        mapOf(
+            SyncGroupNames.FIELDS to SyncEntryRecordMappers.encodeSavedMealFields(
+                meal = meal,
+                existingValue = existing?.groups?.get(SyncGroupNames.FIELDS)?.value
+            )
+        )
+    }
+
+    suspend fun captureDeleteSavedMeal(uuid: String): Boolean = captureDelete(SyncEntityType.SAVED_MEAL.name, uuid)
 
     // ---- GOAL ----
 

@@ -795,6 +795,37 @@ internal object MorselDatabaseMigrations {
             }
         }
 
+    val MIGRATION_9_10: Migration = object : Migration(9, 10) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `saved_meals` (
+                    `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    `uuid` TEXT NOT NULL,
+                    `normalized_key` TEXT NOT NULL,
+                    `name` TEXT,
+                    `description` TEXT NOT NULL,
+                    `is_favorite` INTEGER NOT NULL,
+                    `default_slot` TEXT,
+                    `default_preparation` TEXT,
+                    `created_at` INTEGER NOT NULL,
+                    `updated_at` INTEGER NOT NULL
+                )
+                """.trimIndent()
+            )
+            db.execSQL(
+                "CREATE UNIQUE INDEX IF NOT EXISTS `idx_saved_meals_uuid` ON `saved_meals` (`uuid`)"
+            )
+            db.execSQL(
+                "CREATE UNIQUE INDEX IF NOT EXISTS `idx_saved_meals_normalized_key` " +
+                    "ON `saved_meals` (`normalized_key`)"
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `idx_saved_meals_updated_at` ON `saved_meals` (`updated_at`)"
+            )
+        }
+    }
+
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2,
         MIGRATION_2_3,
@@ -803,7 +834,8 @@ internal object MorselDatabaseMigrations {
         MIGRATION_5_6,
         MIGRATION_6_7,
         MIGRATION_7_8,
-        MIGRATION_8_9
+        MIGRATION_8_9,
+        MIGRATION_9_10
     )
 
     fun all(onMigrationStarted: () -> Unit = {}): Array<Migration> = ALL.map { delegate ->

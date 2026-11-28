@@ -7,6 +7,7 @@ import fyi.morsel.data.db.GoalDao
 import fyi.morsel.data.db.ItemPhotoEntity
 import fyi.morsel.data.db.MealBalanceDao
 import fyi.morsel.data.db.PlannedEntryDao
+import fyi.morsel.data.db.SavedMealDao
 import fyi.morsel.data.db.SavedPlaceDao
 import fyi.morsel.data.db.SyncBlobQueueDao
 import fyi.morsel.data.db.SyncBlobQueueEntity
@@ -50,7 +51,8 @@ internal class SyncVaultLifecycleCoordinator(
     private val vaultKeyGenerator: () -> ByteArray,
     private val maxSupportedSchemaVersion: Int,
     private val onSyncDisabled: () -> Unit,
-    private val setStatus: (SyncEngineStatus) -> Unit
+    private val setStatus: (SyncEngineStatus) -> Unit,
+    private val savedMealDao: SavedMealDao? = null
 ) {
     suspend fun createVault(credentials: SyncWebDavCredentials, displayName: String): CreateVaultResult {
         val storage = storageFactory(credentials)
@@ -468,6 +470,7 @@ internal class SyncVaultLifecycleCoordinator(
             plannedEntryDao.deleteAllPlannedEntries()
             entryDao.deleteAllEntries()
             savedPlaceDao.deleteAllSavedPlaces()
+            savedMealDao?.deleteAllSavedMeals()
             goalDao.deleteAllGoals()
             mealBalanceDao.deleteAllPhraseOverrides()
             clearSyncTablesLocked()

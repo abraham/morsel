@@ -8,6 +8,7 @@ import fyi.morsel.data.Preparation
 import fyi.morsel.data.db.EntryEntity
 import fyi.morsel.data.db.ItemEntity
 import fyi.morsel.data.db.ItemPhotoEntity
+import fyi.morsel.data.db.SavedMealEntity
 import fyi.morsel.data.db.SavedPlaceEntity
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -32,6 +33,15 @@ internal object SyncEntryRecordMappers {
         "longitudeE7",
         "osmType",
         "osmId",
+        "createdAt"
+    )
+    private val SAVED_MEAL_FIELDS_KEYS = setOf(
+        "normalizedKey",
+        "name",
+        "description",
+        "isFavorite",
+        "defaultSlot",
+        "defaultPreparation",
         "createdAt"
     )
 
@@ -255,6 +265,58 @@ internal object SyncEntryRecordMappers {
                 longitudeE7 = value.optionalLong("longitudeE7"),
                 osmType = osmType,
                 osmId = value.optionalLong("osmId"),
+                createdAt = createdAt
+            )
+        )
+    }
+
+    // ---- SAVED_MEAL ----
+
+    fun encodeSavedMealFields(meal: SavedMealEntity, existingValue: JsonObject? = null): JsonObject =
+        CanonicalJson.mergePreservingUnknownFields(
+            existing = existingValue,
+            knownFields = mapOf(
+                "normalizedKey" to JsonPrimitive(meal.normalizedKey),
+                "name" to meal.name?.let(::JsonPrimitive),
+                "description" to JsonPrimitive(meal.description),
+                "isFavorite" to JsonPrimitive(meal.isFavorite),
+                "defaultSlot" to meal.defaultSlot?.let(::JsonPrimitive),
+                "defaultPreparation" to meal.defaultPreparation?.let(::JsonPrimitive),
+                "createdAt" to JsonPrimitive(meal.createdAt)
+            ),
+            knownKeys = SAVED_MEAL_FIELDS_KEYS
+        )
+
+    fun decodeSavedMealFields(value: JsonObject): SyncDecodeResult<SavedMealFieldsPayload> {
+        val normalizedKey = value.optionalString("normalizedKey")?.takeIf { it.isNotBlank() }
+            ?: return SyncDecodeResult.Unsupported("SAVED_MEAL missing normalizedKey")
+        val description = value.optionalString("description")?.takeIf { it.isNotBlank() }
+            ?: return SyncDecodeResult.Unsupported("SAVED_MEAL missing description")
+        val isFavorite = value.optionalBoolean("isFavorite")
+            ?: return SyncDecodeResult.Unsupported("SAVED_MEAL missing isFavorite")
+        val defaultSlot = when (val rawSlot = value.optionalString("defaultSlot")) {
+            null -> null
+
+            else -> syncEnumValueOrNull<EntrySlot>(rawSlot)
+                ?: return SyncDecodeResult.Unsupported("Unknown EntrySlot '$rawSlot'")
+        }
+        val defaultPreparation = when (val rawPrep = value.optionalString("defaultPreparation")) {
+            null -> null
+
+            else -> syncEnumValueOrNull<Preparation>(rawPrep)
+                ?: return SyncDecodeResult.Unsupported("Unknown Preparation '$rawPrep'")
+        }
+        val createdAt = value.optionalLong("createdAt")
+            ?: return SyncDecodeResult.Unsupported("SAVED_MEAL missing createdAt")
+
+        return SyncDecodeResult.Ok(
+            SavedMealFieldsPayload(
+                normalizedKey = normalizedKey,
+                name = value.optionalString("name"),
+                description = description,
+                isFavorite = isFavorite,
+                defaultSlot = defaultSlot,
+                defaultPreparation = defaultPreparation,
                 createdAt = createdAt
             )
         )

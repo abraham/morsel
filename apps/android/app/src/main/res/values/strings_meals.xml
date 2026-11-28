@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_tab_meals">Meals</string>
+    <string name="meals_title">Meals</string>
+    <string name="meals_filter_all">All</string>
+    <string name="meals_filter_favorites">Favorites</string>
+    <string name="meals_filter_named">Named</string>
+    <string name="meals_search_open_cd">Search meals</string>
+    <string name="meals_search_close_cd">Close search</string>
+    <string name="meals_search_placeholder">Search meals or names…</string>
+    <string name="meals_search_clear_cd">Clear search</string>
+    <string name="meals_section_favorites">Favorites</string>
+    <string name="meals_section_most_logged">Most logged</string>
+    <string name="meals_frequency_badge">×%1$d</string>
+    <plurals name="meals_frequency_cd">
+        <item quantity="one">Logged %1$d time</item>
+        <item quantity="other">Logged %1$d times</item>
+    </plurals>
+    <string name="meals_last_logged">Last logged %1$s</string>
+    <string name="meals_saved_not_yet_logged">Saved meal</string>
+    <string name="meals_favorite_add_cd">Favorite %1$s</string>
+    <string name="meals_favorite_remove_cd">Remove %1$s from favorites</string>
+    <string name="meals_empty_title">Your meals will appear here</string>
+    <string name="meals_empty_subtitle">Foods you log are sorted by how often you eat them so you can favorite or name your regulars.</string>
+    <string name="meals_empty_favorites_title">No favorite meals yet</string>
+    <string name="meals_empty_favorites_subtitle">Tap the star on any logged food to keep it handy when logging or planning.</string>
+    <string name="meals_empty_named_title">No named meals yet</string>
+    <string name="meals_empty_named_subtitle">Tap any logged food to give it a short name you can find quickly.</string>
+    <string name="meals_empty_search_title">No meals match your search</string>
+    <string name="meals_empty_search_subtitle">Try a different word from a meal name or description.</string>
+    <string name="meals_action_clear_search">Clear search</string>
+    <string name="meals_snackbar_favorite_removed">Removed from favorites</string>
+    <string name="meals_snackbar_saved_removed">Removed saved meal</string>
+    <string name="meals_sheet_title_save">Name or save meal</string>
+    <string name="meals_sheet_title_edit">Edit saved meal</string>
+    <string name="meals_sheet_action_log_now">Log now</string>
+    <string name="meals_sheet_action_plan_meal">Plan meal</string>
+    <string name="meals_sheet_name_label">Meal name (optional)</string>
+    <string name="meals_sheet_name_placeholder">Salmon bowl, weekday oats…</string>
+    <string name="meals_sheet_description_label">Food description</string>
+    <string name="meals_sheet_description_supporting">Inserted when logging or planning. Past entries won’t change.</string>
+    <string name="meals_sheet_favorite_label">Favorite</string>
+    <string name="meals_sheet_favorite_subtitle">Pin to top of Meals and quick-pick chips</string>
+    <string name="meals_sheet_default_slot_label">Default meal slot (optional)</string>
+    <string name="meals_sheet_default_preparation_label">Default preparation (optional)</string>
+    <string name="meals_sheet_action_remove">Remove saved meal</string>
+    <string name="meals_sheet_error_empty_description">Enter a food description to save this meal.</string>
+    <string name="meals_sheet_error_need_name_or_favorite">Add a name or mark as favorite to save this meal.</string>
+    <string name="meals_quick_pick_heading">Saved meals</string>
+    <string name="meals_quick_pick_favorite_cd">Favorite meal: %1$s</string>
+    <string name="meals_quick_pick_named_cd">Saved meal: %1$s</string>
+</resources>

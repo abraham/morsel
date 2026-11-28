@@ -4,6 +4,7 @@ import fyi.morsel.data.db.EntryDao
 import fyi.morsel.data.db.GoalDao
 import fyi.morsel.data.db.MealBalanceDao
 import fyi.morsel.data.db.PlannedEntryDao
+import fyi.morsel.data.db.SavedMealDao
 import fyi.morsel.data.db.SavedPlaceDao
 
 internal class SyncSimpleEntityProjector(
@@ -11,7 +12,8 @@ internal class SyncSimpleEntityProjector(
     private val plannedEntryDao: PlannedEntryDao,
     private val savedPlaceDao: SavedPlaceDao,
     private val goalDao: GoalDao,
-    private val mealBalanceDao: MealBalanceDao
+    private val mealBalanceDao: MealBalanceDao,
+    private val savedMealDao: SavedMealDao? = null
 ) {
     suspend fun projectSavedPlace(uuid: String, record: SyncRecord?): SyncProjectionResult {
         if (record == null || !SyncVisibility.isAlive(record)) {
@@ -34,6 +36,62 @@ internal class SyncSimpleEntityProjector(
                     )
                 } else {
                     savedPlaceDao.insertSavedPlace(decoded.value.toEntity(uuid = uuid, updatedAt = updatedAt))
+                }
+                SyncProjectionResult(projectedCount = 1)
+            }
+        }
+    }
+
+    suspend fun projectSavedMeal(uuid: String, record: SyncRecord?): SyncProjectionResult {
+        val dao = savedMealDao ?: return SyncProjectionResult()
+        if (record == null || !SyncVisibility.isAlive(record)) {
+            return SyncProjectionResult(deletedCount = dao.deleteSavedMealByUuid(uuid))
+        }
+        val fieldsReg = record.groups[SyncGroupNames.FIELDS]
+            ?: return SyncProjectionResult(deletedCount = dao.deleteSavedMealByUuid(uuid))
+        return when (val decoded = SyncEntryRecordMappers.decodeSavedMealFields(fieldsReg.value)) {
+            is SyncDecodeResult.Unsupported -> SyncProjectionResult(
+                deletedCount = dao.deleteSavedMealByUuid(uuid),
+                hasUnsupportedRecords = true
+            )
+
+            is SyncDecodeResult.Ok -> {
+                val payload = decoded.value
+                val updatedAt = SyncVisibility.updatedAtMs(record)
+                val existingByUuid = dao.getSavedMealByUuid(uuid)
+                val existingByKey = dao.getSavedMealByNormalizedKey(payload.normalizedKey)
+
+                if (existingByKey != null && existingByKey.uuid != uuid) {
+                    val mergedFavorite = payload.isFavorite || existingByKey.isFavorite
+                    val incomingWins = updatedAt > existingByKey.updatedAt ||
+                        (updatedAt == existingByKey.updatedAt && uuid > existingByKey.uuid)
+                    if (incomingWins) {
+                        if (existingByUuid != null) {
+                            dao.deleteSavedMealById(existingByUuid.id)
+                        }
+                        dao.updateSavedMeal(
+                            payload.toEntity(
+                                uuid = uuid,
+                                updatedAt = updatedAt,
+                                id = existingByKey.id,
+                                isFavoriteOverride = mergedFavorite
+                            )
+                        )
+                    } else {
+                        if (existingByUuid != null) {
+                            dao.deleteSavedMealById(existingByUuid.id)
+                        }
+                        if (existingByKey.isFavorite != mergedFavorite) {
+                            dao.updateSavedMeal(existingByKey.copy(isFavorite = mergedFavorite))
+                        }
+                    }
+                    return SyncProjectionResult(projectedCount = 1)
+                }
+
+                if (existingByUuid != null) {
+                    dao.updateSavedMeal(payload.toEntity(uuid = uuid, updatedAt = updatedAt, id = existingByUuid.id))
+                } else {
+                    dao.insertSavedMeal(payload.toEntity(uuid = uuid, updatedAt = updatedAt))
                 }
                 SyncProjectionResult(projectedCount = 1)
             }

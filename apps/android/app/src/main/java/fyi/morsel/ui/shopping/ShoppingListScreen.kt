@@ -90,6 +90,7 @@ data class ShoppingListCallbacks(
     val onToggleCheckedSectionExpanded: () -> Unit = {},
     val onPlanMeal: (() -> Unit)? = null,
     val onPlanNextWeek: (() -> Unit)? = null,
+    val onOpenMeals: (() -> Unit)? = null,
     val onNavigateBack: () -> Unit = {}
 )
 
@@ -445,6 +446,7 @@ fun ShoppingListScreen(uiState: ShoppingListUiState, callbacks: ShoppingListCall
             MorselFloatingToolbar(
                 selectedTab = MorselFloatingTab.SHOPPING,
                 onSelectLog = callbacks.onNavigateBack,
+                onSelectMeals = callbacks.onOpenMeals,
                 onSelectShopping = {},
                 shoppingBadgeCount = uiState.uncheckedCount,
                 modifier = Modifier
