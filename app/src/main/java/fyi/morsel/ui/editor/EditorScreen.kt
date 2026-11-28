@@ -82,6 +82,8 @@ data class EditorCallbacks(
     val onAddFromCamera: (Int, Int) -> Unit = { _, _ -> },
     val onAddFromGallery: (Int, List<Uri>) -> Unit = { _, _ -> },
     val onRemovePhoto: (Int, String) -> Unit = { _, _ -> },
+    val onDownloadPendingPhoto: (Int, String) -> Unit = { _, _ -> },
+    val onRemovePendingPhoto: (Int, String) -> Unit = { _, _ -> },
     val onAddItem: () -> Unit = {},
     val onRemoveItem: (Int) -> Unit = {},
     val onEditLocation: () -> Unit = {},
@@ -297,6 +299,8 @@ fun EditorScreen(
                             fullScreenPhotoFileName = fileName
                         },
                         onRemovePhoto = { fileName -> callbacks.onRemovePhoto(index, fileName) },
+                        onDownloadPendingPhoto = { uuid -> callbacks.onDownloadPendingPhoto(index, uuid) },
+                        onRemovePendingPhoto = { uuid -> callbacks.onRemovePendingPhoto(index, uuid) },
                         onRemoveItem = { callbacks.onRemoveItem(index) },
                         onDescribePhotos = { callbacks.onDescribePhotos(index) },
                         onCancelPhotoAnalysis = { callbacks.onCancelPhotoAnalysis(index) },

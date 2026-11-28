@@ -152,7 +152,9 @@ class SyncEngine(
     private val maxSupportedSchemaVersion: Int = SyncDeviceManifest.CURRENT_SCHEMA_VERSION,
     private val postPullHook: suspend (SyncStorage, SyncVaultKeys, SyncPullResult) -> Unit = { _, _, _ -> },
     private val postPublishHook: suspend (SyncStorage, SyncVaultKeys, SyncPullResult, SyncPublishResult?) -> Unit =
-        { _, _, _, _ -> }
+        { _, _, _, _ -> },
+    private val singlePhotoDownloader: (suspend (SyncStorage, SyncVaultKeys, String) -> SinglePhotoDownloadResult)? =
+        null
 ) {
     private val cycleMutex = Mutex()
     private val _status = MutableStateFlow<SyncEngineStatus>(SyncEngineStatus.Idle)
@@ -233,6 +235,30 @@ class SyncEngine(
             SyncCycleOutcome.Failed(e.kind, e.message ?: "Photo sync storage error")
         } catch (e: IOException) {
             SyncCycleOutcome.Failed(SyncStorageErrorKind.TRANSIENT, e.message ?: "Photo sync I/O error")
+        }
+    }
+
+    /**
+     * Immediately downloads one pending photo identified by [photoUuid], overriding Wi-Fi-only for that
+     * single photo (specs/device-sync.md Section 7.5 step 5 "Download photo" action).
+     */
+    suspend fun downloadPhotoNow(photoUuid: String): SinglePhotoDownloadResult {
+        val downloader = singlePhotoDownloader
+            ?: return SinglePhotoDownloadResult.TransientError("Photo transfer unavailable")
+        if (!isStorageReady() || isDeviceLocked() || !preferencesStore.getPreferences().enabled) {
+            return SinglePhotoDownloadResult.TransientError("Sync is unavailable")
+        }
+        val bundle = try {
+            keyManager.read()
+        } catch (_: UnrecoverableKeyException) {
+            return SinglePhotoDownloadResult.TransientError("Sync key unavailable")
+        } ?: return SinglePhotoDownloadResult.TransientError("Sync is not configured")
+
+        return bundle.use { activeBundle ->
+            val storage = storageFactory(activeBundle.webDav)
+            activeBundle.deriveVaultKeys().use { keys ->
+                downloader(storage, keys, photoUuid)
+            }
         }
     }
 

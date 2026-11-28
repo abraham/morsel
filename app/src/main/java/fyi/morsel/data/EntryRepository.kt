@@ -435,25 +435,32 @@ class EntryRepository(
                     val removedPhotos = existingItemWithPhotos.photos.filter { photo ->
                         photo.fileName != null && photo.fileName !in nextFileNames
                     }
+                    val preservedPending = existingItemWithPhotos.photos
+                        .filter { it.fileName == null }
+                        .sortedBy { it.position }
                     entryDao.deletePhotosForItem(existingEntity.id)
                     for (removed in removedPhotos) {
                         syncRecordWriter?.captureDeleteItemPhoto(removed.uuid)
                     }
-                    if (itemInput.photoFileNames.isNotEmpty()) {
-                        val photoEntities = itemInput.photoFileNames.mapIndexed { photoIndex, fileName ->
-                            val previous = existingByFileName[fileName]
-                            val blobId = previous?.blobId ?: resolveBlobIdIfSyncEnabled(fileName)
-                            ItemPhotoEntity(
-                                uuid = previous?.uuid ?: UUID.randomUUID().toString(),
-                                itemId = existingEntity.id,
-                                fileName = fileName,
-                                blobId = blobId,
-                                position = photoIndex,
-                                createdAt = previous?.createdAt ?: nowMillis
-                            )
-                        }
-                        entryDao.insertPhotos(photoEntities)
-                        for (photoEntity in photoEntities) {
+                    val localPhotoEntities = itemInput.photoFileNames.mapIndexed { photoIndex, fileName ->
+                        val previous = existingByFileName[fileName]
+                        val blobId = previous?.blobId ?: resolveBlobIdIfSyncEnabled(fileName)
+                        ItemPhotoEntity(
+                            uuid = previous?.uuid ?: UUID.randomUUID().toString(),
+                            itemId = existingEntity.id,
+                            fileName = fileName,
+                            blobId = blobId,
+                            position = photoIndex,
+                            createdAt = previous?.createdAt ?: nowMillis
+                        )
+                    }
+                    val pendingPhotoEntities = preservedPending.mapIndexed { idx, pending ->
+                        pending.copy(id = 0, position = localPhotoEntities.size + idx)
+                    }
+                    val allPhotoEntities = localPhotoEntities + pendingPhotoEntities
+                    if (allPhotoEntities.isNotEmpty()) {
+                        entryDao.insertPhotos(allPhotoEntities)
+                        for (photoEntity in localPhotoEntities) {
                             syncRecordWriter?.captureItemPhoto(photoEntity, itemUuid = existingEntity.uuid)
                         }
                     }
@@ -676,6 +683,13 @@ class EntryRepository(
         return photoBlobIdResolver?.invoke(fileName)
     }
 
+    suspend fun deletePendingPhoto(photoUuid: String): Boolean = transactionRunner.runInTransaction {
+        val existing = entryDao.getPhotoByUuid(photoUuid) ?: return@runInTransaction false
+        entryDao.deletePhotoById(existing.id)
+        syncRecordWriter?.captureDeleteItemPhoto(existing.uuid)
+        true
+    }
+
     suspend fun getAllReferencedPhotoFileNames(): Set<String> = entryDao.getAllPhotoFileNames().toSet()
 
     private fun validateDescription(description: String): String {
@@ -740,6 +754,19 @@ class EntryRepository(
                                 createdAt = Instant.ofEpochMilli(photo.createdAt),
                                 uuid = photo.uuid,
                                 blobId = photo.blobId
+                            )
+                        },
+                    pendingPhotos = itemWithPhotos.photos
+                        .sortedBy { it.position }
+                        .mapNotNull { photo ->
+                            if (photo.fileName != null) return@mapNotNull null
+                            PendingItemPhoto(
+                                id = photo.id,
+                                itemId = photo.itemId,
+                                uuid = photo.uuid,
+                                blobId = photo.blobId,
+                                position = photo.position,
+                                createdAt = Instant.ofEpochMilli(photo.createdAt)
                             )
                         }
                 )

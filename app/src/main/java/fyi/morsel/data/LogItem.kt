@@ -92,7 +92,17 @@ data class LogItem(
     val description: String,
     val createdAt: Instant,
     val updatedAt: Instant,
-    val photos: List<ItemPhoto>
+    val photos: List<ItemPhoto>,
+    val pendingPhotos: List<PendingItemPhoto> = emptyList()
+)
+
+data class PendingItemPhoto(
+    val id: Long,
+    val itemId: Long,
+    val uuid: String,
+    val blobId: String?,
+    val position: Int,
+    val createdAt: Instant
 )
 
 data class ItemPhoto(

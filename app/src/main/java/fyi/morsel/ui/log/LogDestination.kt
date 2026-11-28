@@ -3,6 +3,9 @@ package fyi.morsel.ui.log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalLocale
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -10,13 +13,16 @@ import fyi.morsel.AppDependencies
 import fyi.morsel.data.EntryRepository
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.PlannedEntry
+import fyi.morsel.data.sync.SinglePhotoDownloadResult
 import fyi.morsel.navigation.CaptureRoute
 import fyi.morsel.navigation.EditorRoute
 import fyi.morsel.navigation.LogHandoffViewModel
 import fyi.morsel.navigation.PendingPlanHandoff
 import fyi.morsel.navigation.PlanMealRoute
 import fyi.morsel.navigation.PlanNextWeekRoute
+import fyi.morsel.ui.common.PendingPhotoUiStatus
 import java.time.ZoneId
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun LogDestination(
@@ -33,6 +39,8 @@ internal fun LogDestination(
     onNavigateToSettings: () -> Unit
 ) {
     val locale = LocalLocale.current.platformLocale
+    val coroutineScope = rememberCoroutineScope()
+    val pendingPhotoStates = remember { mutableStateMapOf<String, PendingPhotoUiStatus>() }
     val viewModel: LogViewModel = viewModel(
         factory = LogViewModel.factory(
             entryRepository = dependencies.entryRepository,
@@ -130,6 +138,25 @@ internal fun LogDestination(
                 onNavigateToEditor(EditorRoute(entryId = entryId, startWithNewItem = true))
             },
             onDeleteEntry = viewModel::deleteEntry,
+            pendingPhotoStates = pendingPhotoStates.toMap(),
+            onDownloadPendingPhoto = dependencies.syncEngine?.let { engine ->
+                { photoUuid ->
+                    pendingPhotoStates[photoUuid] = PendingPhotoUiStatus.DOWNLOADING
+                    coroutineScope.launch {
+                        when (engine.downloadPhotoNow(photoUuid)) {
+                            is SinglePhotoDownloadResult.Downloaded,
+                            is SinglePhotoDownloadResult.AlreadyPresent,
+                            SinglePhotoDownloadResult.NotFoundLocally -> pendingPhotoStates.remove(photoUuid)
+
+                            SinglePhotoDownloadResult.Unavailable ->
+                                pendingPhotoStates[photoUuid] = PendingPhotoUiStatus.UNAVAILABLE
+
+                            is SinglePhotoDownloadResult.TransientError,
+                            is SinglePhotoDownloadResult.IntegrityError -> pendingPhotoStates.remove(photoUuid)
+                        }
+                    }
+                }
+            },
             onUndoDelete = viewModel::undoDelete,
             onDismissUndo = viewModel::dismissUndo,
             onPlanMeal = if (dependencies.plannedEntryRepository != null) {

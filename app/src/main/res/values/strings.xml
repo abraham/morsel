@@ -1124,4 +1124,15 @@
     <string name="action_reset_and_restore_sync">Reset &amp; restore from sync</string>
     <string name="storage_reset_restore_title">Reset local storage and restore from sync?</string>
     <string name="storage_reset_restore_message">This clears the unreadable local database on this device, then opens recovery phrase restore so you can download your synced vault.</string>
+
+    <!-- Device Sync Photo Placeholders (Phase 4.6) -->
+    <string name="sync_photo_download_action">Download photo</string>
+    <string name="sync_photo_downloading">Downloading…</string>
+    <string name="sync_photo_unavailable">Photo unavailable</string>
+    <string name="sync_photo_pending_cd">Synced photo waiting to download</string>
+    <string name="sync_photo_unavailable_cd">Synced photo unavailable</string>
+    <plurals name="editor_photos_synced_limit_notice">
+        <item quantity="one">%1$d photo synced · remove one to add more</item>
+        <item quantity="other">%1$d photos synced · remove one to add more</item>
+    </plurals>
 </resources>

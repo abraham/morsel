@@ -296,6 +296,9 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
                     pullSucceededForAllPeers = pullResult.allActivePeersFullyMerged,
                     readOnlyMode = pullResult.readOnlyRequired
                 )
+            },
+            singlePhotoDownloader = { remoteStorage, keys, photoUuid ->
+                syncBlobTransferManager.downloadPhotoNow(remoteStorage, keys, photoUuid)
             }
         )
         val entries = EntryRepository(

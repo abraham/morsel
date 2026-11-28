@@ -56,7 +56,8 @@ internal fun EditorDestination(
             foodAutocompleteRepository = dependencies.foodAutocompleteRepository,
             mealBalanceEngine = dependencies.mealBalanceEngine,
             mealBalancePreferencesStore = dependencies.mealBalancePreferencesStore,
-            mealBalanceOverrideRepository = dependencies.mealBalanceOverrideRepository
+            mealBalanceOverrideRepository = dependencies.mealBalanceOverrideRepository,
+            syncEngine = dependencies.syncEngine
         )
     )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -124,6 +125,8 @@ internal fun EditorDestination(
                 viewModel.importPhotosFromPicker(uris, itemIndex = index)
             },
             onRemovePhoto = { index, fileName -> viewModel.onRemovePhoto(fileName, itemIndex = index) },
+            onDownloadPendingPhoto = { index, uuid -> viewModel.onDownloadPendingPhoto(index, uuid) },
+            onRemovePendingPhoto = { index, uuid -> viewModel.onRemovePendingPhoto(index, uuid) },
             onAddItem = { viewModel.onAddItem() },
             onRemoveItem = viewModel::onRemoveItem,
             onEditLocation = { showLocationPicker = true },
