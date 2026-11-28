@@ -18,6 +18,7 @@ internal fun SettingsDestination(
     onOpenLocations: () -> Unit,
     onOpenMealNotifications: () -> Unit,
     onOpenAiSettings: () -> Unit,
+    onOpenDeviceSync: () -> Unit,
     onOpenWelcomeGuide: () -> Unit,
     onNavigateBack: () -> Unit
 ) {
@@ -35,7 +36,10 @@ internal fun SettingsDestination(
             mealBalancePreferencesStore = dependencies.mealBalancePreferencesStore,
             mealBalanceOverrideRepository = dependencies.mealBalanceOverrideRepository,
             savedPlaceRepository = dependencies.savedPlaceRepository,
-            locationPreferencesStore = dependencies.locationPreferencesStore
+            locationPreferencesStore = dependencies.locationPreferencesStore,
+            syncPreferencesStore = dependencies.syncPreferencesStore,
+            syncEngine = dependencies.syncEngine,
+            clock = dependencies.clock
         )
     )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -73,6 +77,8 @@ internal fun SettingsDestination(
         onOpenLocations = if (dependencies.savedPlaceRepository != null) onOpenLocations else null,
         onOpenMealNotifications = onOpenMealNotifications,
         onOpenAiSettings = onOpenAiSettings,
+        syncStatus = uiState.syncStatus,
+        onOpenDeviceSync = if (dependencies.showDeviceSync) onOpenDeviceSync else null,
         onOpenWelcomeGuide = onOpenWelcomeGuide,
         onNavigateBack = onNavigateBack
     )

@@ -1,5 +1,6 @@
 package fyi.morsel.navigation
 
+import androidx.annotation.Keep
 import androidx.lifecycle.SavedStateHandle
 import fyi.morsel.data.EntryRepository
 import fyi.morsel.data.EntrySlot
@@ -69,6 +70,26 @@ data object AiSettingsRoute
 
 @Serializable
 data object LocationsSettingsRoute
+
+@Keep
+@Serializable
+enum class SyncSetupMode {
+    CHOOSE,
+    CREATE,
+    JOIN
+}
+
+@Serializable
+data object SyncSettingsRoute
+
+@Serializable
+data class SyncSetupRoute(val mode: SyncSetupMode = SyncSetupMode.CHOOSE)
+
+@Serializable
+data object SyncPairDeviceRoute
+
+@Serializable
+data object SyncRecoveryPhraseRoute
 
 /**
  * Typed wrapper around the [SavedStateHandle] keys used to pass opaque captured photo file names

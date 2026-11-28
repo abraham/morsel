@@ -36,6 +36,7 @@ import fyi.morsel.navigation.ReminderDestinationResolver
 import fyi.morsel.navigation.SettingsRoute
 import fyi.morsel.navigation.ShoppingListRoute
 import fyi.morsel.navigation.SignalsRoute
+import fyi.morsel.navigation.SyncSetupRoute
 import fyi.morsel.ui.capture.CaptureDestination
 import fyi.morsel.ui.common.SystemTimeChangedEffect
 import fyi.morsel.ui.editor.EditorDestination
@@ -51,6 +52,7 @@ import fyi.morsel.ui.settings.MealNotificationsDestination
 import fyi.morsel.ui.settings.SettingsDestination
 import fyi.morsel.ui.shopping.ShoppingListDestination
 import fyi.morsel.ui.signals.SignalsDestination
+import fyi.morsel.ui.sync.SyncSetupDestination
 import java.time.ZoneId
 
 @Composable
@@ -255,6 +257,11 @@ fun MorselApp(
                         launchSingleTop = true
                     }
                 },
+                onOpenDeviceSync = {
+                    navController.navigate(SyncSetupRoute()) {
+                        launchSingleTop = true
+                    }
+                },
                 onOpenWelcomeGuide = {
                     navController.navigate(OnboardingRoute(isReplay = true)) {
                         launchSingleTop = true
@@ -332,6 +339,18 @@ fun MorselApp(
         composable<LocationsSettingsRoute> {
             LocationsSettingsDestination(
                 dependencies = dependencies,
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable<SyncSetupRoute> {
+            SyncSetupDestination(
+                dependencies = dependencies,
+                onBackupRecoveryPhrase = { navController.popBackStack() },
+                onPairAnotherDevice = { navController.popBackStack() },
+                onJoinWithRecoveryPhrase = { navController.popBackStack() },
+                onJoinWithQrCode = { navController.popBackStack() },
+                onDone = { navController.popBackStack() },
                 onNavigateBack = { navController.popBackStack() }
             )
         }

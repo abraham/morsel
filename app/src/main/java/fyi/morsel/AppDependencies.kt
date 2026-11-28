@@ -41,6 +41,12 @@ import fyi.morsel.data.signals.NoOpSignalEventCollector
 import fyi.morsel.data.signals.SignalEventCollector
 import fyi.morsel.data.signals.SignalEventRepository
 import fyi.morsel.data.signals.SignalsPreferencesStore
+import fyi.morsel.data.sync.InMemorySyncPreferencesStore
+import fyi.morsel.data.sync.SyncEngine
+import fyi.morsel.data.sync.SyncPreferencesStore
+import fyi.morsel.data.sync.SyncScheduler
+import fyi.morsel.data.sync.SyncStorage
+import fyi.morsel.data.sync.SyncWebDavCredentials
 import java.time.Clock
 import kotlinx.coroutines.CoroutineScope
 
@@ -88,5 +94,11 @@ data class AppDependencies(
     val goalAiParser: GoalAiParser? = null,
     val mealBalanceAiParser: MealBalanceAiParser? = null,
     val aiDownloadScope: CoroutineScope? = null,
+    // Hidden in release builds until Phase 5.3; enabled in debug builds and sync UI tests.
+    val showDeviceSync: Boolean = false,
+    val syncPreferencesStore: SyncPreferencesStore = InMemorySyncPreferencesStore(),
+    val syncEngine: SyncEngine? = null,
+    val syncScheduler: SyncScheduler? = null,
+    val syncStorageFactory: ((SyncWebDavCredentials) -> SyncStorage)? = null,
     val clock: Clock = Clock.systemUTC()
 )

@@ -961,4 +961,64 @@
     <string name="calendar_week_plan_action">Plan week</string>
     <string name="plan_meal_open_week_planner">Plan a full week</string>
     <string name="plan_next_week_save_and_shop">Save &amp; build shopping list</string>
+
+    <!-- Device Sync (Phase 4.2) -->
+    <string name="settings_sync_title">Device sync</string>
+    <string name="settings_sync_summary_off">Off · Data stays on this device only</string>
+    <string name="settings_sync_summary_syncing">Syncing…</string>
+    <string name="settings_sync_summary_synced_just_now">Synced just now · %1$s</string>
+    <string name="settings_sync_summary_synced_minutes">Synced %1$d min ago · %2$s</string>
+    <string name="settings_sync_summary_synced_time">Synced %1$s · %2$s</string>
+    <plurals name="settings_sync_device_count">
+        <item quantity="one">%1$d device</item>
+        <item quantity="other">%1$d devices</item>
+    </plurals>
+    <plurals name="settings_sync_photos_pending">
+        <item quantity="one">Synced · %1$d photo waiting for Wi-Fi</item>
+        <item quantity="other">Synced · %1$d photos waiting for Wi-Fi</item>
+    </plurals>
+    <string name="settings_sync_error_connection">Sync paused · Check storage connection</string>
+    <string name="settings_sync_error_rekeyed">Sync vault was re-keyed · Pair again</string>
+    <string name="settings_sync_error_removed">This device was removed · Pair again</string>
+    <string name="settings_sync_error_update_required">Update Morsel to keep syncing</string>
+
+    <string name="sync_setup_title">Set up WebDAV sync</string>
+    <string name="sync_setup_intro">Sync your encrypted food log across your own devices using your WebDAV server—no Morsel account or server. We recommend creating a dedicated per-device app password.</string>
+    <string name="sync_setup_url_label">WebDAV folder URL</string>
+    <string name="sync_setup_url_placeholder">https://files.example.com/dav/morsel/</string>
+    <string name="sync_setup_username_label">Username</string>
+    <string name="sync_setup_password_label">Password or app token</string>
+    <string name="sync_setup_show_password_cd">Show password</string>
+    <string name="sync_setup_hide_password_cd">Hide password</string>
+    <string name="sync_setup_test_connection">Test connection</string>
+    <string name="sync_setup_testing_connection">Testing connection…</string>
+    <string name="sync_setup_error_https_required">HTTPS is required</string>
+    <string name="sync_setup_error_invalid_url">Enter a valid https:// WebDAV URL</string>
+    <string name="sync_setup_error_embedded_credentials">Remove username and password from the URL and enter them below</string>
+    <string name="sync_setup_error_certificate">Could not verify server certificate</string>
+    <string name="sync_setup_error_auth">Authentication failed</string>
+    <string name="sync_setup_error_not_found">WebDAV folder not found</string>
+    <string name="sync_setup_error_read_only">Folder is read-only</string>
+    <string name="sync_setup_error_redirect">Server redirected to a different address</string>
+    <string name="sync_setup_error_network">Could not reach server. Check your connection.</string>
+    <string name="sync_setup_error_server">Server returned an error. Try again later.</string>
+    <string name="sync_setup_error_create_failed">Could not create vault. Please try again.</string>
+
+    <string name="sync_setup_connected_title">Connected to %1$s</string>
+    <string name="sync_setup_create_ready_body">No existing Morsel sync vault was found in this folder. Create a new end-to-end encrypted vault to start syncing from this device.</string>
+    <string name="sync_setup_create_vault_action">Create encrypted vault</string>
+    <string name="sync_setup_creating_vault">Creating encrypted vault…</string>
+    <string name="sync_setup_change_server">Change server</string>
+
+    <string name="sync_setup_created_title">Encrypted vault created</string>
+    <string name="sync_setup_created_body">Your meals and photos are encrypted on this device before upload. Back up your 24-word recovery phrase so you can restore your vault if you lose this device.</string>
+    <string name="sync_setup_backup_phrase_action">Back up recovery phrase</string>
+    <string name="sync_setup_pair_device_action">Pair another device</string>
+    <string name="sync_setup_done_action">Done</string>
+
+    <string name="sync_setup_existing_title">Existing sync vault found</string>
+    <string name="sync_setup_existing_body">This folder already holds a Morsel vault (%1$s) on %2$s. To keep your data safe, Morsel won’t overwrite it—join this vault instead.</string>
+    <string name="sync_setup_existing_body_unknown">This folder already holds a Morsel vault on %1$s. To keep your data safe, Morsel won’t overwrite it—join this vault instead.</string>
+    <string name="sync_setup_join_with_phrase_action">Use recovery phrase</string>
+    <string name="sync_setup_join_with_qr_action">Scan QR code from another device</string>
 </resources>

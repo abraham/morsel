@@ -2,6 +2,7 @@ package fyi.morsel
 
 import android.app.KeyguardManager
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.os.Build
@@ -771,6 +772,11 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             goalAiParser = goalAiParser,
             mealBalanceAiParser = mealBalanceAiParser,
             aiDownloadScope = applicationScope,
+            showDeviceSync = (appContext.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0,
+            syncPreferencesStore = syncPreferencesStore,
+            syncEngine = dbGraph.syncEngine,
+            syncScheduler = syncScheduler,
+            syncStorageFactory = { credentials -> WebDavSyncStorage.create(credentials, syncHttpClient) },
             clock = clock
         )
     }
