@@ -3,6 +3,7 @@ package fyi.morsel
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
 import android.util.Log
 import coil3.ImageLoader
 import fyi.morsel.data.EncryptedStorage
@@ -81,6 +82,7 @@ import fyi.morsel.data.signals.SignalEventRepository
 import fyi.morsel.data.signals.SignalsPreferencesStore
 import fyi.morsel.data.sync.PersistentHlcClock
 import fyi.morsel.data.sync.SharedPreferencesSyncPreferencesStore
+import fyi.morsel.data.sync.SyncBlobTransferManager
 import fyi.morsel.data.sync.SyncKeyManager
 import fyi.morsel.data.sync.SyncPreferencesStore
 import fyi.morsel.data.sync.SyncProjector
@@ -128,7 +130,8 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
         val syncProjector: SyncProjector,
         val syncSeeder: SyncSeeder,
         val syncPublisher: SyncPublisher,
-        val syncPuller: SyncPuller
+        val syncPuller: SyncPuller,
+        val syncBlobTransferManager: SyncBlobTransferManager
     )
 
     private val databaseLock = Any()
@@ -151,7 +154,20 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             syncBucketStateDao = db.syncBucketStateDao(),
             hlcClock = syncHlcClock,
             isSyncEnabled = { syncPreferencesStore.preferences.value.enabled },
-            selfDeviceIdProvider = { syncKeyManager.withBundle { it.deviceId } }
+            selfDeviceIdProvider = { syncKeyManager.withBundle { it.deviceId } },
+            syncBlobQueueDao = db.syncBlobQueueDao()
+        )
+        val syncBlobTransferManager = SyncBlobTransferManager(
+            syncBlobQueueDao = db.syncBlobQueueDao(),
+            entryDao = db.entryDao(),
+            photoStore = photoStore,
+            preferencesStore = syncPreferencesStore,
+            transactionRunner = transactionRunner,
+            isNetworkMetered = {
+                val cm = appContext.getSystemService(ConnectivityManager::class.java)
+                cm?.isActiveNetworkMetered ?: true
+            },
+            clock = clock
         )
         val syncProjector = SyncProjector(
             syncRecordDao = db.syncRecordDao(),
@@ -233,7 +249,11 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
                     }
                 }
             },
-            syncRecordWriter = syncRecordWriter
+            syncRecordWriter = syncRecordWriter,
+            photoBlobIdResolver = { fileName ->
+                val keys = syncKeyManager.withBundle { it.deriveVaultKeys() } ?: return@EntryRepository null
+                keys.use { syncBlobTransferManager.computeBlobId(fileName, it) }
+            }
         )
         val drafts = EntryDraftRepository(
             entryDraftDao = db.entryDraftDao(),
@@ -313,7 +333,8 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             syncProjector = syncProjector,
             syncSeeder = syncSeeder,
             syncPublisher = syncPublisher,
-            syncPuller = syncPuller
+            syncPuller = syncPuller,
+            syncBlobTransferManager = syncBlobTransferManager
         )
     }
 

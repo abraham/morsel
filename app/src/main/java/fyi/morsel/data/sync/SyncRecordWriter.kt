@@ -9,6 +9,8 @@ import fyi.morsel.data.db.PhrasePlateOverrideEntity
 import fyi.morsel.data.db.PlannedEntryEntity
 import fyi.morsel.data.db.PlannedEntryItemEntity
 import fyi.morsel.data.db.SavedPlaceEntity
+import fyi.morsel.data.db.SyncBlobQueueDao
+import fyi.morsel.data.db.SyncBlobQueueEntity
 import fyi.morsel.data.db.SyncBucketStateDao
 import fyi.morsel.data.db.SyncBucketStateEntity
 import fyi.morsel.data.db.SyncRecordDao
@@ -30,7 +32,8 @@ class SyncRecordWriter(
     private val hlcClock: PersistentHlcClock,
     private val isSyncEnabled: () -> Boolean,
     private val selfDeviceIdProvider: () -> String?,
-    private val onLocalMutation: () -> Unit = {}
+    private val onLocalMutation: () -> Unit = {},
+    private val syncBlobQueueDao: SyncBlobQueueDao? = null
 ) {
     val isEnabled: Boolean
         get() = isSyncEnabled()
@@ -109,7 +112,7 @@ class SyncRecordWriter(
 
     suspend fun captureItemPhoto(photo: ItemPhotoEntity, itemUuid: String): Boolean {
         val blobId = photo.blobId ?: return false
-        return captureAliveRecord(
+        val captured = captureAliveRecord(
             entityType = SyncEntityType.ITEM_PHOTO.name,
             entityKey = photo.uuid
         ) { existing ->
@@ -122,6 +125,17 @@ class SyncRecordWriter(
                 )
             )
         }
+        if (captured && photo.fileName != null) {
+            syncBlobQueueDao?.insertIfAbsent(
+                SyncBlobQueueEntity(
+                    blobId = blobId,
+                    photoUuid = photo.uuid,
+                    direction = SyncBlobDirections.UPLOAD,
+                    state = SyncBlobStates.PENDING
+                )
+            )
+        }
+        return captured
     }
 
     suspend fun captureDeleteItemPhoto(photoUuid: String): Boolean =

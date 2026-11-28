@@ -49,6 +49,9 @@ class FakeSyncBlobQueueDao : SyncBlobQueueDao {
 
     override suspend fun getByBlobId(blobId: String): SyncBlobQueueEntity? = rows[blobId]
 
+    override suspend fun getByPhotoUuid(photoUuid: String): SyncBlobQueueEntity? =
+        rows.values.firstOrNull { it.photoUuid == photoUuid }
+
     override suspend fun getDue(direction: String, state: String, nowMillis: Long): List<SyncBlobQueueEntity> =
         rows.values
             .filter { it.direction == direction && it.state == state && it.nextRetryAt <= nowMillis }

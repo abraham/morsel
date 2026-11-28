@@ -10,6 +10,9 @@ interface SyncBlobQueueDao {
     @Query("SELECT * FROM sync_blob_queue WHERE blob_id = :blobId")
     suspend fun getByBlobId(blobId: String): SyncBlobQueueEntity?
 
+    @Query("SELECT * FROM sync_blob_queue WHERE photo_uuid = :photoUuid LIMIT 1")
+    suspend fun getByPhotoUuid(photoUuid: String): SyncBlobQueueEntity?
+
     @Query(
         "SELECT * FROM sync_blob_queue " +
             "WHERE direction = :direction AND state = :state AND next_retry_at <= :nowMillis " +
