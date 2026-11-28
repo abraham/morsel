@@ -22,11 +22,13 @@ import fyi.morsel.navigation.AiSettingsRoute
 import fyi.morsel.navigation.CaptureRoute
 import fyi.morsel.navigation.CapturedPhotosNavResult
 import fyi.morsel.navigation.EditorRoute
+import fyi.morsel.navigation.FoodSuggestionsSettingsRoute
 import fyi.morsel.navigation.GoalEditorRoute
 import fyi.morsel.navigation.GoalsRoute
 import fyi.morsel.navigation.LocationsSettingsRoute
 import fyi.morsel.navigation.LogHandoffViewModel
 import fyi.morsel.navigation.LogRoute
+import fyi.morsel.navigation.MealBalanceSettingsRoute
 import fyi.morsel.navigation.MealNotificationsRoute
 import fyi.morsel.navigation.OnboardingRoute
 import fyi.morsel.navigation.PlanMealRoute
@@ -53,7 +55,9 @@ import fyi.morsel.ui.onboarding.OnboardingDestination
 import fyi.morsel.ui.plan.PlanMealDestination
 import fyi.morsel.ui.plan.PlanNextWeekDestination
 import fyi.morsel.ui.settings.AiSettingsDestination
+import fyi.morsel.ui.settings.FoodSuggestionsSettingsDestination
 import fyi.morsel.ui.settings.LocationsSettingsDestination
+import fyi.morsel.ui.settings.MealBalanceSettingsDestination
 import fyi.morsel.ui.settings.MealNotificationsDestination
 import fyi.morsel.ui.settings.SettingsDestination
 import fyi.morsel.ui.shopping.ShoppingListDestination
@@ -267,6 +271,16 @@ fun MorselApp(
                         launchSingleTop = true
                     }
                 },
+                onOpenFoodSuggestions = {
+                    navController.navigate(FoodSuggestionsSettingsRoute) {
+                        launchSingleTop = true
+                    }
+                },
+                onOpenMealBalance = {
+                    navController.navigate(MealBalanceSettingsRoute) {
+                        launchSingleTop = true
+                    }
+                },
                 onOpenMealNotifications = {
                     navController.navigate(MealNotificationsRoute) {
                         launchSingleTop = true
@@ -358,6 +372,20 @@ fun MorselApp(
 
         composable<LocationsSettingsRoute> {
             LocationsSettingsDestination(
+                dependencies = dependencies,
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable<FoodSuggestionsSettingsRoute> {
+            FoodSuggestionsSettingsDestination(
+                dependencies = dependencies,
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable<MealBalanceSettingsRoute> {
+            MealBalanceSettingsDestination(
                 dependencies = dependencies,
                 onNavigateBack = { navController.popBackStack() }
             )

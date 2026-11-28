@@ -132,9 +132,10 @@ class UiStyleAccessibilityTest {
                         aiStatus = SettingsAiStatus.ReadyAuto,
                         activeGoalCount = 2,
                         bundledFoodSuggestionsEnabled = true,
-                        onBundledFoodSuggestionsChange = {},
                         onOpenGoals = {},
                         onOpenSignals = {},
+                        onOpenFoodSuggestions = {},
+                        onOpenMealBalance = {},
                         onOpenMealNotifications = {},
                         onOpenAiSettings = {},
                         onNavigateBack = {}

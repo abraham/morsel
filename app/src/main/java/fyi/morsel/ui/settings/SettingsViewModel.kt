@@ -19,7 +19,6 @@ import fyi.morsel.data.autocomplete.InMemoryAutocompletePreferencesStore
 import fyi.morsel.data.balance.InMemoryMealBalancePreferencesStore
 import fyi.morsel.data.balance.MealBalanceOverrideRepository
 import fyi.morsel.data.balance.MealBalancePreferencesStore
-import fyi.morsel.data.balance.PersonalPhraseOverride
 import fyi.morsel.data.goals.GoalRepository
 import fyi.morsel.data.location.InMemoryLocationPreferencesStore
 import fyi.morsel.data.location.LocationPreferencesStore
@@ -50,7 +49,7 @@ data class SettingsUiState(
     val activeGoalCount: Int = 0,
     val bundledFoodSuggestionsEnabled: Boolean = true,
     val mealBalanceHighlightsEnabled: Boolean = true,
-    val personalPlateRules: List<PersonalPhraseOverride> = emptyList(),
+    val personalPlateRuleCount: Int = 0,
     val savedPlaceCount: Int = 0,
     val locationsOfflineOnly: Boolean = false,
     val syncStatus: SettingsSyncStatus = SettingsSyncStatus.Disabled
@@ -102,14 +101,14 @@ class SettingsViewModel(
         combine(
             goalRepository?.observeActiveGoalCount() ?: flowOf(0),
             savedPlaceRepository?.observeSavedPlaces()?.map { it.size } ?: flowOf(0),
-            mealBalanceOverrideRepository?.observeOverrides()?.map { it.phraseOverrides } ?: flowOf(emptyList())
-        ) { activeGoals, savedPlaces, personalRules -> Triple(activeGoals, savedPlaces, personalRules) }
+            mealBalanceOverrideRepository?.observeOverrides()?.map { it.phraseOverrides.size } ?: flowOf(0)
+        ) { activeGoals, savedPlaces, personalRuleCount -> Triple(activeGoals, savedPlaces, personalRuleCount) }
     ) {
             (schedule, allowed, aiPrefs),
             downloadState,
             capability,
             prefsBundle,
-            (activeGoalCount, savedPlaceCount, personalPlateRules)
+            (activeGoalCount, savedPlaceCount, personalPlateRuleCount)
         ->
         SettingsUiState(
             enabledReminderCount = schedule.enabledCount,
@@ -123,7 +122,7 @@ class SettingsViewModel(
             activeGoalCount = activeGoalCount,
             bundledFoodSuggestionsEnabled = prefsBundle.autocomplete.bundledCatalogEnabled,
             mealBalanceHighlightsEnabled = prefsBundle.mealBalance.highlightsEnabled,
-            personalPlateRules = personalPlateRules,
+            personalPlateRuleCount = personalPlateRuleCount,
             savedPlaceCount = savedPlaceCount,
             locationsOfflineOnly = prefsBundle.osm.offlineOnly,
             syncStatus = resolveSyncStatus(
@@ -174,25 +173,6 @@ class SettingsViewModel(
 
     fun onNotificationsAllowedChanged(allowed: Boolean) {
         notificationsAllowed.value = allowed
-    }
-
-    fun onBundledFoodSuggestionsChanged(enabled: Boolean) {
-        viewModelScope.launch {
-            autocompletePreferencesStore.setBundledCatalogEnabled(enabled)
-        }
-    }
-
-    fun onMealBalanceHighlightsChanged(enabled: Boolean) {
-        viewModelScope.launch {
-            mealBalancePreferencesStore.setHighlightsEnabled(enabled)
-        }
-    }
-
-    fun onDeletePersonalPlateRule(rule: PersonalPhraseOverride) {
-        val repo = mealBalanceOverrideRepository ?: return
-        viewModelScope.launch {
-            repo.deletePhraseOverride(rule.normalizedPhrase)
-        }
     }
 
     companion object {
