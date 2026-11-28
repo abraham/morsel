@@ -17,6 +17,9 @@ import fyi.morsel.data.db.PlannedEntryItemEntity
 import fyi.morsel.data.goals.FakeGoalDao
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -247,6 +250,135 @@ class SyncProjectorCollisionsAndReferencesTest {
         assertEquals("hash-logged", loggedOverride!!.descriptionHash)
 
         assertMatchesReprojectFromScratch()
+    }
+
+    @Test
+    fun movingCanonicalEntryOutOfCollidedSlot_promotesRemainingMemberWithoutDuplicateItemUuidError() = runTest {
+        val t1 = Hlc(1000L, 0L, devA).encode()
+        val t2 = Hlc(2000L, 0L, devB).encode()
+        val t3Move = Hlc(3000L, 0L, devA).encode()
+
+        // Both entryA (canonical) and entryB collide in (2026-11-27, BREAKFAST); itemB lives on entryA's Room row.
+        mergeAndProject(
+            entryRecord(
+                entryA,
+                EntrySlot.BREAKFAST,
+                "2026-11-27",
+                1000L,
+                1000L,
+                null,
+                headerHlc = t1,
+                lifecycleHlc = t1
+            )
+        )
+        mergeAndProject(
+            entryRecord(
+                entryB,
+                EntrySlot.BREAKFAST,
+                "2026-11-27",
+                2000L,
+                2000L,
+                null,
+                headerHlc = t2,
+                lifecycleHlc = t2
+            )
+        )
+        mergeAndProject(itemRecord(itemA, entryA, "Oatmeal", position = 0, createdAt = 1000L, hlc = t1))
+        mergeAndProject(itemRecord(itemB, entryB, "Croissant", position = 0, createdAt = 2000L, hlc = t2))
+        assertEquals(1, entryDao.observeEntriesWithItemsAndPhotos().first().size)
+
+        // Now entryA moves to slotless (slot = null); entryB must take over BREAKFAST with itemB cleanly!
+        mergeAndProject(
+            entryRecord(entryA, null, "2026-11-27", 1000L, 1000L, null, headerHlc = t3Move, lifecycleHlc = t1)
+        )
+
+        val entries = entryDao.observeEntriesWithItemsAndPhotos().first().associateBy { it.entry.uuid }
+        assertEquals(2, entries.size)
+        assertNull(entries.getValue(entryA).entry.slot)
+        assertEquals(listOf("Oatmeal"), entries.getValue(entryA).items.map { it.item.description })
+        assertEquals(EntrySlot.BREAKFAST.name, entries.getValue(entryB).entry.slot)
+        assertEquals(listOf("Croissant"), entries.getValue(entryB).items.map { it.item.description })
+
+        assertMatchesReprojectFromScratch()
+    }
+
+    @Serializable
+    private data class ProjectionVectorFile(val protocolVersion: Int, val cases: List<ProjectionVectorCase>)
+
+    @Serializable
+    private data class ProjectionVectorCase(
+        val name: String,
+        val records: List<JsonObject>,
+        val expectedEntries: List<ExpectedProjectedEntry>,
+        val expectedPlans: List<ExpectedProjectedPlan>
+    )
+
+    @Serializable
+    private data class ExpectedProjectedEntry(
+        val uuid: String,
+        val slot: String?,
+        val localDate: String,
+        val locationLabel: String?,
+        val itemDescriptions: List<String>
+    )
+
+    @Serializable
+    private data class ExpectedProjectedPlan(
+        val uuid: String,
+        val plannedDate: String,
+        val slot: String,
+        val status: String,
+        val resolvedLoggedEntryUuid: String?,
+        val itemDescriptions: List<String>
+    )
+
+    @Test
+    fun goldenVectors_matchVisibilityAndCollisionProjections() = runTest {
+        val stream = checkNotNull(javaClass.classLoader?.getResourceAsStream("sync/vectors/projection.json")) {
+            "Missing sync/vectors/projection.json test resource"
+        }
+        val vectors = stream.bufferedReader(Charsets.UTF_8).use {
+            Json.decodeFromString<ProjectionVectorFile>(it.readText())
+        }
+        assertEquals(SyncKeyHierarchy.PROTOCOL_VERSION, vectors.protocolVersion)
+
+        for (case in vectors.cases) {
+            setUp()
+            for (recordJson in case.records) {
+                mergeAndProject(SyncRecord.fromJsonObject(recordJson))
+            }
+
+            val actualEntries = entryDao.observeEntriesWithItemsAndPhotos().first()
+                .sortedBy { it.entry.uuid }
+                .map { e ->
+                    ExpectedProjectedEntry(
+                        uuid = e.entry.uuid,
+                        slot = e.entry.slot,
+                        localDate = e.entry.localDate,
+                        locationLabel = e.entry.locationLabel,
+                        itemDescriptions = e.items.sortedBy { it.item.position }.map { it.item.description }
+                    )
+                }
+            val actualPlans = plannedEntryDao.observeAllPlannedEntries().first()
+                .sortedBy { it.plannedEntry.uuid }
+                .map { p ->
+                    val linkedUuid = p.plannedEntry.loggedEntryId?.let { id ->
+                        entryDao.getEntryWithItemsAndPhotos(id)?.entry?.uuid
+                    }
+                    ExpectedProjectedPlan(
+                        uuid = p.plannedEntry.uuid,
+                        plannedDate = p.plannedEntry.plannedDate,
+                        slot = p.plannedEntry.slot,
+                        status = p.plannedEntry.status,
+                        resolvedLoggedEntryUuid = linkedUuid,
+                        itemDescriptions = p.items.sortedBy { it.position }.map { it.description }
+                    )
+                }
+
+            assertEquals("${case.name}: entries", case.expectedEntries, actualEntries)
+            assertEquals("${case.name}: plans", case.expectedPlans, actualPlans)
+            assertMatchesReprojectFromScratch()
+        }
     }
 
     private suspend fun assertMatchesReprojectFromScratch() {

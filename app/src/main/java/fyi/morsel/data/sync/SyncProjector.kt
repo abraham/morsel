@@ -573,33 +573,61 @@ class SyncProjector(
 
         visibleItems.forEachIndexed { compactedPos, visibleItem ->
             val existingItemWithPhotos: ItemWithPhotos? = existingItemsByUuid[visibleItem.uuid]
-            val itemId = if (existingItemWithPhotos != null) {
-                entryDao.updateItem(
-                    visibleItem.payload.toEntity(
-                        uuid = visibleItem.uuid,
-                        entryId = entryId,
-                        updatedAt = visibleItem.updatedAt,
-                        position = compactedPos,
-                        id = existingItemWithPhotos.item.id
-                    )
-                )
-                existingItemWithPhotos.item.id
+            val relocatedItem = if (existingItemWithPhotos == null) {
+                entryDao.getItemByUuid(visibleItem.uuid)
             } else {
-                entryDao.insertItem(
-                    visibleItem.payload.toEntity(
-                        uuid = visibleItem.uuid,
-                        entryId = entryId,
-                        updatedAt = visibleItem.updatedAt,
-                        position = compactedPos
+                null
+            }
+            val itemId = when {
+                existingItemWithPhotos != null -> {
+                    entryDao.updateItem(
+                        visibleItem.payload.toEntity(
+                            uuid = visibleItem.uuid,
+                            entryId = entryId,
+                            updatedAt = visibleItem.updatedAt,
+                            position = compactedPos,
+                            id = existingItemWithPhotos.item.id
+                        )
                     )
-                )
+                    existingItemWithPhotos.item.id
+                }
+
+                relocatedItem != null -> {
+                    entryDao.updateItem(
+                        visibleItem.payload.toEntity(
+                            uuid = visibleItem.uuid,
+                            entryId = entryId,
+                            updatedAt = visibleItem.updatedAt,
+                            position = compactedPos,
+                            id = relocatedItem.id
+                        )
+                    )
+                    relocatedItem.id
+                }
+
+                else -> {
+                    entryDao.insertItem(
+                        visibleItem.payload.toEntity(
+                            uuid = visibleItem.uuid,
+                            entryId = entryId,
+                            updatedAt = visibleItem.updatedAt,
+                            position = compactedPos
+                        )
+                    )
+                }
             }
             projectedCount += 1
 
+            val currentPhotosForItem = existingItemWithPhotos?.photos
+                ?: if (relocatedItem != null) {
+                    entryDao.getAllPhotos().filter { it.itemId == itemId }
+                } else {
+                    emptyList()
+                }
             val photoResult = projectPhotosForItem(
                 itemUuid = visibleItem.uuid,
                 itemId = itemId,
-                existingPhotos = existingItemWithPhotos?.photos.orEmpty(),
+                existingPhotos = currentPhotosForItem,
                 preservedPhotoFiles = preservedPhotoFiles
             )
             projectedCount += photoResult.projectedCount
@@ -888,6 +916,7 @@ class SyncProjector(
         val toInsert = ArrayList<PlannedEntryItemEntity>()
         unionedItems.forEachIndexed { compactedPos, item ->
             val existingItem = existingItemsByUuid[item.uuid]
+                ?: plannedEntryDao.getPlannedEntryItemByUuid(item.uuid)
             if (existingItem != null) {
                 plannedEntryDao.updatePlannedEntryItem(
                     item.toEntity(

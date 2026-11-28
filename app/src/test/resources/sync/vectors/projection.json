@@ -1,0 +1,227 @@
+{
+  "protocolVersion": 1,
+  "cases": [
+    {
+      "name": "entry-slot-collision-and-plan-reference-through-non-canonical-member",
+      "records": [
+        {
+          "entityType": "ENTRY",
+          "entityKey": "550e8400-e29b-41d4-a716-446655440001",
+          "groups": {
+            "lifecycle": {
+              "hlc": "000001a2191e561e.00000000.123e4567-e89b-42d3-a456-426614174000",
+              "value": { "deleted": false }
+            },
+            "header": {
+              "hlc": "000001a2191e561e.00000000.123e4567-e89b-42d3-a456-426614174000",
+              "value": {
+                "slot": "BREAKFAST",
+                "consumedAt": 1795717748000,
+                "localDate": "2026-11-27",
+                "location": { "label": "Home", "source": "MANUAL" },
+                "createdAt": 1000
+              }
+            }
+          }
+        },
+        {
+          "entityType": "ENTRY",
+          "entityKey": "550e8400-e29b-41d4-a716-446655440002",
+          "groups": {
+            "lifecycle": {
+              "hlc": "000001a2191e561f.00000000.9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f",
+              "value": { "deleted": false }
+            },
+            "header": {
+              "hlc": "000001a2191e561f.00000000.9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f",
+              "value": {
+                "slot": "BREAKFAST",
+                "consumedAt": 1795717749000,
+                "localDate": "2026-11-27",
+                "location": { "label": "Tartine", "source": "MANUAL" },
+                "createdAt": 2000
+              }
+            }
+          }
+        },
+        {
+          "entityType": "ITEM",
+          "entityKey": "6ba7b810-9dad-41d1-80b4-00c04fd43001",
+          "groups": {
+            "lifecycle": {
+              "hlc": "000001a2191e561e.00000000.123e4567-e89b-42d3-a456-426614174000",
+              "value": { "deleted": false }
+            },
+            "fields": {
+              "hlc": "000001a2191e561e.00000000.123e4567-e89b-42d3-a456-426614174000",
+              "value": {
+                "entryUuid": "550e8400-e29b-41d4-a716-446655440001",
+                "position": 0,
+                "type": "FOOD",
+                "description": "Oatmeal",
+                "createdAt": 1000
+              }
+            }
+          }
+        },
+        {
+          "entityType": "ITEM",
+          "entityKey": "6ba7b810-9dad-41d1-80b4-00c04fd43002",
+          "groups": {
+            "lifecycle": {
+              "hlc": "000001a2191e561f.00000000.9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f",
+              "value": { "deleted": false }
+            },
+            "fields": {
+              "hlc": "000001a2191e561f.00000000.9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f",
+              "value": {
+                "entryUuid": "550e8400-e29b-41d4-a716-446655440002",
+                "position": 0,
+                "type": "FOOD",
+                "description": "Croissant",
+                "createdAt": 2000
+              }
+            }
+          }
+        },
+        {
+          "entityType": "PLANNED_ENTRY",
+          "entityKey": "9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e01",
+          "groups": {
+            "lifecycle": {
+              "hlc": "000001a2191e561e.00000000.123e4567-e89b-42d3-a456-426614174000",
+              "value": { "deleted": false }
+            },
+            "content": {
+              "hlc": "000001a2191e561e.00000000.123e4567-e89b-42d3-a456-426614174000",
+              "value": {
+                "plannedDate": "2026-11-27",
+                "slot": "BREAKFAST",
+                "items": [
+                  {
+                    "uuid": "11111111-2222-4333-8444-555555555501",
+                    "position": 0,
+                    "type": "FOOD",
+                    "description": "Oatmeal"
+                  }
+                ],
+                "createdAt": 900
+              }
+            },
+            "status": {
+              "hlc": "000001a2191e561e.00000000.123e4567-e89b-42d3-a456-426614174000",
+              "value": { "status": "PLANNED" }
+            }
+          }
+        },
+        {
+          "entityType": "PLANNED_ENTRY",
+          "entityKey": "9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e02",
+          "groups": {
+            "lifecycle": {
+              "hlc": "000001a2191e561f.00000000.9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f",
+              "value": { "deleted": false }
+            },
+            "content": {
+              "hlc": "000001a2191e561f.00000000.9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f",
+              "value": {
+                "plannedDate": "2026-11-27",
+                "slot": "BREAKFAST",
+                "items": [
+                  {
+                    "uuid": "11111111-2222-4333-8444-555555555502",
+                    "position": 0,
+                    "type": "DRINK",
+                    "description": "Coffee"
+                  }
+                ],
+                "createdAt": 1100
+              }
+            },
+            "status": {
+              "hlc": "000001a2191e561f.00000000.9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f",
+              "value": {
+                "status": "LOGGED",
+                "loggedEntryUuid": "550e8400-e29b-41d4-a716-446655440002",
+                "loggedAsPlanned": true
+              }
+            }
+          }
+        }
+      ],
+      "expectedEntries": [
+        {
+          "uuid": "550e8400-e29b-41d4-a716-446655440001",
+          "slot": "BREAKFAST",
+          "localDate": "2026-11-27",
+          "locationLabel": "Tartine",
+          "itemDescriptions": ["Oatmeal", "Croissant"]
+        }
+      ],
+      "expectedPlans": [
+        {
+          "uuid": "9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e01",
+          "plannedDate": "2026-11-27",
+          "slot": "BREAKFAST",
+          "status": "LOGGED",
+          "resolvedLoggedEntryUuid": "550e8400-e29b-41d4-a716-446655440001",
+          "itemDescriptions": ["Oatmeal", "Coffee"]
+        }
+      ]
+    },
+    {
+      "name": "deleted-entry-restored-by-newer-child-item-edit",
+      "records": [
+        {
+          "entityType": "ENTRY",
+          "entityKey": "550e8400-e29b-41d4-a716-446655440010",
+          "groups": {
+            "lifecycle": {
+              "hlc": "000001a2191e561f.00000000.123e4567-e89b-42d3-a456-426614174000",
+              "value": { "deleted": true }
+            },
+            "header": {
+              "hlc": "000001a2191e561e.00000000.123e4567-e89b-42d3-a456-426614174000",
+              "value": {
+                "slot": "LUNCH",
+                "consumedAt": 1795717748000,
+                "localDate": "2026-11-27",
+                "createdAt": 1000
+              }
+            }
+          }
+        },
+        {
+          "entityType": "ITEM",
+          "entityKey": "6ba7b810-9dad-41d1-80b4-00c04fd43010",
+          "groups": {
+            "lifecycle": {
+              "hlc": "000001a2191e561e.00000000.123e4567-e89b-42d3-a456-426614174000",
+              "value": { "deleted": false }
+            },
+            "fields": {
+              "hlc": "000001a2191e561f.00000000.9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f",
+              "value": {
+                "entryUuid": "550e8400-e29b-41d4-a716-446655440010",
+                "position": 0,
+                "type": "FOOD",
+                "description": "Restored soup",
+                "createdAt": 1000
+              }
+            }
+          }
+        }
+      ],
+      "expectedEntries": [
+        {
+          "uuid": "550e8400-e29b-41d4-a716-446655440010",
+          "slot": "LUNCH",
+          "localDate": "2026-11-27",
+          "locationLabel": null,
+          "itemDescriptions": ["Restored soup"]
+        }
+      ],
+      "expectedPlans": []
+    }
+  ]
+}
