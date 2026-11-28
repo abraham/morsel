@@ -16,6 +16,8 @@ internal fun SettingsDestination(
     onOpenGoals: () -> Unit,
     onOpenSignals: () -> Unit,
     onOpenLocations: () -> Unit,
+    onOpenFoodSuggestions: () -> Unit,
+    onOpenMealBalance: () -> Unit,
     onOpenMealNotifications: () -> Unit,
     onOpenAiSettings: () -> Unit,
     onOpenDeviceSync: () -> Unit,
@@ -59,22 +61,13 @@ internal fun SettingsDestination(
         savedPlaceCount = uiState.savedPlaceCount,
         locationsOfflineOnly = uiState.locationsOfflineOnly,
         bundledFoodSuggestionsEnabled = uiState.bundledFoodSuggestionsEnabled,
-        onBundledFoodSuggestionsChange = if (dependencies.foodAutocompleteRepository != null) {
-            viewModel::onBundledFoodSuggestionsChanged
-        } else {
-            null
-        },
         mealBalanceHighlightsEnabled = uiState.mealBalanceHighlightsEnabled,
-        onMealBalanceHighlightsChange = if (dependencies.mealBalanceEngine != null) {
-            viewModel::onMealBalanceHighlightsChanged
-        } else {
-            null
-        },
-        personalPlateRules = uiState.personalPlateRules,
-        onDeletePersonalPlateRule = viewModel::onDeletePersonalPlateRule,
+        personalPlateRuleCount = uiState.personalPlateRuleCount,
         onOpenGoals = if (dependencies.goalRepository != null) onOpenGoals else null,
         onOpenSignals = onOpenSignals,
         onOpenLocations = if (dependencies.savedPlaceRepository != null) onOpenLocations else null,
+        onOpenFoodSuggestions = if (dependencies.foodAutocompleteRepository != null) onOpenFoodSuggestions else null,
+        onOpenMealBalance = if (dependencies.mealBalanceEngine != null) onOpenMealBalance else null,
         onOpenMealNotifications = onOpenMealNotifications,
         onOpenAiSettings = onOpenAiSettings,
         syncStatus = uiState.syncStatus,

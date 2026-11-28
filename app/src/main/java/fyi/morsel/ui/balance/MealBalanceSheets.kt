@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -56,7 +55,6 @@ import fyi.morsel.data.balance.DayBalanceSummary
 import fyi.morsel.data.balance.ParseSource
 import fyi.morsel.data.balance.ParsedFoodSpan
 import fyi.morsel.data.balance.ParsedItemBalance
-import fyi.morsel.data.balance.PersonalPhraseOverride
 import fyi.morsel.data.balance.PlateCategory
 import fyi.morsel.data.balance.SlotBalanceStatus
 import fyi.morsel.data.balance.SlotBalanceSummary
@@ -840,84 +838,6 @@ fun HealthyEatingPlateAboutSheet(onDismiss: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(modifier = Modifier.height(12.dp))
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun PersonalPlateRulesSheet(
-    rules: List<PersonalPhraseOverride>,
-    onDeleteRule: (PersonalPhraseOverride) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val sheetState = rememberBottomSheetState(
-        SheetValue.Hidden,
-        setOf(SheetValue.Hidden, SheetValue.Expanded)
-    )
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                text = stringResource(R.string.settings_meal_balance_rules_sheet_title),
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.semantics { heading() }
-            )
-            if (rules.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.settings_meal_balance_rules_sheet_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
-                rules.forEach { rule ->
-                    val categoriesText = if (rule.categories.isEmpty()) {
-                        stringResource(R.string.settings_meal_balance_rules_ignored)
-                    } else {
-                        rule.categories.map { stringResource(it.labelRes()) }.joinToString(", ")
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = rule.displayPhrase,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = categoriesText,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        IconButton(
-                            onClick = { onDeleteRule(rule) },
-                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Close,
-                                contentDescription = stringResource(
-                                    R.string.settings_meal_balance_rules_delete_cd,
-                                    rule.displayPhrase
-                                )
-                            )
-                        }
-                    }
-                }
-            }
             Spacer(modifier = Modifier.height(12.dp))
         }
     }

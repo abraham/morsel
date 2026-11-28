@@ -1,31 +1,24 @@
 package fyi.morsel.ui.settings
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Place
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Place
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,17 +29,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fyi.morsel.R
-import fyi.morsel.data.balance.PersonalPhraseOverride
-import fyi.morsel.ui.balance.PersonalPlateRulesSheet
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.LegalDocument
 import fyi.morsel.ui.common.LegalDocumentSheet
-import fyi.morsel.ui.common.MaxContentWidth
 import fyi.morsel.ui.common.morselScaffoldWindowInsets
 import fyi.morsel.ui.theme.MorselPreviewLightDark
 import java.time.Instant
@@ -88,14 +76,13 @@ fun SettingsScreen(
     savedPlaceCount: Int = 0,
     locationsOfflineOnly: Boolean = false,
     bundledFoodSuggestionsEnabled: Boolean = true,
-    onBundledFoodSuggestionsChange: ((Boolean) -> Unit)? = null,
     mealBalanceHighlightsEnabled: Boolean = true,
-    onMealBalanceHighlightsChange: ((Boolean) -> Unit)? = null,
-    personalPlateRules: List<PersonalPhraseOverride> = emptyList(),
-    onDeletePersonalPlateRule: (PersonalPhraseOverride) -> Unit = {},
+    personalPlateRuleCount: Int = 0,
     onOpenGoals: (() -> Unit)? = null,
     onOpenSignals: () -> Unit = {},
     onOpenLocations: (() -> Unit)? = null,
+    onOpenFoodSuggestions: (() -> Unit)? = null,
+    onOpenMealBalance: (() -> Unit)? = null,
     syncStatus: SettingsSyncStatus = SettingsSyncStatus.Disabled,
     onOpenDeviceSync: (() -> Unit)? = null,
     onOpenWelcomeGuide: (() -> Unit)? = null
@@ -105,7 +92,6 @@ fun SettingsScreen(
     } else {
         pluralStringResource(R.plurals.settings_goals_active_count, activeGoalCount, activeGoalCount)
     }
-    var showPersonalPlateRulesSheet by rememberSaveable { mutableStateOf(false) }
     var activeLegalDocumentName by rememberSaveable { mutableStateOf<String?>(null) }
     val locationsSummaryText = when {
         savedPlaceCount == 0 && locationsOfflineOnly ->
@@ -129,12 +115,40 @@ fun SettingsScreen(
             savedPlaceCount
         )
     }
+    val foodSuggestionsSummaryText = stringResource(
+        if (bundledFoodSuggestionsEnabled) {
+            R.string.settings_food_suggestions_summary_on
+        } else {
+            R.string.settings_food_suggestions_summary_off
+        }
+    )
+    val mealBalanceBaseSummary = stringResource(
+        if (mealBalanceHighlightsEnabled) {
+            R.string.settings_meal_balance_row_summary_on
+        } else {
+            R.string.settings_meal_balance_row_summary_off
+        }
+    )
+    val mealBalanceSummaryText = if (personalPlateRuleCount > 0) {
+        val rulesText = pluralStringResource(
+            R.plurals.settings_meal_balance_rules_count,
+            personalPlateRuleCount,
+            personalPlateRuleCount
+        )
+        stringResource(
+            R.string.settings_meal_balance_row_summary_with_rules,
+            mealBalanceBaseSummary,
+            rulesText
+        )
+    } else {
+        mealBalanceBaseSummary
+    }
     val signalsSummaryText = if (signalsActionCollectionEnabled) {
         stringResource(R.string.settings_signals_summary)
     } else {
         stringResource(R.string.settings_signals_summary_paused)
     }
-    val summaryText = when {
+    val reminderSummaryText = when {
         enabledReminderCount == 0 -> stringResource(R.string.settings_meal_notifications_off)
 
         notificationsBlocked -> stringResource(R.string.settings_meal_notifications_blocked)
@@ -206,15 +220,22 @@ fun SettingsScreen(
             stringResource(R.string.settings_sync_error_update_required) to true
     }
 
+    val hasLoggingAndBalanceItems = onOpenFoodSuggestions != null ||
+        onOpenMealBalance != null ||
+        onOpenLocations != null
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.surface,
         contentWindowInsets = morselScaffoldWindowInsets(),
         topBar = {
-            TopAppBar(
+            CenterAlignedTopAppBar(
                 title = {
                     Text(
                         text = stringResource(R.string.settings_title),
-                        style = MaterialTheme.typography.titleLarge
+                        style = MaterialTheme.typography.titleLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 },
                 navigationIcon = {
@@ -224,7 +245,10 @@ fun SettingsScreen(
                             contentDescription = stringResource(R.string.action_navigate_back)
                         )
                     }
-                }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface
+                )
             )
         }
     ) { innerPadding ->
@@ -232,281 +256,167 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .verticalScroll(rememberScrollState())
+                .padding(top = 8.dp, bottom = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(24.dp)
         ) {
-            if (onOpenGoals != null) {
-                SettingsRow(
-                    title = stringResource(R.string.settings_goals_title),
-                    summary = goalsSummaryText,
+            SettingsSectionGroup(
+                title = stringResource(R.string.settings_section_habits_reminders)
+            ) {
+                if (onOpenGoals != null) {
+                    SettingsNavigationRow(
+                        title = stringResource(R.string.settings_goals_title),
+                        summary = goalsSummaryText,
+                        isErrorSummary = false,
+                        icon = {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_target),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        },
+                        onClick = onOpenGoals
+                    )
+                }
+                SettingsNavigationRow(
+                    title = stringResource(R.string.settings_signals_title),
+                    summary = signalsSummaryText,
                     isErrorSummary = false,
                     icon = {
                         Icon(
-                            painter = painterResource(R.drawable.ic_target),
+                            painter = painterResource(R.drawable.ic_signals),
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            tint = MaterialTheme.colorScheme.onSurface
                         )
                     },
-                    onClick = onOpenGoals
+                    onClick = onOpenSignals
                 )
-                HorizontalDivider(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = MaxContentWidth)
-                        .padding(horizontal = 16.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant
+                SettingsNavigationRow(
+                    title = stringResource(R.string.settings_meal_notifications_title),
+                    summary = reminderSummaryText,
+                    isErrorSummary = notificationsBlocked && enabledReminderCount > 0,
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Outlined.Notifications,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    },
+                    onClick = onOpenMealNotifications
                 )
             }
-            SettingsRow(
-                title = stringResource(R.string.settings_signals_title),
-                summary = signalsSummaryText,
-                isErrorSummary = false,
-                icon = {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_signals),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                },
-                onClick = onOpenSignals
-            )
-            if (onOpenLocations != null) {
-                HorizontalDivider(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = MaxContentWidth)
-                        .padding(horizontal = 16.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant
-                )
-                SettingsRow(
-                    title = stringResource(R.string.settings_locations_title),
-                    summary = locationsSummaryText,
+
+            if (hasLoggingAndBalanceItems) {
+                SettingsSectionGroup(
+                    title = stringResource(R.string.settings_section_logging_balance)
+                ) {
+                    if (onOpenFoodSuggestions != null) {
+                        SettingsNavigationRow(
+                            title = stringResource(R.string.settings_food_suggestions_title),
+                            summary = foodSuggestionsSummaryText,
+                            isErrorSummary = false,
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.Search,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            },
+                            onClick = onOpenFoodSuggestions
+                        )
+                    }
+                    if (onOpenMealBalance != null) {
+                        SettingsNavigationRow(
+                            title = stringResource(R.string.settings_meal_balance_row_title),
+                            summary = mealBalanceSummaryText,
+                            isErrorSummary = false,
+                            icon = {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_food),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            },
+                            onClick = onOpenMealBalance
+                        )
+                    }
+                    if (onOpenLocations != null) {
+                        SettingsNavigationRow(
+                            title = stringResource(R.string.settings_locations_title),
+                            summary = locationsSummaryText,
+                            isErrorSummary = false,
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.Place,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            },
+                            onClick = onOpenLocations
+                        )
+                    }
+                }
+            }
+
+            SettingsSectionGroup(
+                title = stringResource(R.string.settings_section_ai_sync)
+            ) {
+                SettingsNavigationRow(
+                    title = stringResource(R.string.settings_ai_title),
+                    summary = aiSummaryText,
                     isErrorSummary = false,
                     icon = {
                         Icon(
-                            imageVector = Icons.Filled.Place,
+                            painter = painterResource(R.drawable.ic_sparkle),
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            tint = MaterialTheme.colorScheme.onSurface
                         )
                     },
-                    onClick = onOpenLocations
+                    onClick = onOpenAiSettings
                 )
-            }
-            HorizontalDivider(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = MaxContentWidth)
-                    .padding(horizontal = 16.dp),
-                color = MaterialTheme.colorScheme.outlineVariant
-            )
-            SettingsRow(
-                title = stringResource(R.string.settings_meal_notifications_title),
-                summary = summaryText,
-                isErrorSummary = notificationsBlocked && enabledReminderCount > 0,
-                icon = {
-                    Icon(
-                        imageVector = Icons.Filled.Notifications,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                if (onOpenDeviceSync != null) {
+                    SettingsNavigationRow(
+                        title = stringResource(R.string.settings_sync_title),
+                        summary = syncSummaryText,
+                        isErrorSummary = syncIsError,
+                        icon = {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_sync),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        },
+                        onClick = onOpenDeviceSync
                     )
-                },
-                onClick = onOpenMealNotifications
-            )
-            HorizontalDivider(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = MaxContentWidth)
-                    .padding(horizontal = 16.dp),
-                color = MaterialTheme.colorScheme.outlineVariant
-            )
-            SettingsRow(
-                title = stringResource(R.string.settings_ai_title),
-                summary = aiSummaryText,
-                isErrorSummary = false,
-                icon = {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_sparkle),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                },
-                onClick = onOpenAiSettings
-            )
-            if (onOpenDeviceSync != null) {
-                HorizontalDivider(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = MaxContentWidth)
-                        .padding(horizontal = 16.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant
-                )
-                SettingsRow(
-                    title = stringResource(R.string.settings_sync_title),
-                    summary = syncSummaryText,
-                    isErrorSummary = syncIsError,
-                    icon = {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_sync),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    },
-                    onClick = onOpenDeviceSync
-                )
+                }
             }
-            if (onBundledFoodSuggestionsChange != null) {
-                HorizontalDivider(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = MaxContentWidth)
-                        .padding(horizontal = 16.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant
-                )
-                SettingsToggleRow(
-                    title = stringResource(R.string.settings_autocomplete_title),
-                    summary = stringResource(
-                        if (bundledFoodSuggestionsEnabled) {
-                            R.string.settings_autocomplete_summary_on
-                        } else {
-                            R.string.settings_autocomplete_summary_off
-                        }
-                    ),
-                    checked = bundledFoodSuggestionsEnabled,
-                    icon = {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_food),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    },
-                    onCheckedChange = onBundledFoodSuggestionsChange
-                )
-            }
-            if (onMealBalanceHighlightsChange != null) {
-                HorizontalDivider(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = MaxContentWidth)
-                        .padding(horizontal = 16.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant
-                )
-                SettingsToggleRow(
-                    title = stringResource(R.string.settings_meal_balance_title),
-                    summary = stringResource(
-                        if (mealBalanceHighlightsEnabled) {
-                            R.string.settings_meal_balance_summary_on
-                        } else {
-                            R.string.settings_meal_balance_summary_off
-                        }
-                    ),
-                    checked = mealBalanceHighlightsEnabled,
-                    icon = {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_food),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    },
-                    onCheckedChange = onMealBalanceHighlightsChange
-                )
-            }
-            if (personalPlateRules.isNotEmpty()) {
-                HorizontalDivider(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = MaxContentWidth)
-                        .padding(horizontal = 16.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant
-                )
-                SettingsRow(
-                    title = stringResource(R.string.settings_meal_balance_rules_title),
-                    summary = pluralStringResource(
-                        R.plurals.settings_meal_balance_rules_count,
-                        personalPlateRules.size,
-                        personalPlateRules.size
-                    ),
-                    isErrorSummary = false,
-                    icon = {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_food),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    },
-                    onClick = { showPersonalPlateRulesSheet = true }
-                )
-            }
+
             if (onOpenWelcomeGuide != null) {
-                HorizontalDivider(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = MaxContentWidth)
-                        .padding(horizontal = 16.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant
-                )
-                SettingsRow(
-                    title = stringResource(R.string.settings_welcome_guide_title),
-                    summary = stringResource(R.string.settings_welcome_guide_summary),
-                    isErrorSummary = false,
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Filled.Info,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    },
-                    onClick = onOpenWelcomeGuide
-                )
+                SettingsSectionGroup(
+                    title = stringResource(R.string.settings_section_more_info)
+                ) {
+                    SettingsNavigationRow(
+                        title = stringResource(R.string.settings_welcome_guide_title),
+                        summary = stringResource(R.string.settings_welcome_guide_summary),
+                        isErrorSummary = false,
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Outlined.Info,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        },
+                        onClick = onOpenWelcomeGuide
+                    )
+                }
             }
-            HorizontalDivider(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = MaxContentWidth)
-                    .padding(horizontal = 16.dp),
-                color = MaterialTheme.colorScheme.outlineVariant
-            )
-            SettingsRow(
-                title = stringResource(R.string.legal_privacy_policy_title),
-                summary = stringResource(R.string.legal_privacy_policy_summary),
-                isErrorSummary = false,
-                icon = {
-                    Icon(
-                        imageVector = Icons.Filled.Lock,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                },
-                onClick = { activeLegalDocumentName = LegalDocument.PRIVACY_POLICY.name }
-            )
-            HorizontalDivider(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = MaxContentWidth)
-                    .padding(horizontal = 16.dp),
-                color = MaterialTheme.colorScheme.outlineVariant
-            )
-            SettingsRow(
-                title = stringResource(R.string.legal_terms_of_service_title),
-                summary = stringResource(R.string.legal_terms_of_service_summary),
-                isErrorSummary = false,
-                icon = {
-                    Icon(
-                        imageVector = Icons.Filled.Info,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                },
-                onClick = { activeLegalDocumentName = LegalDocument.TERMS_OF_SERVICE.name }
+
+            SettingsLegalFooter(
+                onOpenPrivacyPolicy = { activeLegalDocumentName = LegalDocument.PRIVACY_POLICY.name },
+                onOpenTermsOfService = { activeLegalDocumentName = LegalDocument.TERMS_OF_SERVICE.name }
             )
         }
-    }
-
-    if (showPersonalPlateRulesSheet) {
-        PersonalPlateRulesSheet(
-            rules = personalPlateRules,
-            onDeleteRule = onDeletePersonalPlateRule,
-            onDismiss = { showPersonalPlateRulesSheet = false }
-        )
     }
 
     val activeLegalDocument = activeLegalDocumentName?.let { name ->
@@ -520,96 +430,6 @@ fun SettingsScreen(
     }
 }
 
-@Composable
-private fun SettingsToggleRow(
-    title: String,
-    summary: String,
-    checked: Boolean,
-    icon: @Composable () -> Unit,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .widthIn(max = MaxContentWidth)
-            .defaultMinSize(minHeight = 64.dp)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        icon()
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = summary,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            modifier = Modifier
-                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                .semantics { contentDescription = title }
-        )
-    }
-}
-
-@Composable
-private fun SettingsRow(
-    title: String,
-    summary: String,
-    isErrorSummary: Boolean,
-    icon: @Composable () -> Unit,
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .widthIn(max = MaxContentWidth)
-            .defaultMinSize(minHeight = 64.dp)
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics(mergeDescendants = true) {}
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        icon()
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = summary,
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (isErrorSummary) {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                }
-            )
-        }
-        Icon(
-            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-}
-
 @MorselPreviewLightDark
 @Composable
 private fun SettingsScreenPreview() {
@@ -617,8 +437,18 @@ private fun SettingsScreenPreview() {
         enabledReminderCount = 2,
         notificationsBlocked = false,
         aiStatus = SettingsAiStatus.ReadyAuto,
+        activeGoalCount = 2,
+        savedPlaceCount = 3,
+        personalPlateRuleCount = 1,
+        onOpenGoals = {},
+        onOpenSignals = {},
+        onOpenLocations = {},
+        onOpenFoodSuggestions = {},
+        onOpenMealBalance = {},
         onOpenMealNotifications = {},
         onOpenAiSettings = {},
+        onOpenDeviceSync = {},
+        onOpenWelcomeGuide = {},
         onNavigateBack = {}
     )
 }

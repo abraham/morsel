@@ -1,5 +1,7 @@
 package fyi.morsel.ui.settings
 
+import fyi.morsel.data.MutableClock
+import fyi.morsel.data.RecordingTransactionRunner
 import fyi.morsel.data.ai.AiPreferences
 import fyi.morsel.data.ai.GemmaModelArtifact
 import fyi.morsel.data.ai.GemmaModelDownloader
@@ -13,13 +15,19 @@ import fyi.morsel.data.ai.NpuVendor
 import fyi.morsel.data.ai.SystemDownloadProgress
 import fyi.morsel.data.ai.SystemDownloadStatus
 import fyi.morsel.data.ai.UnsupportedReason
+import fyi.morsel.data.autocomplete.InMemoryAutocompletePreferencesStore
+import fyi.morsel.data.balance.FakeMealBalanceDao
 import fyi.morsel.data.balance.InMemoryMealBalancePreferencesStore
+import fyi.morsel.data.balance.MealBalanceOverrideRepository
+import fyi.morsel.data.balance.PlateCategory
 import fyi.morsel.data.notifications.InMemoryMealReminderStore
 import fyi.morsel.data.notifications.MealReminderSlot
 import fyi.morsel.data.signals.InMemorySignalsPreferencesStore
 import fyi.morsel.ui.MainDispatcherRule
 import java.io.File
 import java.security.MessageDigest
+import java.time.Instant
+import java.time.ZoneOffset
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -46,7 +54,10 @@ class SettingsViewModelTest {
         reminderStore.setEnabled(MealReminderSlot.BREAKFAST, true)
         reminderStore.setEnabled(MealReminderSlot.DINNER, true)
         val signalsStore = InMemorySignalsPreferencesStore()
+        val autocompleteStore = InMemoryAutocompletePreferencesStore()
         val balancePrefsStore = InMemoryMealBalancePreferencesStore()
+        val clock = MutableClock(Instant.parse("2026-11-23T12:00:00Z"), ZoneOffset.UTC)
+        val overrideRepo = MealBalanceOverrideRepository(FakeMealBalanceDao(), RecordingTransactionRunner(), clock)
 
         val viewModel = SettingsViewModel(
             mealReminderStore = reminderStore,
@@ -58,7 +69,9 @@ class SettingsViewModelTest {
             downloader = null,
             initialNotificationsAllowed = false,
             signalsPreferencesStore = signalsStore,
-            mealBalancePreferencesStore = balancePrefsStore
+            autocompletePreferencesStore = autocompleteStore,
+            mealBalancePreferencesStore = balancePrefsStore,
+            mealBalanceOverrideRepository = overrideRepo
         )
         val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect {}
@@ -69,12 +82,17 @@ class SettingsViewModelTest {
         assertTrue(viewModel.uiState.value.notificationsBlocked)
         assertEquals(SettingsAiStatus.Unavailable, viewModel.uiState.value.aiStatus)
         assertTrue(viewModel.uiState.value.signalsActionCollectionEnabled)
+        assertTrue(viewModel.uiState.value.bundledFoodSuggestionsEnabled)
         assertTrue(viewModel.uiState.value.mealBalanceHighlightsEnabled)
+        assertEquals(0, viewModel.uiState.value.personalPlateRuleCount)
 
-        viewModel.onMealBalanceHighlightsChanged(false)
+        autocompleteStore.setBundledCatalogEnabled(false)
+        balancePrefsStore.setHighlightsEnabled(false)
+        overrideRepo.savePhraseOverride("Sourdough toast", listOf(PlateCategory.WHOLE_GRAINS))
         advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.bundledFoodSuggestionsEnabled)
         assertFalse(viewModel.uiState.value.mealBalanceHighlightsEnabled)
-        assertFalse(balancePrefsStore.preferences.value.highlightsEnabled)
+        assertEquals(1, viewModel.uiState.value.personalPlateRuleCount)
 
         signalsStore.setActionCollectionEnabled(false)
         advanceUntilIdle()

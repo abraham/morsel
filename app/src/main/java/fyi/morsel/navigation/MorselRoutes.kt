@@ -71,6 +71,12 @@ data object AiSettingsRoute
 @Serializable
 data object LocationsSettingsRoute
 
+@Serializable
+data object FoodSuggestionsSettingsRoute
+
+@Serializable
+data object MealBalanceSettingsRoute
+
 @Keep
 @Serializable
 enum class SyncSetupMode {
