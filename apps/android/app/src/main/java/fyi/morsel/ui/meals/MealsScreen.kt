@@ -234,6 +234,7 @@ fun MealsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f)
+                                .padding(bottom = 88.dp)
                         )
                     }
 
@@ -246,6 +247,7 @@ fun MealsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f)
+                                .padding(bottom = 88.dp)
                         )
                     }
 
