@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -103,8 +105,8 @@ class MealsScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("Favorites").assertIsDisplayed()
-        composeRule.onNodeWithText("Most logged").assertIsDisplayed()
+        composeRule.onNode(hasText("Favorites") and isHeading()).assertIsDisplayed()
+        composeRule.onNode(hasText("Most logged") and isHeading()).assertIsDisplayed()
         composeRule.onNodeWithText("Salmon bowl").assertIsDisplayed()
         composeRule.onNodeWithText("Grilled salmon and broccoli").assertIsDisplayed()
         composeRule.onNodeWithText("×7").assertIsDisplayed()

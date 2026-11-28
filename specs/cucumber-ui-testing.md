@@ -56,11 +56,7 @@ morsel/
 └── apps/android/app/src/androidTest/java/fyi/morsel/ui/cucumber/
     ├── MorselCucumberOptions.kt                     # @CucumberOptions(features = ["features"], glue = ["fyi.morsel.ui.cucumber"])
     ├── CucumberComposeHarness.kt                    # @WithJunitRule ComposeTestRule + per-scenario in-memory AppDependencies
-    ├── NavigationSteps.kt                           # App-level navigation step bindings
-    ├── LoggingSteps.kt                              # Log timeline, Editor, delete/undo, and filter bindings
-    ├── MealsSteps.kt                                # Meals, star/favorite, naming, and quick-pick bindings
-    ├── PlanningSteps.kt                             # Plan meal, weekly planning, and Shopping list bindings
-    └── GoalsAndOnboardingSteps.kt                   # Onboarding, Goals, and Signals bindings
+    └── CommonSteps.kt                               # Generic UI interaction, visibility, lifecycle, and seeding steps
 ```
 
 ### 3.2 Mounting Root `features/` in `apps/android/`
@@ -83,7 +79,7 @@ morsel/
 
 - **Concise, portable Gherkin:** Keep each scenario under ~10 steps (`Given` / `When` / `Then`), avoid `Scenario Outline` data tables, and keep wording free of platform jargon so future clients can implement the same steps cleanly.
 - **Accessibility-first selectors:** Client step definitions MUST locate UI elements via visible text, accessibility labels (`contentDescription`), or semantic roles rather than brittle test tags.
-- **Reusable step vocabulary:** Share common domain steps (such as switching primary sections or opening Settings) across features instead of repeating low-level interaction steps.
+- **Generic, reusable step vocabulary:** Prefer generic UI interaction, visibility, and lifecycle steps (`When I tap {string}`, `When I enter {string} into {string}`, `Then I see {string}`) shared across all features rather than creating feature-specific step classes for every screen.
 - **Code quality invariants:** All Android glue code under `ui/cucumber/` MUST pass Spotless, `detektDebugAndroidTest`, `lintDebug`, and `verifyFileModularity` (keep each step file under ~250 lines).
 
 ---
