@@ -30,6 +30,7 @@ import fyi.morsel.data.goals.GoalRepository
 import fyi.morsel.data.location.DeviceLocationProvider
 import fyi.morsel.data.location.InMemoryLocationPreferencesStore
 import fyi.morsel.data.location.LocationPreferencesStore
+import fyi.morsel.data.meals.SavedMealRepository
 import fyi.morsel.data.notifications.InMemoryMealReminderStore
 import fyi.morsel.data.notifications.MealReminderScheduler
 import fyi.morsel.data.notifications.MealReminderStore
@@ -67,6 +68,7 @@ data class AppDependencies(
     val entryRepository: EntryRepository,
     val entryDraftRepository: EntryDraftRepository? = null,
     val savedPlaceRepository: SavedPlaceRepository? = null,
+    val savedMealRepository: SavedMealRepository? = null,
     val plannedEntryRepository: PlannedEntryRepository? = null,
     val signalEventRepository: SignalEventRepository? = null,
     val shoppingListRepository: ShoppingListRepository? = null,

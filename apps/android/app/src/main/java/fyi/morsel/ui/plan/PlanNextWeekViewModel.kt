@@ -34,6 +34,8 @@ import fyi.morsel.data.balance.MealBalanceOverrideRepository
 import fyi.morsel.data.balance.MealBalancePreferencesStore
 import fyi.morsel.data.balance.SlotBalanceSummary
 import fyi.morsel.data.balance.StoredMealBalanceOverrides
+import fyi.morsel.data.meals.SavedMealQuickPickRanker
+import fyi.morsel.data.meals.SavedMealRepository
 import fyi.morsel.data.notifications.InMemoryMealReminderStore
 import fyi.morsel.data.notifications.MealReminderStore
 import java.time.Clock
@@ -125,6 +127,7 @@ class PlanNextWeekViewModel(
     private val mealBalanceEngine: MealBalanceEngine? = null,
     private val mealBalancePreferencesStore: MealBalancePreferencesStore = InMemoryMealBalancePreferencesStore(),
     private val mealBalanceOverrideRepository: MealBalanceOverrideRepository? = null,
+    private val savedMealRepository: SavedMealRepository? = null,
     private val clock: Clock = Clock.systemUTC(),
     private val zoneId: ZoneId = ZoneId.systemDefault(),
     private val locale: Locale = Locale.getDefault(),
@@ -387,7 +390,11 @@ class PlanNextWeekViewModel(
     }
 
     fun buildAutocompleteInsertText(currentText: String, suggestion: FoodAutocompleteSuggestion): String =
-        ActiveClauseParser.parse(currentText).buildInsertText(suggestion.displayText)
+        if (suggestion.insertText.isNotBlank()) {
+            suggestion.insertText
+        } else {
+            ActiveClauseParser.parse(currentText).buildInsertText(suggestion.displayText)
+        }
 
     fun save(openShoppingList: Boolean = false) {
         val state = _uiState.value
@@ -431,13 +438,26 @@ class PlanNextWeekViewModel(
                     fyi.morsel.data.notifications.MealReminderSlot.fromEntrySlot(slot)
                 ).time
             }
-            val recent = try {
+            val rawRecent = try {
                 plannedEntryRepository.getRecentMealSuggestions(zoneId = zoneId)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 emptyList()
             }
+            val savedSummaries = try {
+                savedMealRepository?.observeMealSummaries()?.first().orEmpty()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+            val recent = SavedMealQuickPickRanker.mergeForPlanning(
+                summaries = savedSummaries,
+                recentSuggestions = rawRecent,
+                activeSlot = null,
+                limit = 16
+            )
             val queryStartDate = currentWeekStart.minusWeeks(2)
             val queryEndDate = maxWeekStart.plusDays(6)
 
@@ -640,6 +660,7 @@ class PlanNextWeekViewModel(
             mealBalanceEngine: MealBalanceEngine?,
             mealBalancePreferencesStore: MealBalancePreferencesStore,
             mealBalanceOverrideRepository: MealBalanceOverrideRepository?,
+            savedMealRepository: SavedMealRepository? = null,
             clock: Clock,
             zoneId: ZoneId,
             locale: Locale
@@ -654,6 +675,7 @@ class PlanNextWeekViewModel(
                     mealBalanceEngine = mealBalanceEngine,
                     mealBalancePreferencesStore = mealBalancePreferencesStore,
                     mealBalanceOverrideRepository = mealBalanceOverrideRepository,
+                    savedMealRepository = savedMealRepository,
                     clock = clock,
                     zoneId = zoneId,
                     locale = locale

@@ -34,11 +34,18 @@ internal fun EditorDestination(
     onNavigateBack: () -> Unit
 ) {
     val locale = LocalLocale.current.platformLocale
+    val mealPrefill = remember(route.entryId, route.plannedEntryId, route.savedMealId) {
+        if (route.entryId == null && route.plannedEntryId == null && route.savedMealId == null) {
+            handoffViewModel.consumeMealPrefill()
+        } else {
+            null
+        }
+    }
     val viewModel: EditorViewModel = viewModel(
         factory = EditorViewModel.factory(
             entryId = route.entryId,
             initialItemType = route.initialItemType,
-            initialSlot = route.initialSlot,
+            initialSlot = route.initialSlot ?: mealPrefill?.defaultSlot,
             startWithNewItem = route.startWithNewItem,
             entryRepository = dependencies.entryRepository,
             entryDraftRepository = dependencies.entryDraftRepository,
@@ -57,7 +64,11 @@ internal fun EditorDestination(
             mealBalanceEngine = dependencies.mealBalanceEngine,
             mealBalancePreferencesStore = dependencies.mealBalancePreferencesStore,
             mealBalanceOverrideRepository = dependencies.mealBalanceOverrideRepository,
-            syncEngine = dependencies.syncEngine
+            syncEngine = dependencies.syncEngine,
+            savedMealRepository = dependencies.savedMealRepository,
+            savedMealId = route.savedMealId,
+            prefillDescription = mealPrefill?.description,
+            prefillPreparation = mealPrefill?.defaultPreparation
         )
     )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -109,6 +120,7 @@ internal fun EditorDestination(
             onDescriptionChange = { index, text -> viewModel.onDescriptionChange(text, itemIndex = index) },
             onItemFocusChanged = viewModel::onItemFocusChanged,
             onSelectAutocompleteSuggestion = viewModel::onSelectAutocompleteSuggestion,
+            onSelectSavedMeal = viewModel::onSelectSavedMeal,
             onConsumedAtChange = viewModel::onConsumedAtChange,
             onAddFromCamera = { itemIndex, remainingSlots ->
                 val targetType = uiState.items.getOrNull(itemIndex)?.itemType ?: ItemType.FOOD

@@ -913,6 +913,49 @@ class MorselDatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun migrate9To10_createsSavedMealsTableAndUniqueIndices() {
+        val migrationDbName = "migration-9-to-10-${UUID.randomUUID()}.db"
+        try {
+            migrationHelper.createDatabase(migrationDbName, 9).apply {
+                execSQL(
+                    "INSERT INTO entries (id, uuid, slot, consumed_at, local_date, created_at, updated_at) " +
+                        "VALUES (10, '00000000-0000-4000-8000-000000000010', 'LUNCH', 1000, '2026-11-28', 1001, 1002)"
+                )
+                close()
+            }
+
+            val migrated = migrationHelper.runMigrationsAndValidate(
+                migrationDbName,
+                10,
+                true,
+                MorselDatabaseMigrations.MIGRATION_9_10
+            )
+            val indices = indexNames(migrated, "saved_meals")
+            assertTrue("idx_saved_meals_uuid" in indices)
+            assertTrue("idx_saved_meals_normalized_key" in indices)
+            assertTrue("idx_saved_meals_updated_at" in indices)
+
+            migrated.execSQL(
+                "INSERT INTO saved_meals (uuid, normalized_key, name, description, is_favorite, default_slot, " +
+                    "default_preparation, created_at, updated_at) VALUES " +
+                    "('00000000-0000-4000-8000-000000000100', 'oatmeal with berry', 'Weekday oats', " +
+                    "'Oatmeal with berries', 1, 'BREAKFAST', 'HOMEMADE', 1000, 1000)"
+            )
+            assertThrows(SQLiteConstraintException::class.java) {
+                migrated.execSQL(
+                    "INSERT INTO saved_meals (uuid, normalized_key, name, description, is_favorite, " +
+                        "created_at, updated_at) VALUES " +
+                        "('00000000-0000-4000-8000-000000000101', 'oatmeal with berry', 'Dup', " +
+                        "'Oatmeal with berries', 1, 1000, 1000)"
+                )
+            }
+            migrated.close()
+        } finally {
+            context.deleteDatabase(migrationDbName)
+        }
+    }
+
     private fun assertValidUuidV4(value: String): String {
         val parsed = UUID.fromString(value)
         assertEquals(4, parsed.version())

@@ -2,6 +2,7 @@ package fyi.morsel.data.autocomplete
 
 import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.ItemType
+import fyi.morsel.data.Preparation
 import fyi.morsel.data.balance.PlateCategory
 import fyi.morsel.data.shopping.ShoppingCategory
 import java.time.Instant
@@ -70,9 +71,13 @@ data class FoodAutocompleteSuggestion(
     val displayText: String,
     val insertText: String,
     val matchedAlias: String? = null,
+    val supportingText: String? = null,
     val type: ItemType,
     val source: FoodAutocompleteSource,
-    val shoppingCategory: ShoppingCategory? = null
+    val shoppingCategory: ShoppingCategory? = null,
+    val isFavorite: Boolean = false,
+    val defaultSlot: EntrySlot? = null,
+    val defaultPreparation: Preparation? = null
 )
 
 /**

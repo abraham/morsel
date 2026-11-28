@@ -18,12 +18,34 @@ data class FoodHistoryRow(
     val preferredSlot: String?
 )
 
+data class LoggedFoodItemRow(
+    @ColumnInfo(name = "description")
+    val description: String,
+    @ColumnInfo(name = "consumed_at")
+    val consumedAt: Long,
+    @ColumnInfo(name = "slot")
+    val slot: String?
+)
+
 /**
  * Read-only projection over encrypted `items` and `planned_entry_items` powering personal
- * autocomplete history with zero duplicated storage tables.
+ * autocomplete history and the Meals page with zero duplicated storage tables.
  */
 @Dao
 interface FoodHistoryDao {
+    @Query(
+        """
+        SELECT i.description AS description,
+               e.consumed_at AS consumed_at,
+               e.slot AS slot
+        FROM items i
+        INNER JOIN entries e ON i.entry_id = e.id
+        WHERE i.type = 'FOOD' AND TRIM(i.description) != ''
+        ORDER BY e.consumed_at DESC, i.id DESC
+        """
+    )
+    fun observeLoggedFoodItemsForFrequency(): Flow<List<LoggedFoodItemRow>>
+
     @Query(
         """
         SELECT i.description AS description,

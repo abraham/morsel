@@ -238,12 +238,18 @@ internal fun RecentSuggestionsSection(
         )
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(suggestions, key = { "${it.type.name}:${it.description}" }) { suggestion ->
+                val iconRes = when {
+                    suggestion.isFavorite -> R.drawable.ic_star
+                    suggestion.isSaved -> R.drawable.ic_meals
+                    suggestion.type == ItemType.DRINK -> R.drawable.ic_drink
+                    else -> R.drawable.ic_food
+                }
                 SuggestionChip(
                     onClick = { onSelect(suggestion) },
                     enabled = enabled,
                     label = {
                         Text(
-                            text = suggestion.description,
+                            text = suggestion.displayTitle,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.widthIn(max = 220.dp)
@@ -251,10 +257,13 @@ internal fun RecentSuggestionsSection(
                     },
                     icon = {
                         Icon(
-                            painter = painterResource(
-                                if (suggestion.type == ItemType.DRINK) R.drawable.ic_drink else R.drawable.ic_food
-                            ),
+                            painter = painterResource(iconRes),
                             contentDescription = null,
+                            tint = if (suggestion.isFavorite) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                             modifier = Modifier.size(AssistChipDefaults.IconSize)
                         )
                     },

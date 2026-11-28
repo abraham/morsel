@@ -16,6 +16,7 @@ import fyi.morsel.data.db.GoalDao
 import fyi.morsel.data.db.MealBalanceDao
 import fyi.morsel.data.db.MorselDatabase
 import fyi.morsel.data.db.PlannedEntryDao
+import fyi.morsel.data.db.SavedMealDao
 import fyi.morsel.data.db.SavedPlaceDao
 import fyi.morsel.data.db.SyncBlobQueueDao
 import fyi.morsel.data.db.SyncBucketStateDao
@@ -24,6 +25,7 @@ import fyi.morsel.data.db.SyncOwnSegmentDao
 import fyi.morsel.data.db.SyncPeerDao
 import fyi.morsel.data.db.SyncRecordDao
 import fyi.morsel.data.goals.GoalRepository
+import fyi.morsel.data.meals.SavedMealRepository
 import fyi.morsel.data.notifications.MealReminderSlot
 import fyi.morsel.data.parser.FoodCatalogRegistry
 import fyi.morsel.data.photo.PhotoStore
@@ -67,6 +69,7 @@ internal class DatabaseGraph(
     val entryRepository: EntryRepository,
     val entryDraftRepository: EntryDraftRepository,
     val savedPlaceRepository: SavedPlaceRepository,
+    val savedMealRepository: SavedMealRepository,
     val plannedEntryRepository: PlannedEntryRepository,
     val signalEventRepository: SignalEventRepository,
     val shoppingListRepository: ShoppingListRepository,
@@ -115,7 +118,8 @@ internal class DatabaseGraphFactory(
             savedPlaceDao = db.savedPlaceDao(),
             goalDao = db.goalDao(),
             mealBalanceDao = db.mealBalanceDao(),
-            transactionRunner = transactionRunner
+            transactionRunner = transactionRunner,
+            savedMealDao = db.savedMealDao()
         )
 
         val entries = EntryRepository(
@@ -149,6 +153,13 @@ internal class DatabaseGraphFactory(
         )
         val places = SavedPlaceRepository(
             savedPlaceDao = db.savedPlaceDao(),
+            transactionRunner = transactionRunner,
+            clock = clock,
+            syncRecordWriter = syncGraph.syncRecordWriter
+        )
+        val savedMeals = SavedMealRepository(
+            savedMealDao = db.savedMealDao(),
+            foodHistoryDao = db.foodHistoryDao(),
             transactionRunner = transactionRunner,
             clock = clock,
             syncRecordWriter = syncGraph.syncRecordWriter
@@ -188,7 +199,10 @@ internal class DatabaseGraphFactory(
             ),
             catalogRegistry = foodCatalogRegistryProvider(),
             preferencesStore = autocompletePreferencesStoreProvider(),
-            clock = clock
+            clock = clock,
+            savedMealsProvider = {
+                if (isStorageReady()) savedMeals.observeSavedMeals() else kotlinx.coroutines.flow.flowOf(emptyList())
+            }
         )
         val mealBalanceOverrides = MealBalanceOverrideRepository(
             mealBalanceDao = db.mealBalanceDao(),
@@ -203,6 +217,7 @@ internal class DatabaseGraphFactory(
             entryRepository = entries,
             entryDraftRepository = drafts,
             savedPlaceRepository = places,
+            savedMealRepository = savedMeals,
             plannedEntryRepository = planned,
             signalEventRepository = signalEvents,
             shoppingListRepository = shoppingList,
@@ -226,7 +241,8 @@ internal class DatabaseGraphFactory(
         savedPlaceDao: SavedPlaceDao,
         goalDao: GoalDao,
         mealBalanceDao: MealBalanceDao,
-        transactionRunner: TransactionRunner
+        transactionRunner: TransactionRunner,
+        savedMealDao: SavedMealDao? = null
     ): SyncGraph {
         val syncPreferencesStore = syncPreferencesStoreProvider()
         val syncKeyManager = syncKeyManagerProvider()
@@ -265,7 +281,8 @@ internal class DatabaseGraphFactory(
             plannedEntryDao = plannedEntryDao,
             savedPlaceDao = savedPlaceDao,
             goalDao = goalDao,
-            mealBalanceDao = mealBalanceDao
+            mealBalanceDao = mealBalanceDao,
+            savedMealDao = savedMealDao
         )
         val syncSeeder = SyncSeeder(
             syncRecordDao = syncRecordDao,
@@ -278,7 +295,8 @@ internal class DatabaseGraphFactory(
             plannedEntryDao = plannedEntryDao,
             goalDao = goalDao,
             mealBalanceDao = mealBalanceDao,
-            isSyncEnabled = { syncPreferencesStore.preferences.value.enabled }
+            isSyncEnabled = { syncPreferencesStore.preferences.value.enabled },
+            savedMealDao = savedMealDao
         )
         val syncPublisher = SyncPublisher(
             syncRecordDao = syncRecordDao,
@@ -355,7 +373,8 @@ internal class DatabaseGraphFactory(
             forcePhotoDownloadRunner = { remoteStorage, keys ->
                 syncBlobTransferManager.processQueue(remoteStorage, keys, ignoreWifiOnly = true)
             },
-            onSyncDisabled = onSyncDisabled
+            onSyncDisabled = onSyncDisabled,
+            savedMealDao = savedMealDao
         )
         return SyncGraph(
             syncRecordWriter = syncRecordWriter,

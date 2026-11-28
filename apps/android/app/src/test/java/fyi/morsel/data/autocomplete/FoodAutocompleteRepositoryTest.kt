@@ -4,6 +4,7 @@ import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.db.FoodHistoryDao
 import fyi.morsel.data.db.FoodHistoryRow
+import fyi.morsel.data.db.LoggedFoodItemRow
 import fyi.morsel.data.shopping.ShoppingCategory
 import java.io.IOException
 import java.time.Clock
@@ -97,6 +98,9 @@ class FoodAutocompleteRepositoryTest {
             )
         )
         val fakeDao = object : FoodHistoryDao {
+            override fun observeLoggedFoodItemsForFrequency(): Flow<List<LoggedFoodItemRow>> =
+                MutableStateFlow(emptyList())
+
             override fun observeLoggedFoodHistory(limit: Int): Flow<List<FoodHistoryRow>> = loggedFlow
             override fun observePlannedFoodHistory(limit: Int): Flow<List<FoodHistoryRow>> = plannedFlow
         }

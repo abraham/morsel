@@ -15,6 +15,7 @@ enum class SyncEntityType {
     ITEM,
     ITEM_PHOTO,
     SAVED_PLACE,
+    SAVED_MEAL,
     PLANNED_ENTRY,
     GOAL,
     ITEM_PLATE_OVERRIDE,

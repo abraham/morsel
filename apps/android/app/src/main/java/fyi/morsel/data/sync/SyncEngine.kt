@@ -7,6 +7,7 @@ import fyi.morsel.data.db.GoalDao
 import fyi.morsel.data.db.ItemPhotoEntity
 import fyi.morsel.data.db.MealBalanceDao
 import fyi.morsel.data.db.PlannedEntryDao
+import fyi.morsel.data.db.SavedMealDao
 import fyi.morsel.data.db.SavedPlaceDao
 import fyi.morsel.data.db.SyncBlobQueueDao
 import fyi.morsel.data.db.SyncBucketStateDao
@@ -69,7 +70,8 @@ class SyncEngine(
     private val rekeyPhotoUploader: suspend (SyncStorage, SyncVaultKeys, List<ItemPhotoEntity>) -> Unit =
         { _, _, _ -> },
     private val forcePhotoDownloadRunner: (suspend (SyncStorage, SyncVaultKeys) -> SyncBlobBatchResult)? = null,
-    onSyncDisabled: () -> Unit = {}
+    onSyncDisabled: () -> Unit = {},
+    savedMealDao: SavedMealDao? = null
 ) {
     private val cycleMutex = Mutex()
     private val _status = MutableStateFlow<SyncEngineStatus>(SyncEngineStatus.Idle)
@@ -103,7 +105,8 @@ class SyncEngine(
         vaultKeyGenerator = vaultKeyGenerator,
         maxSupportedSchemaVersion = maxSupportedSchemaVersion,
         onSyncDisabled = onSyncDisabled,
-        setStatus = { _status.value = it }
+        setStatus = { _status.value = it },
+        savedMealDao = savedMealDao
     )
 
     /**

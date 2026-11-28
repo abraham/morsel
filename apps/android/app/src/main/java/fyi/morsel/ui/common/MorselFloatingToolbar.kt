@@ -19,6 +19,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -32,22 +34,26 @@ import fyi.morsel.ui.theme.tabularNumbers
 
 enum class MorselFloatingTab {
     LOG,
+    MEALS,
     SHOPPING
 }
 
 /**
- * Material 3 Expressive floating toolbar switching between the primary [MorselFloatingTab.LOG]
- * and [MorselFloatingTab.SHOPPING] screens.
+ * Material 3 Expressive floating toolbar switching between the primary [MorselFloatingTab.LOG],
+ * [MorselFloatingTab.MEALS], and [MorselFloatingTab.SHOPPING] screens.
  */
 @Composable
 fun MorselFloatingToolbar(
     selectedTab: MorselFloatingTab,
     onSelectLog: () -> Unit,
-    onSelectShopping: () -> Unit,
+    onSelectShopping: (() -> Unit)?,
     modifier: Modifier = Modifier,
-    shoppingBadgeCount: Int = 0
+    onSelectMeals: (() -> Unit)? = null,
+    shoppingBadgeCount: Int = 0,
+    hasFabBeside: Boolean = false
 ) {
     val logLabel = stringResource(R.string.nav_tab_log)
+    val mealsLabel = stringResource(R.string.nav_tab_meals)
     val shoppingLabel = stringResource(R.string.nav_tab_shopping)
     val shoppingCd = if (shoppingBadgeCount > 0) {
         val itemsText = pluralStringResource(
@@ -60,6 +66,18 @@ fun MorselFloatingToolbar(
         shoppingLabel
     }
 
+    val tabCount = 1 + (if (onSelectMeals != null) 1 else 0) + (if (onSelectShopping != null) 1 else 0)
+    val density = LocalDensity.current
+    val containerWidthDp = with(density) { LocalWindowInfo.current.containerSize.width.toDp().value }
+    val fontScale = density.fontScale
+    // On compact widths or large font scales (especially alongside the Log FAB), show labels only
+    // for the selected tab so all 3 tabs preserve 48.dp touch targets without overlapping the FAB.
+    val compactUnselectedLabels = tabCount >= 3 && (
+        (hasFabBeside && (containerWidthDp < 410f || fontScale >= 1.25f)) ||
+            containerWidthDp < 360f ||
+            fontScale >= 1.5f
+        )
+
     HorizontalFloatingToolbar(
         expanded = true,
         colors = FloatingToolbarDefaults.standardFloatingToolbarColors(),
@@ -68,19 +86,34 @@ fun MorselFloatingToolbar(
         FloatingToolbarTabItem(
             selected = selectedTab == MorselFloatingTab.LOG,
             label = logLabel,
+            showLabel = !compactUnselectedLabels || selectedTab == MorselFloatingTab.LOG,
             contentDescriptionText = logLabel,
             iconRes = R.drawable.ic_food,
             badgeCount = 0,
             onClick = onSelectLog
         )
-        FloatingToolbarTabItem(
-            selected = selectedTab == MorselFloatingTab.SHOPPING,
-            label = shoppingLabel,
-            contentDescriptionText = shoppingCd,
-            iconRes = R.drawable.ic_shopping_cart,
-            badgeCount = shoppingBadgeCount,
-            onClick = onSelectShopping
-        )
+        if (onSelectMeals != null) {
+            FloatingToolbarTabItem(
+                selected = selectedTab == MorselFloatingTab.MEALS,
+                label = mealsLabel,
+                showLabel = !compactUnselectedLabels || selectedTab == MorselFloatingTab.MEALS,
+                contentDescriptionText = mealsLabel,
+                iconRes = R.drawable.ic_meals,
+                badgeCount = 0,
+                onClick = onSelectMeals
+            )
+        }
+        if (onSelectShopping != null) {
+            FloatingToolbarTabItem(
+                selected = selectedTab == MorselFloatingTab.SHOPPING,
+                label = shoppingLabel,
+                showLabel = !compactUnselectedLabels || selectedTab == MorselFloatingTab.SHOPPING,
+                contentDescriptionText = shoppingCd,
+                iconRes = R.drawable.ic_shopping_cart,
+                badgeCount = shoppingBadgeCount,
+                onClick = onSelectShopping
+            )
+        }
     }
 }
 
@@ -88,6 +121,7 @@ fun MorselFloatingToolbar(
 private fun FloatingToolbarTabItem(
     selected: Boolean,
     label: String,
+    showLabel: Boolean,
     contentDescriptionText: String,
     iconRes: Int,
     badgeCount: Int,
@@ -120,7 +154,7 @@ private fun FloatingToolbarTabItem(
             }
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = if (showLabel) 12.dp else 10.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -129,12 +163,14 @@ private fun FloatingToolbarTabItem(
                 contentDescription = null,
                 modifier = Modifier.size(20.dp)
             )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            if (showLabel) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             if (badgeCount > 0) {
                 Badge(
                     containerColor = MaterialTheme.colorScheme.primary,

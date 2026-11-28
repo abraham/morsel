@@ -1,5 +1,6 @@
 package fyi.morsel.data.autocomplete
 
+import fyi.morsel.data.meals.SavedMeal
 import fyi.morsel.data.parser.FoodCatalogRegistry
 import fyi.morsel.data.parser.UnifiedFoodCatalogIndex
 import fyi.morsel.data.shopping.ShoppingCategory
@@ -17,6 +18,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 
@@ -35,7 +37,8 @@ class FoodAutocompleteRepository(
     private val preferencesStore: AutocompletePreferencesStore = InMemoryAutocompletePreferencesStore(),
     private val clock: Clock = Clock.systemUTC(),
     private val computationDispatcher: CoroutineDispatcher = Dispatchers.Default,
-    private val debounceMillis: Long = DEFAULT_DEBOUNCE_MILLIS
+    private val debounceMillis: Long = DEFAULT_DEBOUNCE_MILLIS,
+    private val savedMealsProvider: () -> Flow<List<SavedMeal>> = { flowOf(emptyList()) }
 ) {
     constructor(
         personalHistorySource: PersonalFoodHistorySource,
@@ -43,7 +46,8 @@ class FoodAutocompleteRepository(
         preferencesStore: AutocompletePreferencesStore = InMemoryAutocompletePreferencesStore(),
         clock: Clock = Clock.systemUTC(),
         computationDispatcher: CoroutineDispatcher = Dispatchers.Default,
-        debounceMillis: Long = DEFAULT_DEBOUNCE_MILLIS
+        debounceMillis: Long = DEFAULT_DEBOUNCE_MILLIS,
+        savedMealsProvider: () -> Flow<List<SavedMeal>> = { flowOf(emptyList()) }
     ) : this(
         personalHistorySource = personalHistorySource,
         catalogRegistry = FoodCatalogRegistry(
@@ -53,7 +57,8 @@ class FoodAutocompleteRepository(
         preferencesStore = preferencesStore,
         clock = clock,
         computationDispatcher = computationDispatcher,
-        debounceMillis = debounceMillis
+        debounceMillis = debounceMillis,
+        savedMealsProvider = savedMealsProvider
     )
 
     /**
@@ -96,13 +101,21 @@ class FoodAutocompleteRepository(
         } catch (_: Exception) {
             emptyList()
         }
+        val savedMeals = try {
+            savedMealsProvider().first()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
         return withContext(computationDispatcher) {
             FoodAutocompleteEngine.suggest(
                 rawInput = rawInput,
                 personalHistory = personal,
                 catalogIndex = index,
                 context = effectiveContext,
-                now = clock.instant()
+                now = clock.instant(),
+                savedMeals = savedMeals
             )
         }
     }
@@ -110,7 +123,7 @@ class FoodAutocompleteRepository(
     /**
      * Observes live autocomplete suggestions for [queryFlow] and [contextFlow], debouncing
      * non-empty queries by [debounceMillis], cancelling superseded queries via `flatMapLatest`,
-     * and automatically refreshing when encrypted personal history or preferences change.
+     * and automatically refreshing when encrypted personal history, saved meals, or preferences change.
      */
     @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
     fun observeSuggestions(
@@ -121,12 +134,13 @@ class FoodAutocompleteRepository(
             .distinctUntilChanged()
             .debounce { query -> if (query.isBlank()) 0L else debounceMillis }
 
-        val safeHistory = personalHistorySource
-            .observePersonalHistory()
-            .catch { e ->
+        val safeHistory = combine(
+            personalHistorySource.observePersonalHistory().catch { e ->
                 if (e is CancellationException) throw e
                 emit(emptyList())
-            }
+            },
+            safeSavedMealsFlow()
+        ) { personal, saved -> personal to saved }
 
         val catalogIndexFlow = flow {
             preferencesStore.getPreferences()
@@ -139,8 +153,8 @@ class FoodAutocompleteRepository(
             safeHistory,
             preferencesStore.preferences,
             catalogIndexFlow
-        ) { query, context, personal, prefs, index ->
-            RankingInput(query, context, personal, prefs, index)
+        ) { query, context, (personal, saved), prefs, index ->
+            RankingInput(query, context, personal, saved, prefs, index)
         }.flatMapLatest { input ->
             flow {
                 val effectiveContext = input.context.copy(
@@ -152,7 +166,8 @@ class FoodAutocompleteRepository(
                         personalHistory = input.personal,
                         catalogIndex = input.index,
                         context = effectiveContext,
-                        now = clock.instant()
+                        now = clock.instant(),
+                        savedMeals = input.savedMeals
                     )
                 )
             }
@@ -172,12 +187,13 @@ class FoodAutocompleteRepository(
                 if (request == null || request.query.isBlank()) 0L else debounceMillis
             }
 
-        val safeHistory = personalHistorySource
-            .observePersonalHistory()
-            .catch { e ->
+        val safeHistory = combine(
+            personalHistorySource.observePersonalHistory().catch { e ->
                 if (e is CancellationException) throw e
                 emit(emptyList())
-            }
+            },
+            safeSavedMealsFlow()
+        ) { personal, saved -> personal to saved }
 
         val catalogIndexFlow = flow {
             preferencesStore.getPreferences()
@@ -189,8 +205,8 @@ class FoodAutocompleteRepository(
             safeHistory,
             preferencesStore.preferences,
             catalogIndexFlow
-        ) { request, personal, prefs, index ->
-            OptionalRankingInput(request, personal, prefs, index)
+        ) { request, (personal, saved), prefs, index ->
+            OptionalRankingInput(request, personal, saved, prefs, index)
         }.flatMapLatest { input ->
             flow {
                 val request = input.request
@@ -207,17 +223,24 @@ class FoodAutocompleteRepository(
                         personalHistory = input.personal,
                         catalogIndex = input.index,
                         context = effectiveContext,
-                        now = clock.instant()
+                        now = clock.instant(),
+                        savedMeals = input.savedMeals
                     )
                 )
             }
         }.flowOn(computationDispatcher)
     }
 
+    private fun safeSavedMealsFlow(): Flow<List<SavedMeal>> = savedMealsProvider().catch { e ->
+        if (e is CancellationException) throw e
+        emit(emptyList())
+    }
+
     private data class RankingInput(
         val query: String,
         val context: FoodAutocompleteQueryContext,
         val personal: List<PersonalFoodItem>,
+        val savedMeals: List<SavedMeal>,
         val prefs: AutocompletePreferences,
         val index: UnifiedFoodCatalogIndex
     )
@@ -225,6 +248,7 @@ class FoodAutocompleteRepository(
     private data class OptionalRankingInput(
         val request: FoodAutocompleteRequest?,
         val personal: List<PersonalFoodItem>,
+        val savedMeals: List<SavedMeal>,
         val prefs: AutocompletePreferences,
         val index: UnifiedFoodCatalogIndex
     )

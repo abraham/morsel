@@ -38,6 +38,7 @@ internal fun PlanNextWeekDestination(
             mealBalanceEngine = dependencies.mealBalanceEngine,
             mealBalancePreferencesStore = dependencies.mealBalancePreferencesStore,
             mealBalanceOverrideRepository = dependencies.mealBalanceOverrideRepository,
+            savedMealRepository = dependencies.savedMealRepository,
             clock = dependencies.clock,
             zoneId = zoneId,
             locale = locale

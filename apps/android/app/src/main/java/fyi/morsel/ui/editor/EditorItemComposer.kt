@@ -17,18 +17,23 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
@@ -46,6 +51,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -215,6 +221,8 @@ internal fun EditorItemComposer(
     onDismissSuggestedItemType: () -> Unit,
     modifier: Modifier = Modifier,
     parsedBalance: ParsedItemBalance? = null,
+    quickPickSavedMeals: List<fyi.morsel.data.meals.SavedMeal> = emptyList(),
+    onSelectSavedMeal: (fyi.morsel.data.meals.SavedMeal) -> Unit = {},
     onDownloadPendingPhoto: (String) -> Unit = {},
     onRemovePendingPhoto: (String) -> Unit = {}
 ) {
@@ -293,6 +301,12 @@ internal fun EditorItemComposer(
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (quickPickSavedMeals.isNotEmpty() && !isSaving) {
+                SavedMealQuickPickStrip(
+                    meals = quickPickSavedMeals,
+                    onSelect = onSelectSavedMeal
+                )
+            }
             val descriptionState = rememberSyncedTextFieldState(
                 text = item.description,
                 onTextChange = onDescriptionChange
@@ -348,11 +362,13 @@ internal fun EditorItemComposer(
 
             if (autocompleteSuggestions.isNotEmpty() && !isSaving) {
                 if (item.description.isBlank()) {
-                    FoodAutocompleteChipStrip(
-                        suggestions = autocompleteSuggestions,
-                        onSelect = onSelectAutocomplete,
-                        heading = stringResource(R.string.autocomplete_recent_label)
-                    )
+                    if (quickPickSavedMeals.isEmpty()) {
+                        FoodAutocompleteChipStrip(
+                            suggestions = autocompleteSuggestions,
+                            onSelect = onSelectAutocomplete,
+                            heading = stringResource(R.string.autocomplete_recent_label)
+                        )
+                    }
                 } else {
                     FoodAutocompletePanel(
                         suggestions = autocompleteSuggestions,
@@ -480,6 +496,56 @@ private fun ItemTypeSelector(
             )
             Spacer(modifier = Modifier.size(ToggleButtonDefaults.IconSpacing))
             Text(text = stringResource(R.string.item_type_drink))
+        }
+    }
+}
+
+@Composable
+private fun SavedMealQuickPickStrip(
+    meals: List<fyi.morsel.data.meals.SavedMeal>,
+    onSelect: (fyi.morsel.data.meals.SavedMeal) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = stringResource(R.string.meals_quick_pick_heading),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(meals, key = { it.uuid }) { meal ->
+                val chipCd = stringResource(
+                    if (meal.isFavorite) R.string.meals_quick_pick_favorite_cd else R.string.meals_quick_pick_named_cd,
+                    meal.displayTitle
+                )
+                SuggestionChip(
+                    onClick = { onSelect(meal) },
+                    icon = {
+                        Icon(
+                            painter = painterResource(
+                                if (meal.isFavorite) R.drawable.ic_star else R.drawable.ic_meals
+                            ),
+                            contentDescription = null,
+                            tint = if (meal.isFavorite) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.size(AssistChipDefaults.IconSize)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = meal.displayTitle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 220.dp)
+                        )
+                    },
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .semantics { contentDescription = chipCd }
+                )
+            }
         }
     }
 }

@@ -29,6 +29,8 @@ import fyi.morsel.data.balance.MealBalanceEngine
 import fyi.morsel.data.balance.MealBalanceOverrideRepository
 import fyi.morsel.data.balance.MealBalancePreferencesStore
 import fyi.morsel.data.balance.StoredMealBalanceOverrides
+import fyi.morsel.data.meals.SavedMeal
+import fyi.morsel.data.meals.SavedMealRepository
 import fyi.morsel.data.photo.PhotoStore
 import fyi.morsel.data.photo.fitPhotos
 import fyi.morsel.data.signals.NoOpSignalEventCollector
@@ -83,6 +85,10 @@ class EditorViewModel(
     private val mealBalancePreferencesStore: MealBalancePreferencesStore = InMemoryMealBalancePreferencesStore(),
     private val mealBalanceOverrideRepository: MealBalanceOverrideRepository? = null,
     private val syncEngine: SyncEngine? = null,
+    private val savedMealRepository: SavedMealRepository? = null,
+    private val savedMealId: Long? = null,
+    private val prefillDescription: String? = null,
+    private val prefillPreparation: Preparation? = null,
     private val computationDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) : ViewModel() {
     private val draftController = EditorDraftController(
@@ -220,6 +226,21 @@ class EditorViewModel(
         sendEvent = { event -> _events.send(event) }
     )
 
+    private val savedMealsCoordinator = EditorSavedMealsCoordinator(
+        savedMealRepository = savedMealRepository,
+        foodAutocompleteRepository = foodAutocompleteRepository,
+        mealBalanceEngine = mealBalanceEngine,
+        mealBalancePreferencesStore = mealBalancePreferencesStore,
+        mealBalanceOverrideRepository = mealBalanceOverrideRepository,
+        scope = viewModelScope,
+        uiStateFlow = _uiState,
+        focusedItemIndex = focusedItemIndex,
+        suppressedAutocomplete = suppressedAutocomplete,
+        updateState = { transform -> _uiState.update(transform) },
+        onApplyPrefill = { desc, slot, prep -> applyMealPrefill(0, desc, slot, prep) },
+        computationDispatcher = computationDispatcher
+    )
+
     init {
         if (entryId != null) {
             launchLoad { loader.loadEntry(entryId, drainPendingCameraAdditions()) }
@@ -227,96 +248,11 @@ class EditorViewModel(
             launchLoad { loader.loadPlannedEntry(plannedEntryId, baseline, drainPendingCameraAdditions()) }
         } else if (draftController.isRestoredSession) {
             launchLoad { loader.restoreNewEntryDraft(baseline, drainPendingCameraAdditions()) }
+        } else {
+            savedMealsCoordinator.applyInitialPrefill(savedMealId, prefillDescription, initialSlot, prefillPreparation)
         }
         photoAnalysisCoordinator.initialize()
-        observeAutocomplete()
-        observeLiveMealBalance()
-    }
-
-    @OptIn(FlowPreview::class)
-    private fun observeLiveMealBalance() {
-        val engine = mealBalanceEngine ?: return
-        viewModelScope.launch {
-            mealBalancePreferencesStore.getPreferences()
-            engine.warmUp()
-        }
-        viewModelScope.launch {
-            combine(
-                _uiState.map { state ->
-                    Triple(
-                        state.slot,
-                        state.items.map { it.itemType to it.description },
-                        state.isLoading
-                    )
-                }.distinctUntilChanged().debounce(LIVE_BALANCE_DEBOUNCE_MS),
-                mealBalancePreferencesStore.preferences,
-                engine.parser,
-                mealBalanceOverrideRepository?.observeOverrides() ?: flowOf(StoredMealBalanceOverrides())
-            ) { (slot, items, isLoading), prefs, parser, storedOverrides ->
-                if (!prefs.highlightsEnabled || isLoading || items.all { it.second.isBlank() }) {
-                    null
-                } else {
-                    val overrides = storedOverrides.phraseOnly()
-                    val parsed = items
-                        .filter { it.second.isNotBlank() }
-                        .map { (type, description) ->
-                            parser.parseItem(description = description, itemType = type, overrides = overrides)
-                        }
-                    MealBalanceCalculator.evaluateSlot(slot = slot, parsedItems = parsed)
-                }
-            }
-                .flowOn(computationDispatcher)
-                .collect { summary ->
-                    _uiState.update { state ->
-                        if (state.liveBalanceSummary == summary) state else state.copy(liveBalanceSummary = summary)
-                    }
-                }
-        }
-    }
-
-    private fun observeAutocomplete() {
-        val repo = foodAutocompleteRepository ?: return
-        viewModelScope.launch {
-            val requestFlow = combine(
-                _uiState.map { state -> Triple(state.items, state.slot, state.isSaving || state.isLoading) }
-                    .distinctUntilChanged(),
-                focusedItemIndex,
-                suppressedAutocomplete
-            ) { (items, slot, disabled), focusedIndex, suppressed ->
-                val item = if (disabled || focusedIndex == null) null else items.getOrNull(focusedIndex)
-                if (item == null || (suppressed != null && suppressed == (focusedIndex to item.description))) {
-                    null
-                } else {
-                    FoodAutocompleteRequest(
-                        query = item.description,
-                        context = FoodAutocompleteQueryContext(
-                            itemType = item.itemType,
-                            slot = slot,
-                            surface = FoodAutocompleteSurface.ITEM_EDITOR,
-                            limit = if (item.description.isBlank()) {
-                                FoodAutocompleteQueryContext.DEFAULT_EMPTY_RECENTS_LIMIT
-                            } else {
-                                FoodAutocompleteQueryContext.DEFAULT_LIMIT
-                            }
-                        )
-                    )
-                }
-            }
-
-            repo.observeSuggestionsFor(requestFlow).collect { suggestions ->
-                val activeIndex = if (suggestions.isEmpty()) null else focusedItemIndex.value
-                _uiState.update { state ->
-                    if (state.autocompleteItemIndex == activeIndex && state.autocompleteSuggestions == suggestions) {
-                        state
-                    } else {
-                        state.copy(
-                            autocompleteItemIndex = activeIndex,
-                            autocompleteSuggestions = suggestions
-                        )
-                    }
-                }
-            }
-        }
+        savedMealsCoordinator.startAll()
     }
 
     fun onItemFocusChanged(itemIndex: Int, focused: Boolean) {
@@ -342,6 +278,7 @@ class EditorViewModel(
                 if (idx == itemIndex) {
                     item.copy(
                         itemType = nextType,
+                        preparation = item.preparation ?: suggestion.defaultPreparation,
                         description = suggestion.insertText,
                         photoAnalysisError = null,
                         suggestedItemType = null
@@ -350,11 +287,59 @@ class EditorViewModel(
                     item
                 }
             }
+            val nextSlot = state.slot ?: suggestion.defaultSlot
             state.copy(
+                slot = nextSlot,
                 items = updatedItems,
                 autocompleteSuggestions = emptyList(),
                 hasUnsavedChanges = hasChanges(
-                    slot = state.slot,
+                    slot = nextSlot,
+                    consumedAt = state.consumedAt,
+                    location = state.location,
+                    items = updatedItems
+                ),
+                actionError = null,
+                pendingDescriptionUndo = null
+            )
+        }
+        persistDraft()
+    }
+
+    fun onSelectSavedMeal(itemIndex: Int, meal: SavedMeal) {
+        applyMealPrefill(itemIndex, meal.description, meal.defaultSlot, meal.defaultPreparation)
+    }
+
+    private fun applyMealPrefill(
+        itemIndex: Int,
+        description: String,
+        defaultSlot: EntrySlot?,
+        defaultPreparation: Preparation?
+    ) {
+        val targetItem = _uiState.value.items.getOrNull(itemIndex) ?: return
+        suppressedAutocomplete.value = itemIndex to description
+        photoAnalysisCoordinator.onUserTypedDescription(targetItem.localId, description)
+        _uiState.update { state ->
+            if (itemIndex !in state.items.indices) return@update state
+            val nextSlot = state.slot ?: defaultSlot
+            val updatedItems = state.items.mapIndexed { idx, item ->
+                if (idx == itemIndex) {
+                    item.copy(
+                        itemType = ItemType.FOOD,
+                        preparation = item.preparation ?: defaultPreparation,
+                        description = description,
+                        photoAnalysisError = null,
+                        suggestedItemType = null
+                    )
+                } else {
+                    item
+                }
+            }
+            state.copy(
+                slot = nextSlot,
+                items = updatedItems,
+                autocompleteSuggestions = emptyList(),
+                hasUnsavedChanges = hasChanges(
+                    slot = nextSlot,
                     consumedAt = state.consumedAt,
                     location = state.location,
                     items = updatedItems
@@ -841,7 +826,11 @@ class EditorViewModel(
             mealBalanceEngine: MealBalanceEngine? = null,
             mealBalancePreferencesStore: MealBalancePreferencesStore = InMemoryMealBalancePreferencesStore(),
             mealBalanceOverrideRepository: MealBalanceOverrideRepository? = null,
-            syncEngine: SyncEngine? = null
+            syncEngine: SyncEngine? = null,
+            savedMealRepository: SavedMealRepository? = null,
+            savedMealId: Long? = null,
+            prefillDescription: String? = null,
+            prefillPreparation: Preparation? = null
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 EditorViewModel(
@@ -867,7 +856,11 @@ class EditorViewModel(
                     mealBalanceEngine = mealBalanceEngine,
                     mealBalancePreferencesStore = mealBalancePreferencesStore,
                     mealBalanceOverrideRepository = mealBalanceOverrideRepository,
-                    syncEngine = syncEngine
+                    syncEngine = syncEngine,
+                    savedMealRepository = savedMealRepository,
+                    savedMealId = savedMealId,
+                    prefillDescription = prefillDescription,
+                    prefillPreparation = prefillPreparation
                 )
             }
         }
