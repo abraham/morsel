@@ -14,6 +14,10 @@ interface EntryDao {
     fun observeEntriesWithItemsAndPhotos(): Flow<List<EntryWithItemsAndPhotos>>
 
     @Transaction
+    @Query("SELECT * FROM entries ORDER BY consumed_at DESC, created_at DESC, id DESC")
+    suspend fun getAllEntriesWithItemsAndPhotos(): List<EntryWithItemsAndPhotos>
+
+    @Transaction
     @Query(
         "SELECT * FROM entries " +
             "WHERE local_date >= :startDateIso AND local_date <= :endDateIso " +

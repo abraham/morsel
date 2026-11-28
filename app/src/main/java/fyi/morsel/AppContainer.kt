@@ -85,6 +85,7 @@ import fyi.morsel.data.sync.SyncKeyManager
 import fyi.morsel.data.sync.SyncPreferencesStore
 import fyi.morsel.data.sync.SyncProjector
 import fyi.morsel.data.sync.SyncRecordWriter
+import fyi.morsel.data.sync.SyncSeeder
 import java.time.Clock
 import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
@@ -122,7 +123,8 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
         val foodAutocompleteRepository: FoodAutocompleteRepository,
         val mealBalanceOverrideRepository: MealBalanceOverrideRepository,
         val syncRecordWriter: SyncRecordWriter,
-        val syncProjector: SyncProjector
+        val syncProjector: SyncProjector,
+        val syncSeeder: SyncSeeder
     )
 
     private val databaseLock = Any()
@@ -154,6 +156,19 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             savedPlaceDao = db.savedPlaceDao(),
             goalDao = db.goalDao(),
             mealBalanceDao = db.mealBalanceDao()
+        )
+        val syncSeeder = SyncSeeder(
+            syncRecordDao = db.syncRecordDao(),
+            syncBucketStateDao = db.syncBucketStateDao(),
+            syncBlobQueueDao = db.syncBlobQueueDao(),
+            hlcClock = syncHlcClock,
+            projector = syncProjector,
+            entryDao = db.entryDao(),
+            savedPlaceDao = db.savedPlaceDao(),
+            plannedEntryDao = db.plannedEntryDao(),
+            goalDao = db.goalDao(),
+            mealBalanceDao = db.mealBalanceDao(),
+            isSyncEnabled = { syncPreferencesStore.preferences.value.enabled }
         )
         val entries = EntryRepository(
             entryDao = db.entryDao(),
@@ -260,7 +275,8 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             foodAutocompleteRepository = foodAutocomplete,
             mealBalanceOverrideRepository = mealBalanceOverrides,
             syncRecordWriter = syncRecordWriter,
-            syncProjector = syncProjector
+            syncProjector = syncProjector,
+            syncSeeder = syncSeeder
         )
     }
 

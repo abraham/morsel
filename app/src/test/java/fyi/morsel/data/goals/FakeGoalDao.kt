@@ -13,6 +13,8 @@ class FakeGoalDao : GoalDao {
 
     override fun observeAllGoals(): Flow<List<GoalEntity>> = version.map { snapshotAll() }
 
+    override suspend fun getAllGoals(): List<GoalEntity> = snapshotAll()
+
     override fun observeActiveGoals(): Flow<List<GoalEntity>> = version.map {
         snapshotAll().filter { it.status == GoalStatus.ACTIVE.name }
     }

@@ -14,12 +14,19 @@ class FakeMealBalanceDao : MealBalanceDao {
 
     override fun observeItemOverrides(): Flow<List<ItemPlateOverrideEntity>> = itemOverrides
 
+    override suspend fun getAllItemOverrides(): List<ItemPlateOverrideEntity> = itemOverrides.value
+
     override fun observePhraseOverrides(): Flow<List<PhrasePlateOverrideEntity>> = phraseOverrides.map { list ->
         list.sortedWith(
             compareByDescending<PhrasePlateOverrideEntity> { it.updatedAt }
                 .thenBy { it.normalizedPhrase }
         )
     }
+
+    override suspend fun getAllPhraseOverrides(): List<PhrasePlateOverrideEntity> = phraseOverrides.value.sortedWith(
+        compareByDescending<PhrasePlateOverrideEntity> { it.updatedAt }
+            .thenBy { it.normalizedPhrase }
+    )
 
     override suspend fun getItemOverrideByItemId(itemId: Long): ItemPlateOverrideEntity? =
         itemOverrides.value.firstOrNull { it.itemId == itemId }

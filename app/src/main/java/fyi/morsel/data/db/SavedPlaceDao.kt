@@ -16,6 +16,9 @@ interface SavedPlaceDao {
     @Query("SELECT * FROM saved_places ORDER BY updated_at DESC, id DESC")
     fun observeSavedPlaces(): Flow<List<SavedPlaceEntity>>
 
+    @Query("SELECT * FROM saved_places ORDER BY updated_at DESC, id DESC")
+    suspend fun getAllSavedPlaces(): List<SavedPlaceEntity>
+
     @Query("SELECT * FROM saved_places WHERE id = :placeId")
     suspend fun getSavedPlace(placeId: Long): SavedPlaceEntity?
 

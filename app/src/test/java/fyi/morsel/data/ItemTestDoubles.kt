@@ -57,6 +57,8 @@ class FakeEntryDao(private val onEntryDeleted: (Long) -> Unit = {}) : EntryDao {
 
     override fun observeEntriesWithItemsAndPhotos(): Flow<List<EntryWithItemsAndPhotos>> = state.map { snapshotAll() }
 
+    override suspend fun getAllEntriesWithItemsAndPhotos(): List<EntryWithItemsAndPhotos> = snapshotAll()
+
     override fun observeEntriesInDateRange(
         startDateIso: String,
         endDateIso: String
@@ -332,6 +334,10 @@ class FakeSavedPlaceDao(private val entryDao: FakeEntryDao? = null) : SavedPlace
         )
     }
 
+    override suspend fun getAllSavedPlaces(): List<SavedPlaceEntity> = savedPlaces.values.sortedWith(
+        compareByDescending<SavedPlaceEntity> { it.updatedAt }.thenByDescending { it.id }
+    )
+
     override suspend fun getSavedPlace(placeId: Long): SavedPlaceEntity? = savedPlaces[placeId]
 
     override suspend fun getSavedPlaceByUuid(uuid: String): SavedPlaceEntity? =
@@ -404,6 +410,14 @@ class FakePlannedEntryDao(private val entryDao: FakeEntryDao? = null) : PlannedE
             )
             .map(::snapshot)
     }
+
+    override suspend fun getAllPlannedEntries(): List<PlannedEntryWithItems> = plannedEntries.values
+        .sortedWith(
+            compareByDescending<PlannedEntryEntity> { it.plannedDate }
+                .thenBy { it.createdAt }
+                .thenBy { it.id }
+        )
+        .map(::snapshot)
 
     override fun observeVisiblePlannedEntries(minDateIso: String): Flow<List<PlannedEntryWithItems>> = state.map {
         plannedEntries.values

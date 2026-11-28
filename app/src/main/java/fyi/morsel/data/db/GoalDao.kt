@@ -11,6 +11,9 @@ interface GoalDao {
     @Query("SELECT * FROM goals ORDER BY pinned_to_home DESC, updated_at DESC, id DESC")
     fun observeAllGoals(): Flow<List<GoalEntity>>
 
+    @Query("SELECT * FROM goals ORDER BY pinned_to_home DESC, updated_at DESC, id DESC")
+    suspend fun getAllGoals(): List<GoalEntity>
+
     @Query("SELECT * FROM goals WHERE status = 'ACTIVE' ORDER BY pinned_to_home DESC, updated_at DESC, id DESC")
     fun observeActiveGoals(): Flow<List<GoalEntity>>
 

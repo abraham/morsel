@@ -11,8 +11,14 @@ interface MealBalanceDao {
     @Query("SELECT * FROM item_plate_overrides")
     fun observeItemOverrides(): Flow<List<ItemPlateOverrideEntity>>
 
+    @Query("SELECT * FROM item_plate_overrides")
+    suspend fun getAllItemOverrides(): List<ItemPlateOverrideEntity>
+
     @Query("SELECT * FROM phrase_plate_overrides ORDER BY updated_at DESC, normalized_phrase ASC")
     fun observePhraseOverrides(): Flow<List<PhrasePlateOverrideEntity>>
+
+    @Query("SELECT * FROM phrase_plate_overrides ORDER BY updated_at DESC, normalized_phrase ASC")
+    suspend fun getAllPhraseOverrides(): List<PhrasePlateOverrideEntity>
 
     @Query("SELECT * FROM item_plate_overrides WHERE item_id = :itemId LIMIT 1")
     suspend fun getItemOverrideByItemId(itemId: Long): ItemPlateOverrideEntity?

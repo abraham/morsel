@@ -14,6 +14,10 @@ interface PlannedEntryDao {
     fun observeAllPlannedEntries(): Flow<List<PlannedEntryWithItems>>
 
     @Transaction
+    @Query("SELECT * FROM planned_entries ORDER BY planned_date DESC, created_at ASC, id ASC")
+    suspend fun getAllPlannedEntries(): List<PlannedEntryWithItems>
+
+    @Transaction
     @Query(
         "SELECT * FROM planned_entries " +
             "WHERE status = 'PLANNED' AND planned_date >= :minDateIso " +
