@@ -4,19 +4,27 @@ import android.app.Application
 import android.content.ComponentCallbacks2
 import android.content.pm.ApplicationInfo
 import android.os.StrictMode
+import android.util.Log
 import androidx.core.content.ContextCompat
+import androidx.work.Configuration
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
+import fyi.morsel.data.EncryptedStorage
 import fyi.morsel.data.notifications.MealReminderEntryPoint
 import fyi.morsel.data.notifications.MealReminderHandler
+import fyi.morsel.data.sync.SyncEngine
+import fyi.morsel.data.sync.SyncEntryPoint
+import fyi.morsel.data.sync.SyncPreferencesStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 class MorselApplication :
     Application(),
     SingletonImageLoader.Factory,
-    MealReminderEntryPoint {
+    MealReminderEntryPoint,
+    SyncEntryPoint,
+    Configuration.Provider {
     lateinit var container: AppContainer
         private set
 
@@ -25,6 +33,23 @@ class MorselApplication :
 
     override val mealReminderHandler: MealReminderHandler
         get() = container.mealReminderHandler
+
+    override val encryptedStorage: EncryptedStorage
+        get() = container.storage
+
+    override val syncEngine: SyncEngine
+        get() = container.syncEngine
+
+    override val syncPreferencesStore: SyncPreferencesStore
+        get() = container.syncPreferencesStore
+
+    // On-demand WorkManager initialization (default androidx.startup initializer is removed in AndroidManifest).
+    override val workManagerConfiguration: Configuration
+        get() = Configuration.Builder()
+            .setMinimumLoggingLevel(
+                if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) Log.INFO else Log.ERROR
+            )
+            .build()
 
     // Any AsyncImage that omits an explicit imageLoader still gets the loader without a disk cache,
     // so decrypted photos can never be cached to disk by Coil's default singleton.

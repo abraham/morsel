@@ -182,6 +182,7 @@ dependencies {
     implementation(libs.litert.npu.runtime.mediatek)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.okhttp)
+    implementation(libs.androidx.work.runtime.ktx)
 
     ksp(libs.androidx.room.compiler)
 
@@ -262,8 +263,10 @@ androidComponents {
                     "android.permission.POST_NOTIFICATIONS",
                     "android.permission.RECEIVE_BOOT_COMPLETED",
                     "android.permission.SCHEDULE_EXACT_ALARM",
-                    // Wi-Fi-only metered check before multi-GB Gemma model downloads.
+                    // Wi-Fi-only metered check before multi-GB Gemma model downloads and sync photo transfers.
                     "android.permission.ACCESS_NETWORK_STATE",
+                    // WorkManager-only wake lock for opportunistic background sync; Morsel never acquires wake locks directly.
+                    "android.permission.WAKE_LOCK",
                     "fyi.morsel.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
                 )
                 val androidNs = "http://schemas.android.com/apk/res/android"
@@ -282,6 +285,18 @@ androidComponents {
                     throw GradleException(
                         "Privacy audit failed: unexpected permissions in release manifest: $unexpectedPermissions"
                     )
+                }
+
+                // WorkManager's SystemForegroundService must stay removed (Morsel never calls setForeground()).
+                val serviceNodes = manifestDoc.getElementsByTagName("service")
+                for (i in 0 until serviceNodes.length) {
+                    val service = serviceNodes.item(i) as Element
+                    val serviceName = service.getAttributeNS(androidNs, "name")
+                    if (serviceName == "androidx.work.impl.foreground.SystemForegroundService") {
+                        throw GradleException(
+                            "Privacy audit failed: WorkManager SystemForegroundService must be removed"
+                        )
+                    }
                 }
 
                 val appElement = manifestDoc.getElementsByTagName("application").item(0) as Element

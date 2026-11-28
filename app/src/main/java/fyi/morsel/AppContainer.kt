@@ -92,8 +92,10 @@ import fyi.morsel.data.sync.SyncProjector
 import fyi.morsel.data.sync.SyncPublisher
 import fyi.morsel.data.sync.SyncPuller
 import fyi.morsel.data.sync.SyncRecordWriter
+import fyi.morsel.data.sync.SyncScheduler
 import fyi.morsel.data.sync.SyncSeeder
 import fyi.morsel.data.sync.WebDavSyncStorage
+import fyi.morsel.data.sync.WorkManagerSyncWorkBackend
 import java.time.Clock
 import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
@@ -165,6 +167,7 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             hlcClock = syncHlcClock,
             isSyncEnabled = { syncPreferencesStore.preferences.value.enabled },
             selfDeviceIdProvider = { syncKeyManager.withBundle { it.deviceId } },
+            onLocalMutation = { syncScheduler.onLocalMutation() },
             syncBlobQueueDao = db.syncBlobQueueDao()
         )
         val syncBlobTransferManager = SyncBlobTransferManager(
@@ -663,6 +666,16 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
         SharedPreferencesSyncPreferencesStore(appContext)
     }
 
+    val syncScheduler: SyncScheduler by lazy {
+        SyncScheduler(
+            preferencesStore = syncPreferencesStore,
+            workBackend = WorkManagerSyncWorkBackend(appContext),
+            runSyncCycle = { syncEngine.runSyncCycle() },
+            scope = applicationScope,
+            clock = clock
+        )
+    }
+
     val storage = EncryptedStorage(
         openDatabase = { database.openHelper.writableDatabase },
         loadPhotoKeys = { photoCipher.warmUp() },
@@ -670,6 +683,8 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             appContext.getSystemService(KeyguardManager::class.java)?.isDeviceLocked == true
         },
         wipe = {
+            // Section 9.1 step 2: cancel all sync work before wiping keys & preferences.
+            syncScheduler.cancelAll()
             synchronized(databaseLock) {
                 databaseGraphInstance?.database?.close()
                 databaseGraphInstance = null
@@ -709,6 +724,13 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             warmUpAutocomplete = {
                 foodAutocompleteRepository.warmUp()
                 mealBalanceEngine.warmUp()
+            },
+            initializeSyncSchedule = {
+                val prefs = syncPreferencesStore.getPreferences()
+                if (prefs.enabled) {
+                    syncScheduler.refreshPeriodicSchedule(prefs)
+                    syncScheduler.onAppForeground()
+                }
             }
         )
     }

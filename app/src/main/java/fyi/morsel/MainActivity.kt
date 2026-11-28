@@ -113,6 +113,9 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         val container = (application as MorselApplication).container
         maybeRecheckStorageIfUnlocked(container)
+        if (container.storage.status.value == StorageStatus.Ready) {
+            container.syncScheduler.onAppForeground()
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

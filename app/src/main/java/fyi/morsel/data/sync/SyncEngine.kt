@@ -202,6 +202,41 @@ class SyncEngine(
     }
 
     /**
+     * Runs only the decoupled photo blob transfer queue under the process-wide [cycleMutex] (used by the
+     * unmetered periodic photo WorkManager task when Wi-Fi-only is enabled, Section 7.6).
+     */
+    suspend fun runPhotoSyncOnly(): SyncCycleOutcome = cycleMutex.withLock {
+        if (!isStorageReady()) return@withLock SyncCycleOutcome.Skipped(SyncSkipReason.STORAGE_NOT_READY)
+        if (isDeviceLocked()) return@withLock SyncCycleOutcome.Skipped(SyncSkipReason.DEVICE_LOCKED)
+        if (!preferencesStore.getPreferences().enabled) {
+            return@withLock SyncCycleOutcome.Skipped(SyncSkipReason.SYNC_DISABLED)
+        }
+        val bundle = try {
+            keyManager.read()
+        } catch (_: UnrecoverableKeyException) {
+            return@withLock SyncCycleOutcome.Skipped(SyncSkipReason.KEY_MISSING_OR_UNAVAILABLE)
+        } ?: return@withLock SyncCycleOutcome.Skipped(SyncSkipReason.KEY_MISSING_OR_UNAVAILABLE)
+
+        try {
+            bundle.use { activeBundle ->
+                val storage = storageFactory(activeBundle.webDav)
+                activeBundle.deriveVaultKeys().use { keys ->
+                    postPullHook(storage, keys, SyncPullResult())
+                    SyncCycleOutcome.Completed(
+                        pullResult = SyncPullResult(),
+                        publishResult = null,
+                        syncedAtEpochMs = clock.millis()
+                    )
+                }
+            }
+        } catch (e: SyncStorageException) {
+            SyncCycleOutcome.Failed(e.kind, e.message ?: "Photo sync storage error")
+        } catch (e: IOException) {
+            SyncCycleOutcome.Failed(SyncStorageErrorKind.TRANSIENT, e.message ?: "Photo sync I/O error")
+        }
+    }
+
+    /**
      * Creates a brand-new vault on an empty WebDAV folder (Section 7.4 step 1 & Section 4.2).
      *
      * Handles concurrent vault creation by re-reading `morsel-vault.json` after writing; if another device won,
