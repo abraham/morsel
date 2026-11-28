@@ -10,11 +10,8 @@ import fyi.morsel.data.ItemType
 import fyi.morsel.data.MealPlanTextParser
 import fyi.morsel.data.ParseConfidence
 import fyi.morsel.data.ParsedMealPlanDraft
-import fyi.morsel.data.PlannedEntry
 import fyi.morsel.data.PlannedEntryRepository
-import fyi.morsel.data.PlannedEntryScheduleCalculator
 import fyi.morsel.data.PlannedItemInput
-import fyi.morsel.data.PlannedScheduleSpec
 import fyi.morsel.data.RecentMealSuggestion
 import fyi.morsel.data.ai.MealPlanAiParseResult
 import fyi.morsel.data.ai.MealPlanAiParser
@@ -29,7 +26,6 @@ import fyi.morsel.data.balance.MealBalanceCalculator
 import fyi.morsel.data.balance.MealBalanceEngine
 import fyi.morsel.data.balance.MealBalanceOverrideRepository
 import fyi.morsel.data.balance.MealBalancePreferencesStore
-import fyi.morsel.data.balance.SlotBalanceSummary
 import fyi.morsel.data.balance.StoredMealBalanceOverrides
 import fyi.morsel.data.notifications.InMemoryMealReminderStore
 import fyi.morsel.data.notifications.MealReminderStore
@@ -44,7 +40,6 @@ import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -55,111 +50,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-
-enum class PlanScheduleMode {
-    SPAN,
-    WEEKDAYS,
-    SINGLE_DAY
-}
-
-enum class PlanMealActionError {
-    SaveFailed,
-    DeleteFailed
-}
-
-data class PlanMealItemUiState(
-    val localId: Long,
-    val itemType: ItemType = ItemType.FOOD,
-    val description: String = ""
-) {
-    val isOverLimit: Boolean
-        get() = description.trim().length > PlannedEntryRepository.MAX_DESCRIPTION_LENGTH
-}
-
-data class PlanMealUiState(
-    val isEditMode: Boolean = false,
-    val isLoading: Boolean = false,
-    val isSaving: Boolean = false,
-    val today: LocalDate = LocalDate.EPOCH,
-    val quickInputText: String = "",
-    val parsedQuickInput: ParsedMealPlanDraft? = null,
-    val quickInputApplied: Boolean = false,
-    val canParseWithGemma: Boolean = false,
-    val isParsingWithGemma: Boolean = false,
-    val gemmaParseError: Boolean = false,
-    val items: List<PlanMealItemUiState> = listOf(PlanMealItemUiState(localId = 1L)),
-    val activeItemIndex: Int = 0,
-    val autocompleteItemIndex: Int? = null,
-    val autocompleteSuggestions: List<FoodAutocompleteSuggestion> = emptyList(),
-    val liveBalanceSummary: SlotBalanceSummary? = null,
-    val recentSuggestions: List<RecentMealSuggestion> = emptyList(),
-    val slot: EntrySlot = EntrySlot.BREAKFAST,
-    val defaultSlotTime: LocalTime = EntrySlot.BREAKFAST.defaultTime,
-    val customTime: LocalTime? = null,
-    val scheduleMode: PlanScheduleMode = PlanScheduleMode.SPAN,
-    val startDate: LocalDate = LocalDate.EPOCH,
-    val dayCount: Int = 1,
-    val selectedWeekdays: Set<DayOfWeek> = DEFAULT_WEEKDAYS,
-    val weekCount: Int = 1,
-    val resolvedDates: List<LocalDate> = emptyList(),
-    val hasUnsavedChanges: Boolean = false,
-    val actionError: PlanMealActionError? = null
-) {
-    val isSingleItem: Boolean
-        get() = items.size == 1
-
-    val effectiveTime: LocalTime
-        get() = customTime ?: defaultSlotTime
-
-    val canSave: Boolean
-        get() = !isLoading &&
-            !isSaving &&
-            items.isNotEmpty() &&
-            items.all { it.description.trim().isNotEmpty() && !it.isOverLimit } &&
-            resolvedDates.isNotEmpty()
-
-    val saveCount: Int
-        get() = resolvedDates.size
-
-    val showParseWithGemmaChip: Boolean
-        get() = !isEditMode &&
-            canParseWithGemma &&
-            !isParsingWithGemma &&
-            quickInputText.isNotBlank() &&
-            !quickInputApplied &&
-            (parsedQuickInput == null || parsedQuickInput.confidence != ParseConfidence.HIGH)
-
-    companion object {
-        val DEFAULT_WEEKDAYS: Set<DayOfWeek> = setOf(
-            DayOfWeek.MONDAY,
-            DayOfWeek.TUESDAY,
-            DayOfWeek.WEDNESDAY,
-            DayOfWeek.THURSDAY,
-            DayOfWeek.FRIDAY
-        )
-    }
-}
-
-sealed interface PlanMealEvent {
-    data class BatchCreated(val batchId: String, val count: Int) : PlanMealEvent
-    data object Updated : PlanMealEvent
-    data class Deleted(val entry: PlannedEntry) : PlanMealEvent
-    data object NotFound : PlanMealEvent
-}
-
-private data class EditBaseline(
-    val plannedDate: LocalDate,
-    val slot: EntrySlot,
-    val plannedTime: LocalTime?,
-    val items: List<PlannedItemInput>
-)
 
 class PlanMealViewModel(
     private val plannedEntryId: Long?,
@@ -179,7 +75,7 @@ class PlanMealViewModel(
     private var nextItemLocalId = 2L
     private var slotManuallyChanged = initialSlot != null
     private var slotReminderTimes: Map<EntrySlot, LocalTime> = emptyMap()
-    private var editBaseline: EditBaseline? = null
+    private var editBaseline: PlanMealEditBaseline? = null
     private var gemmaParseJob: Job? = null
 
     private val initialToday: LocalDate = clock.instant().atZone(zoneId).toLocalDate()
@@ -335,7 +231,7 @@ class PlanMealViewModel(
                         )
                     }
                     .ifEmpty { listOf(PlanMealItemUiState(localId = nextItemLocalId++)) }
-                editBaseline = EditBaseline(
+                editBaseline = PlanMealEditBaseline(
                     plannedDate = existing.plannedDate,
                     slot = existing.slot,
                     plannedTime = existing.plannedTime,
@@ -479,35 +375,14 @@ class PlanMealViewModel(
                 state.items
             }
             val updatedTime = parsed.plannedTime ?: state.customTime
-
-            var nextMode = state.scheduleMode
-            var nextStartDate = state.startDate
-            var nextDayCount = state.dayCount
-            var nextWeekdays = state.selectedWeekdays
-            var nextWeekCount = state.weekCount
-
-            when (val schedule = parsed.schedule) {
-                is PlannedScheduleSpec.SingleDay -> {
-                    nextMode = PlanScheduleMode.SINGLE_DAY
-                    nextStartDate = schedule.date
-                    nextDayCount = 1
-                }
-
-                is PlannedScheduleSpec.Span -> {
-                    nextMode = PlanScheduleMode.SPAN
-                    nextStartDate = schedule.startDate
-                    nextDayCount = schedule.dayCount
-                }
-
-                is PlannedScheduleSpec.Weekdays -> {
-                    nextMode = PlanScheduleMode.WEEKDAYS
-                    nextStartDate = schedule.startDate
-                    nextWeekdays = schedule.daysOfWeek
-                    nextWeekCount = schedule.weekCount
-                }
-
-                null -> Unit
-            }
+            val resolvedSchedule = PlanScheduleResolver.applyParsedSchedule(
+                schedule = parsed.schedule,
+                currentMode = state.scheduleMode,
+                currentStartDate = state.startDate,
+                currentDayCount = state.dayCount,
+                currentWeekdays = state.selectedWeekdays,
+                currentWeekCount = state.weekCount
+            )
 
             state.withUpdatedFields(
                 items = updatedItems,
@@ -515,11 +390,11 @@ class PlanMealViewModel(
                 slot = updatedSlot,
                 defaultSlotTime = defaultTimeFor(updatedSlot),
                 customTime = updatedTime,
-                scheduleMode = nextMode,
-                startDate = nextStartDate,
-                dayCount = nextDayCount,
-                selectedWeekdays = nextWeekdays,
-                weekCount = nextWeekCount,
+                scheduleMode = resolvedSchedule.mode,
+                startDate = resolvedSchedule.startDate,
+                dayCount = resolvedSchedule.dayCount,
+                selectedWeekdays = resolvedSchedule.selectedWeekdays,
+                weekCount = resolvedSchedule.weekCount,
                 quickInputApplied = true,
                 actionError = null
             ).copy(
@@ -668,7 +543,7 @@ class PlanMealViewModel(
 
     fun onDayCountChange(dayCount: Int) {
         if (_uiState.value.isEditMode) return
-        val clamped = dayCount.coerceIn(1, PlannedEntryScheduleCalculator.MAX_BATCH_DATES)
+        val clamped = PlanScheduleResolver.clampDayCount(dayCount)
         _uiState.update { state ->
             state.withUpdatedFields(
                 scheduleMode = PlanScheduleMode.SPAN,
@@ -703,9 +578,9 @@ class PlanMealViewModel(
     fun onSelectNextDaysPreset(days: Int) {
         if (_uiState.value.isEditMode) return
         val now = LocalDateTime.ofInstant(clock.instant(), zoneId)
-        val clamped = days.coerceIn(1, PlannedEntryScheduleCalculator.MAX_BATCH_DATES)
+        val clamped = PlanScheduleResolver.clampDayCount(days)
         _uiState.update { state ->
-            val start = PlannedEntryScheduleCalculator.defaultStartDateForNextDays(
+            val start = PlanScheduleResolver.defaultStartDateForNextDays(
                 slot = state.slot,
                 slotTime = state.effectiveTime,
                 now = now
@@ -748,7 +623,7 @@ class PlanMealViewModel(
 
     fun onWeekCountChange(weekCount: Int) {
         if (_uiState.value.isEditMode) return
-        val clamped = weekCount.coerceIn(1, PlannedEntryScheduleCalculator.MAX_WEEK_COUNT)
+        val clamped = PlanScheduleResolver.clampWeekCount(weekCount)
         _uiState.update { state ->
             state.withUpdatedFields(
                 scheduleMode = PlanScheduleMode.WEEKDAYS,
@@ -839,7 +714,7 @@ class PlanMealViewModel(
         quickInputApplied: Boolean = this.quickInputApplied,
         actionError: PlanMealActionError? = this.actionError
     ): PlanMealUiState {
-        val resolved = computeResolvedDates(
+        val resolved = PlanScheduleResolver.resolveDates(
             isEditMode = isEditMode,
             mode = scheduleMode,
             startDate = startDate,
@@ -865,49 +740,8 @@ class PlanMealViewModel(
         return updated.copy(hasUnsavedChanges = computeHasUnsavedChanges(updated))
     }
 
-    private fun computeResolvedDates(
-        isEditMode: Boolean,
-        mode: PlanScheduleMode,
-        startDate: LocalDate,
-        dayCount: Int,
-        selectedWeekdays: Set<DayOfWeek>,
-        weekCount: Int
-    ): List<LocalDate> {
-        if (isEditMode) return listOf(startDate)
-        return when (mode) {
-            PlanScheduleMode.SINGLE_DAY -> listOf(startDate)
-
-            PlanScheduleMode.SPAN -> PlannedEntryScheduleCalculator.resolveDates(
-                PlannedScheduleSpec.Span(startDate = startDate, dayCount = dayCount)
-            )
-
-            PlanScheduleMode.WEEKDAYS -> {
-                if (selectedWeekdays.isEmpty()) {
-                    emptyList()
-                } else {
-                    PlannedEntryScheduleCalculator.resolveDates(
-                        PlannedScheduleSpec.Weekdays(
-                            startDate = startDate,
-                            daysOfWeek = selectedWeekdays,
-                            weekCount = weekCount
-                        )
-                    )
-                }
-            }
-        }
-    }
-
-    private fun computeHasUnsavedChanges(state: PlanMealUiState): Boolean {
-        val baseline = editBaseline
-        if (!state.isEditMode || baseline == null) {
-            return state.items.any { it.description.isNotBlank() } || state.quickInputText.isNotBlank()
-        }
-        val currentItems = state.items.map { PlannedItemInput(it.itemType, it.description.trim()) }
-        return state.startDate != baseline.plannedDate ||
-            state.slot != baseline.slot ||
-            state.customTime != baseline.plannedTime ||
-            currentItems != baseline.items
-    }
+    private fun computeHasUnsavedChanges(state: PlanMealUiState): Boolean =
+        PlanScheduleResolver.hasUnsavedChanges(state, editBaseline)
 
     companion object {
         private const val LIVE_BALANCE_DEBOUNCE_MS = 100L
