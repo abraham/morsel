@@ -38,12 +38,15 @@ import fyi.morsel.data.signals.SignalEntrySource
 import fyi.morsel.data.signals.SignalEventDraft
 import fyi.morsel.data.signals.SignalEventRepository
 import fyi.morsel.data.signals.SignalEventType
+import fyi.morsel.data.sync.Hlc
+import fyi.morsel.data.sync.PersistentHlcClock
 import java.io.File
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
@@ -801,6 +804,376 @@ class MorselDatabaseTest {
     }
 
     @Test
+    fun migrate8To9_preservesRecordsBackfillsLocalDateAndUuidsAndAddsEmptySyncTables() {
+        val migrationDbName = "migration-8-to-9-${UUID.randomUUID()}.db"
+        val firstConsumedAt = Instant.parse("2026-11-22T01:30:00Z").toEpochMilli()
+        val secondConsumedAt = Instant.parse("2026-11-22T18:45:00Z").toEpochMilli()
+        val expectedZone = ZoneId.systemDefault()
+        val expectedFirstDate = Instant.ofEpochMilli(firstConsumedAt).atZone(expectedZone).toLocalDate().toString()
+        val expectedSecondDate = Instant.ofEpochMilli(secondConsumedAt).atZone(expectedZone).toLocalDate().toString()
+        try {
+            migrationHelper.createDatabase(migrationDbName, 8).apply {
+                execSQL("PRAGMA foreign_keys = ON")
+                execSQL(
+                    "INSERT INTO entries (id, uuid, slot, consumed_at, location_label, created_at, updated_at) " +
+                        "VALUES (10, '00000000-0000-4000-8000-000000000010', 'DINNER', $firstConsumedAt, " +
+                        "'Home', 1001, 1002)"
+                )
+                execSQL(
+                    "INSERT INTO entries (id, uuid, slot, consumed_at, created_at, updated_at) " +
+                        "VALUES (11, '00000000-0000-4000-8000-000000000011', NULL, $secondConsumedAt, 2001, 2002)"
+                )
+                execSQL(
+                    "INSERT INTO items (id, uuid, entry_id, position, type, origin, description, " +
+                        "created_at, updated_at) VALUES " +
+                        "(20, '00000000-0000-4000-9000-000000000020', 10, 0, 'FOOD', 'HOMEMADE', " +
+                        "'Roasted salmon', 1001, 1002)"
+                )
+                execSQL(
+                    "INSERT INTO item_photos (id, item_id, file_name, position, created_at) " +
+                        "VALUES (30, 20, 'salmon-0.enc', 0, 1001)"
+                )
+                execSQL(
+                    "INSERT INTO item_photos (id, item_id, file_name, position, created_at) " +
+                        "VALUES (31, 20, 'salmon-1.enc', 1, 1002)"
+                )
+                execSQL(
+                    "INSERT INTO saved_places (id, label, address, created_at, updated_at) " +
+                        "VALUES (40, 'Home', '123 Main St', 1001, 1002)"
+                )
+                execSQL(
+                    "INSERT INTO saved_places (id, label, created_at, updated_at) " +
+                        "VALUES (41, 'Office', 2001, 2002)"
+                )
+                execSQL(
+                    "INSERT INTO planned_entries (id, uuid, planned_date, slot, status, logged_entry_id, " +
+                        "created_at, updated_at) VALUES (50, '00000000-0000-4000-a000-000000000050', " +
+                        "'2026-11-23', 'BREAKFAST', 'PLANNED', 10, 1001, 1002)"
+                )
+                execSQL(
+                    "INSERT INTO planned_entry_items (id, planned_entry_id, position, type, description) " +
+                        "VALUES (60, 50, 0, 'FOOD', 'Oatmeal')"
+                )
+                execSQL(
+                    "INSERT INTO planned_entry_items (id, planned_entry_id, position, type, description) " +
+                        "VALUES (61, 50, 1, 'DRINK', 'Coffee')"
+                )
+                execSQL(
+                    "INSERT INTO item_plate_overrides (id, item_id, planned_item_id, description_hash, " +
+                        "spans_json, source, updated_at) VALUES (70, 20, NULL, 'h1', '[]', 'USER_OVERRIDE', 3000)"
+                )
+                execSQL(
+                    "INSERT INTO item_plate_overrides (id, item_id, planned_item_id, description_hash, " +
+                        "spans_json, source, updated_at) VALUES (71, NULL, 60, 'h2', '[]', 'USER_OVERRIDE', 3000)"
+                )
+                execSQL(
+                    "INSERT INTO phrase_plate_overrides (normalized_phrase, display_phrase, categories_csv, " +
+                        "updated_at) VALUES ('oatmeal', 'Oatmeal', 'WHOLE_GRAINS', 3000)"
+                )
+                execSQL(
+                    "INSERT INTO goals (id, uuid, title, category, operator, target_count, target_unit, period, " +
+                        "start_date, status, pinned_to_home, created_at, updated_at) VALUES " +
+                        "(80, '00000000-0000-4000-b000-000000000080', 'Cook at home', 'ORIGIN', 'AT_LEAST', 5, " +
+                        "'ENTRIES', 'WEEKLY', '2026-11-22', 'ACTIVE', 1, 1001, 1002)"
+                )
+                close()
+            }
+
+            var migrationStartedCount = 0
+            val migrated = migrationHelper.runMigrationsAndValidate(
+                migrationDbName,
+                9,
+                true,
+                *MorselDatabaseMigrations.all { migrationStartedCount += 1 }
+            )
+            assertEquals(1, migrationStartedCount)
+            migrated.execSQL("PRAGMA foreign_keys = ON")
+
+            // entries: preserved with local_date backfilled in the device's ZoneId.
+            migrated.query("SELECT id, local_date, slot, location_label FROM entries ORDER BY id ASC").use { cursor ->
+                assertEquals(2, cursor.count)
+                assertTrue(cursor.moveToFirst())
+                assertEquals(10L, cursor.getLong(0))
+                assertEquals(expectedFirstDate, cursor.getString(1))
+                assertEquals("DINNER", cursor.getString(2))
+                assertEquals("Home", cursor.getString(3))
+                assertTrue(cursor.moveToNext())
+                assertEquals(11L, cursor.getLong(0))
+                assertEquals(expectedSecondDate, cursor.getString(1))
+                assertTrue(cursor.isNull(2))
+            }
+
+            // saved_places: preserved with distinct valid UUIDv4 values.
+            val savedPlaceUuids = HashSet<String>()
+            migrated.query("SELECT id, uuid, label, address FROM saved_places ORDER BY id ASC").use { cursor ->
+                assertEquals(2, cursor.count)
+                assertTrue(cursor.moveToFirst())
+                assertEquals(40L, cursor.getLong(0))
+                savedPlaceUuids += assertValidUuidV4(cursor.getString(1))
+                assertEquals("Home", cursor.getString(2))
+                assertEquals("123 Main St", cursor.getString(3))
+                assertTrue(cursor.moveToNext())
+                assertEquals(41L, cursor.getLong(0))
+                savedPlaceUuids += assertValidUuidV4(cursor.getString(1))
+                assertEquals("Office", cursor.getString(2))
+            }
+            assertEquals(2, savedPlaceUuids.size)
+
+            // planned_entry_items: preserved with distinct valid UUIDv4 values and item_plate_overrides intact.
+            val plannedItemUuids = HashSet<String>()
+            migrated.query("SELECT id, uuid, description FROM planned_entry_items ORDER BY id ASC").use { cursor ->
+                assertEquals(2, cursor.count)
+                assertTrue(cursor.moveToFirst())
+                assertEquals(60L, cursor.getLong(0))
+                plannedItemUuids += assertValidUuidV4(cursor.getString(1))
+                assertEquals("Oatmeal", cursor.getString(2))
+                assertTrue(cursor.moveToNext())
+                assertEquals(61L, cursor.getLong(0))
+                plannedItemUuids += assertValidUuidV4(cursor.getString(1))
+                assertEquals("Coffee", cursor.getString(2))
+            }
+            assertEquals(2, plannedItemUuids.size)
+
+            migrated.query("SELECT id, item_id, planned_item_id FROM item_plate_overrides ORDER BY id ASC")
+                .use { cursor ->
+                    assertEquals(2, cursor.count)
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals(70L, cursor.getLong(0))
+                    assertEquals(20L, cursor.getLong(1))
+                    assertTrue(cursor.isNull(2))
+                    assertTrue(cursor.moveToNext())
+                    assertEquals(71L, cursor.getLong(0))
+                    assertTrue(cursor.isNull(1))
+                    assertEquals(60L, cursor.getLong(2))
+                }
+            migrated.query("SELECT logged_entry_id FROM planned_entries WHERE id = 50").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(10L, cursor.getLong(0))
+            }
+            migrated.query("SELECT title FROM goals WHERE id = 80").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("Cook at home", cursor.getString(0))
+            }
+
+            // item_photos: preserved with distinct UUIDv4s, null blob_id, and supports multiple null file_names.
+            val photoUuids = HashSet<String>()
+            migrated.query("SELECT id, uuid, file_name, blob_id, position FROM item_photos ORDER BY id ASC")
+                .use { cursor ->
+                    assertEquals(2, cursor.count)
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals(30L, cursor.getLong(0))
+                    photoUuids += assertValidUuidV4(cursor.getString(1))
+                    assertEquals("salmon-0.enc", cursor.getString(2))
+                    assertTrue(cursor.isNull(3))
+                    assertEquals(0, cursor.getInt(4))
+                    assertTrue(cursor.moveToNext())
+                    assertEquals(31L, cursor.getLong(0))
+                    photoUuids += assertValidUuidV4(cursor.getString(1))
+                    assertEquals("salmon-1.enc", cursor.getString(2))
+                    assertTrue(cursor.isNull(3))
+                    assertEquals(1, cursor.getInt(4))
+                }
+            assertEquals(2, photoUuids.size)
+
+            // Multiple pending remote photos with file_name = NULL are allowed despite UNIQUE(file_name).
+            migrated.execSQL(
+                "INSERT INTO item_photos (uuid, item_id, file_name, blob_id, position, created_at) " +
+                    "VALUES ('00000000-0000-4000-8000-000000000090', 20, NULL, 'blob-a', 2, 4000)"
+            )
+            migrated.execSQL(
+                "INSERT INTO item_photos (uuid, item_id, file_name, blob_id, position, created_at) " +
+                    "VALUES ('00000000-0000-4000-8000-000000000091', 20, NULL, 'blob-b', 3, 4001)"
+            )
+            migrated.query("SELECT COUNT(*) FROM item_photos WHERE file_name IS NULL").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(2, cursor.getInt(0))
+            }
+
+            // Duplicate non-null file_name is still rejected.
+            assertThrows(SQLiteConstraintException::class.java) {
+                migrated.execSQL(
+                    "INSERT INTO item_photos (uuid, item_id, file_name, blob_id, position, created_at) " +
+                        "VALUES ('00000000-0000-4000-8000-000000000092', 20, 'salmon-0.enc', NULL, 4, 4002)"
+                )
+            }
+
+            // All 7 sync tables exist and start empty.
+            val syncTables = listOf(
+                "sync_records",
+                "sync_bucket_state",
+                "sync_own_segments",
+                "sync_peers",
+                "sync_peer_buckets",
+                "sync_local_state",
+                "sync_blob_queue"
+            )
+            for (table in syncTables) {
+                migrated.query("SELECT COUNT(*) FROM $table").use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals("Expected $table to be empty after migration", 0, cursor.getInt(0))
+                }
+            }
+
+            // Required indexes exist on entries and sync_records.
+            assertTrue("idx_entries_local_date_slot" in indexNames(migrated, "entries"))
+            assertTrue("idx_saved_places_uuid" in indexNames(migrated, "saved_places"))
+            assertTrue("idx_planned_entry_items_uuid" in indexNames(migrated, "planned_entry_items"))
+            assertTrue("idx_item_photos_uuid" in indexNames(migrated, "item_photos"))
+            val syncRecordIndices = indexNames(migrated, "sync_records")
+            assertTrue("idx_sync_records_bucket" in syncRecordIndices)
+            assertTrue("idx_sync_records_parent_key" in syncRecordIndices)
+            assertTrue("idx_sync_records_group_key" in syncRecordIndices)
+
+            // Sync tables accept valid rows.
+            migrated.execSQL(
+                "INSERT INTO sync_records (entity_type, entity_key, bucket, record_json, max_hlc, parent_key, " +
+                    "group_key) VALUES ('ENTRY', '00000000-0000-4000-8000-000000000010', '3f', '{}', " +
+                    "'000001a2191e561e.00000000.9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f', NULL, '2026-11-22|DINNER')"
+            )
+            migrated.execSQL(
+                "INSERT INTO sync_bucket_state (bucket, dirty, record_count) VALUES ('3f', 1, 1)"
+            )
+            migrated.execSQL(
+                "INSERT INTO sync_own_segments (segment_id, bucket, state, changed_at) " +
+                    "VALUES ('0123456789abcdef0123456789abcdef', '3f', 'PENDING', 5000)"
+            )
+            migrated.execSQL(
+                "INSERT INTO sync_peers (device_id, device_hash, display_name, platform, status, max_manifest_seq, " +
+                    "merged_manifest_seq, manifest_etag, min_writer_schema_version, last_seen_at) VALUES " +
+                    "('9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f', '0123456789abcdef0123456789abcdef', 'Pixel 10', " +
+                    "'ANDROID', 'ACTIVE', 1, 0, NULL, 1, 5000)"
+            )
+            migrated.execSQL(
+                "INSERT INTO sync_peer_buckets (device_id, bucket, content_hash) VALUES " +
+                    "('9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f', '3f', 'abc')"
+            )
+            migrated.execSQL(
+                "INSERT INTO sync_local_state (id, hlc_wall_ms, hlc_counter, next_manifest_seq, last_synced_at) " +
+                    "VALUES (1, 5000, 0, 1, NULL)"
+            )
+            migrated.execSQL(
+                "INSERT INTO sync_blob_queue (blob_id, photo_uuid, direction, state, byte_size, attempt_count, " +
+                    "next_retry_at) VALUES ('blob-a', '00000000-0000-4000-8000-000000000090', 'DOWNLOAD', " +
+                    "'PENDING', NULL, 0, 0)"
+            )
+
+            migrated.close()
+        } finally {
+            context.deleteDatabase(migrationDbName)
+        }
+    }
+
+    @Test
+    fun migrate8To9_backfillsLocalDateUsingInjectedZoneIdAcrossMidnight() {
+        val migrationDbName = "migration-8-to-9-tz-${UUID.randomUUID()}.db"
+        // 2026-11-23T02:30:00Z is 2026-11-22 in America/Los_Angeles (UTC-8) and 2026-11-23 in Asia/Tokyo (UTC+9).
+        val consumedAt = Instant.parse("2026-11-23T02:30:00Z").toEpochMilli()
+        try {
+            migrationHelper.createDatabase(migrationDbName, 8).apply {
+                execSQL(
+                    "INSERT INTO entries (id, uuid, slot, consumed_at, created_at, updated_at) " +
+                        "VALUES (10, '00000000-0000-4000-8000-000000000010', 'DINNER', $consumedAt, 1001, 1002)"
+                )
+                close()
+            }
+
+            val migrated = migrationHelper.runMigrationsAndValidate(
+                migrationDbName,
+                9,
+                true,
+                MorselDatabaseMigrations.migration8To9 { ZoneId.of("America/Los_Angeles") }
+            )
+            migrated.query("SELECT local_date FROM entries WHERE id = 10").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("2026-11-22", cursor.getString(0))
+            }
+            migrated.close()
+        } finally {
+            context.deleteDatabase(migrationDbName)
+        }
+    }
+
+    @Test
+    fun itemPhotos_allowsMultipleNullFileNamesAndExcludesThemFromReferencedNames() = runTest {
+        val dao = database!!.entryDao()
+        val now = 1_795_200_000_000L
+        val entryId = dao.insertEntry(
+            EntryEntity(
+                uuid = "00000000-0000-4000-8000-000000000001",
+                consumedAt = now,
+                localDate = "2026-11-22",
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+        val itemId = dao.insertItem(
+            ItemEntity(
+                uuid = "00000000-0000-4000-9000-000000000001",
+                entryId = entryId,
+                position = 0,
+                description = "Soup",
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+        dao.insertPhotos(
+            listOf(
+                ItemPhotoEntity(itemId = itemId, fileName = "local.enc", blobId = "b0", position = 0, createdAt = now),
+                ItemPhotoEntity(itemId = itemId, fileName = null, blobId = "b1", position = 1, createdAt = now),
+                ItemPhotoEntity(itemId = itemId, fileName = null, blobId = "b2", position = 2, createdAt = now)
+            )
+        )
+
+        assertEquals(listOf("local.enc"), dao.getAllPhotoFileNames())
+        val loaded = dao.getEntryWithItemsAndPhotos(entryId)!!
+        assertEquals(3, loaded.items.single().photos.size)
+        assertEquals(2, loaded.items.single().photos.count { it.fileName == null })
+    }
+
+    @Test
+    fun persistentHlcClock_survivesEncryptedDatabaseReopen() = runTest {
+        val deviceA = "123e4567-e89b-42d3-a456-426614174000"
+        val deviceB = "9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f"
+        val fixedClock = Clock.fixed(Instant.ofEpochMilli(1_795_717_748_254L), ZoneOffset.UTC)
+        val db = database!!
+        val hlcClock = PersistentHlcClock(db.syncLocalStateDao(), fixedClock)
+
+        val first = hlcClock.nextLocal(deviceA)
+        val remoteAhead = Hlc(wallMs = 1_795_717_748_254L + 300_000L, counter = 2L, deviceId = deviceB)
+        hlcClock.observeRemote(listOf(remoteAhead))
+
+        db.close()
+        val reopened = MorselDatabase.create(context, keyProvider, databaseName = dbName)
+        database = reopened
+
+        val reopenedClock = PersistentHlcClock(reopened.syncLocalStateDao(), fixedClock)
+        val afterReopen = reopenedClock.nextLocal(deviceA)
+        assertTrue(afterReopen > first)
+        assertTrue(afterReopen > remoteAhead)
+        assertEquals(remoteAhead.wallMs, afterReopen.wallMs)
+        assertEquals(4L, afterReopen.counter)
+    }
+
+    private fun assertValidUuidV4(value: String): String {
+        val parsed = UUID.fromString(value)
+        assertEquals(4, parsed.version())
+        assertEquals(2, parsed.variant())
+        assertEquals(value, value.lowercase())
+        return value
+    }
+
+    private fun indexNames(db: androidx.sqlite.db.SupportSQLiteDatabase, table: String): Set<String> {
+        val names = HashSet<String>()
+        db.query("PRAGMA index_list('$table')").use { cursor ->
+            val nameIndex = cursor.getColumnIndexOrThrow("name")
+            while (cursor.moveToNext()) {
+                names += cursor.getString(nameIndex)
+            }
+        }
+        return names
+    }
+
+    @Test
     fun goals_roundTripAndPinCapInEncryptedDatabase() = runTest {
         val db = database!!
         val now = Instant.parse("2026-11-22T12:00:00Z")
@@ -984,6 +1357,7 @@ class MorselDatabaseTest {
             EntryEntity(
                 uuid = "00000000-0000-4000-8000-000000000001",
                 consumedAt = now - 60_000L,
+                localDate = "2026-11-22",
                 createdAt = now,
                 updatedAt = now
             )
@@ -1002,6 +1376,7 @@ class MorselDatabaseTest {
             EntryEntity(
                 uuid = "00000000-0000-4000-8000-000000000002",
                 consumedAt = now,
+                localDate = "2026-11-22",
                 createdAt = now,
                 updatedAt = now
             )
@@ -1067,8 +1442,8 @@ class MorselDatabaseTest {
         // refreshes after a write) races with closing the helper underneath it.
         val helper = database!!.openHelper
         helper.writableDatabase.execSQL(
-            "INSERT INTO entries (uuid, consumed_at, created_at, updated_at) " +
-                "VALUES ('00000000-0000-4000-8000-000000000001', 1, 1, 1)"
+            "INSERT INTO entries (uuid, consumed_at, local_date, created_at, updated_at) " +
+                "VALUES ('00000000-0000-4000-8000-000000000001', 1, '1970-01-01', 1, 1)"
         )
 
         // Every new SQLCipher connection is keyed from the same passphrase buffer, so reopening
@@ -1085,8 +1460,8 @@ class MorselDatabaseTest {
     fun everyConnection_usesRawKeyModeAndAntiLeakagePragmas() {
         val helper = database!!.openHelper
         helper.writableDatabase.execSQL(
-            "INSERT INTO entries (uuid, consumed_at, created_at, updated_at) " +
-                "VALUES ('00000000-0000-4000-8000-000000000001', 1, 1, 1)"
+            "INSERT INTO entries (uuid, consumed_at, local_date, created_at, updated_at) " +
+                "VALUES ('00000000-0000-4000-8000-000000000001', 1, '1970-01-01', 1, 1)"
         )
         assertConnectionPragmas()
         // Pragmas are per connection, so they must be reapplied when the connection is reopened.
@@ -1110,6 +1485,7 @@ class MorselDatabaseTest {
             EntryEntity(
                 uuid = "00000000-0000-4000-8000-000000000001",
                 consumedAt = 1,
+                localDate = "1970-01-01",
                 createdAt = 1,
                 updatedAt = 1
             )
@@ -1133,8 +1509,8 @@ class MorselDatabaseTest {
         val db = database!!
         val helper = db.openHelper
         helper.writableDatabase.execSQL(
-            "INSERT INTO entries (uuid, consumed_at, created_at, updated_at) " +
-                "VALUES ('00000000-0000-4000-8000-000000000001', 1, 1, 1)"
+            "INSERT INTO entries (uuid, consumed_at, local_date, created_at, updated_at) " +
+                "VALUES ('00000000-0000-4000-8000-000000000001', 1, '1970-01-01', 1, 1)"
         )
         val oldKey = keyProvider.getOrCreateKey()
 
@@ -1167,6 +1543,7 @@ class MorselDatabaseTest {
             EntryEntity(
                 uuid = "00000000-0000-4000-8000-000000000001",
                 consumedAt = 1,
+                localDate = "1970-01-01",
                 createdAt = 1,
                 updatedAt = 1
             )
@@ -1189,6 +1566,7 @@ class MorselDatabaseTest {
             EntryEntity(
                 uuid = "00000000-0000-4000-8000-000000000001",
                 consumedAt = 1,
+                localDate = "1970-01-01",
                 createdAt = 1,
                 updatedAt = 1
             )
@@ -1219,6 +1597,7 @@ class MorselDatabaseTest {
             EntryEntity(
                 uuid = "00000000-0000-4000-8000-000000000001",
                 consumedAt = 1,
+                localDate = "1970-01-01",
                 createdAt = 1,
                 updatedAt = 1
             )
@@ -1272,6 +1651,7 @@ class MorselDatabaseTest {
             EntryEntity(
                 uuid = "00000000-0000-4000-8000-000000000001",
                 consumedAt = now,
+                localDate = "2026-11-22",
                 createdAt = now,
                 updatedAt = now
             )

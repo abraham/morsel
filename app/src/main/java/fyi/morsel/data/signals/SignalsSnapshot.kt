@@ -17,7 +17,9 @@ data class SignalsQueryBounds(
     val entryStartInclusive: Instant,
     val entryEndInclusive: Instant,
     val eventStartInclusive: Instant,
-    val eventEndInclusive: Instant
+    val eventEndInclusive: Instant,
+    val entryStartDate: LocalDate = windowStartDate.minusDays(1),
+    val entryEndDate: LocalDate = windowEndDate.plusDays(1)
 )
 
 /**

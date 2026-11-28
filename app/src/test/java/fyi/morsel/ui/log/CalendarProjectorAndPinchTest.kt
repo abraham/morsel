@@ -158,16 +158,30 @@ class CalendarProjectorAndPinchTest {
                 1,
                 ItemType.FOOD,
                 "Before fall-back",
-                ZonedDateTime.of(2026, 11, 1, 0, 30, 0, 0, chicago).toInstant()
+                ZonedDateTime.of(2026, 11, 1, 0, 30, 0, 0, chicago).toInstant(),
+                zoneId = chicago
             ),
             entry(
                 2,
                 ItemType.DRINK,
                 "After fall-back",
-                ZonedDateTime.of(2026, 11, 1, 23, 30, 0, 0, chicago).toInstant()
+                ZonedDateTime.of(2026, 11, 1, 23, 30, 0, 0, chicago).toInstant(),
+                zoneId = chicago
             ),
-            entry(3, ItemType.FOOD, "Spring morning", ZonedDateTime.of(2026, 3, 8, 7, 0, 0, 0, chicago).toInstant()),
-            entry(4, ItemType.DRINK, "Spring evening", ZonedDateTime.of(2026, 3, 8, 22, 0, 0, 0, chicago).toInstant())
+            entry(
+                3,
+                ItemType.FOOD,
+                "Spring morning",
+                ZonedDateTime.of(2026, 3, 8, 7, 0, 0, 0, chicago).toInstant(),
+                zoneId = chicago
+            ),
+            entry(
+                4,
+                ItemType.DRINK,
+                "Spring evening",
+                ZonedDateTime.of(2026, 3, 8, 22, 0, 0, 0, chicago).toInstant(),
+                zoneId = chicago
+            )
         )
 
         val sections = CalendarProjector.buildDaySections(
@@ -180,6 +194,48 @@ class CalendarProjectorAndPinchTest {
         assertEquals(listOf(LocalDate.of(2026, 11, 1), LocalDate.of(2026, 3, 8)), sections.map { it.date })
         assertEquals(2, sections[0].entries.size)
         assertEquals(2, sections[1].entries.size)
+    }
+
+    @Test
+    fun entryWrittenInAnotherTimeZone_landsOnStoredLocalDateAcrossDayWeekAndMonthViews() {
+        val tokyo = ZoneId.of("Asia/Tokyo")
+        val newYork = ZoneId.of("America/New_York")
+        // 2026-11-22 07:30 JST == 2026-11-21 17:30 EST; must still bucket on 2026-11-22 when viewed in New York.
+        val tokyoEntry = entry(
+            id = 1,
+            type = ItemType.FOOD,
+            description = "Onigiri",
+            consumedAt = ZonedDateTime.of(2026, 11, 22, 7, 30, 0, 0, tokyo).toInstant(),
+            zoneId = tokyo
+        )
+
+        val daySections = CalendarProjector.buildDaySections(
+            entries = listOf(tokyoEntry),
+            today = LocalDate.of(2026, 11, 22),
+            zoneId = newYork,
+            includeEmptyTodayAnchor = false
+        )
+        assertEquals(listOf(LocalDate.of(2026, 11, 22)), daySections.map { it.date })
+
+        val weekSections = CalendarProjector.buildWeekSections(
+            entries = listOf(tokyoEntry),
+            today = LocalDate.of(2026, 11, 22),
+            zoneId = newYork,
+            firstDayOfWeek = DayOfWeek.SUNDAY,
+            includeEmptyCurrentWeek = false
+        )
+        assertEquals(listOf(LocalDate.of(2026, 11, 22)), weekSections.single().days.map { it.date })
+
+        val monthSections = CalendarProjector.buildMonthSections(
+            entries = listOf(tokyoEntry),
+            today = LocalDate.of(2026, 11, 22),
+            zoneId = newYork,
+            firstDayOfWeek = DayOfWeek.SUNDAY
+        )
+        val nov22 = monthSections.single().days.first { it.date == LocalDate.of(2026, 11, 22) }
+        val nov21 = monthSections.single().days.first { it.date == LocalDate.of(2026, 11, 21) }
+        assertEquals(1, nov22.foodCount)
+        assertEquals(0, nov21.foodCount)
     }
 
     @Test
@@ -281,10 +337,17 @@ class CalendarProjectorAndPinchTest {
         )
     }
 
-    private fun entry(id: Long, type: ItemType, description: String, consumedAt: Instant) = LogEntry(
+    private fun entry(
+        id: Long,
+        type: ItemType,
+        description: String,
+        consumedAt: Instant,
+        zoneId: ZoneId = ZoneOffset.UTC
+    ) = LogEntry(
         id = id,
         uuid = "00000000-0000-4000-8000-%012d".format(id),
         consumedAt = consumedAt,
+        localDate = consumedAt.atZone(zoneId).toLocalDate(),
         createdAt = consumedAt,
         updatedAt = consumedAt,
         items = listOf(

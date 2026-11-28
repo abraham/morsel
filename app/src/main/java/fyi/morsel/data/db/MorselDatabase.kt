@@ -23,9 +23,16 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         ShoppingListItemEntity::class,
         GoalEntity::class,
         ItemPlateOverrideEntity::class,
-        PhrasePlateOverrideEntity::class
+        PhrasePlateOverrideEntity::class,
+        SyncRecordEntity::class,
+        SyncBucketStateEntity::class,
+        SyncOwnSegmentEntity::class,
+        SyncPeerEntity::class,
+        SyncPeerBucketEntity::class,
+        SyncLocalStateEntity::class,
+        SyncBlobQueueEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = true
 )
 abstract class MorselDatabase : RoomDatabase() {
@@ -46,6 +53,18 @@ abstract class MorselDatabase : RoomDatabase() {
     abstract fun foodHistoryDao(): FoodHistoryDao
 
     abstract fun mealBalanceDao(): MealBalanceDao
+
+    abstract fun syncLocalStateDao(): SyncLocalStateDao
+
+    abstract fun syncRecordDao(): SyncRecordDao
+
+    abstract fun syncBucketStateDao(): SyncBucketStateDao
+
+    abstract fun syncOwnSegmentDao(): SyncOwnSegmentDao
+
+    abstract fun syncPeerDao(): SyncPeerDao
+
+    abstract fun syncBlobQueueDao(): SyncBlobQueueDao
 
     private var keying: SqlCipherKeying? = null
 

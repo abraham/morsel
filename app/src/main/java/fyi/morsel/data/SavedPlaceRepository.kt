@@ -3,8 +3,10 @@ package fyi.morsel.data
 import fyi.morsel.data.db.EntryEntity
 import fyi.morsel.data.db.SavedPlaceDao
 import fyi.morsel.data.db.SavedPlaceEntity
+import fyi.morsel.data.sync.SyncRecordWriter
 import java.time.Clock
 import java.time.Instant
+import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -12,7 +14,8 @@ import kotlinx.coroutines.flow.map
 class SavedPlaceRepository(
     private val savedPlaceDao: SavedPlaceDao,
     private val transactionRunner: TransactionRunner,
-    private val clock: Clock = Clock.systemUTC()
+    private val clock: Clock = Clock.systemUTC(),
+    private val syncRecordWriter: SyncRecordWriter? = null
 ) {
     suspend fun getRecentLocations(limit: Int = DEFAULT_RECENT_LOCATIONS_LIMIT): List<EntryLocation> {
         require(limit >= 0) { "Recent location limit must be non-negative (got $limit)" }
@@ -42,12 +45,15 @@ class SavedPlaceRepository(
         latitude: Double? = null,
         longitude: Double? = null,
         osmType: OsmElementType? = null,
-        osmId: Long? = null
+        osmId: Long? = null,
+        uuid: String = UUID.randomUUID().toString()
     ): Long {
         val validated = validatePlaceFields(label, address, latitude, longitude, osmType, osmId)
+        val validatedUuid = validateUuid(uuid)
         val nowMillis = clock.instant().toEpochMilli()
-        return savedPlaceDao.insertSavedPlace(
-            SavedPlaceEntity(
+        return transactionRunner.runInTransaction {
+            val entity = SavedPlaceEntity(
+                uuid = validatedUuid,
                 label = validated.label,
                 address = validated.address,
                 latitude = validated.latitude,
@@ -57,7 +63,10 @@ class SavedPlaceRepository(
                 createdAt = nowMillis,
                 updatedAt = nowMillis
             )
-        )
+            val id = savedPlaceDao.insertSavedPlace(entity)
+            syncRecordWriter?.captureSavedPlace(entity.copy(id = id))
+            id
+        }
     }
 
     suspend fun updateSavedPlace(
@@ -74,30 +83,38 @@ class SavedPlaceRepository(
         transactionRunner.runInTransaction {
             val existing = savedPlaceDao.getSavedPlace(placeId)
                 ?: throw NoSuchElementException("Saved place $placeId not found")
-            savedPlaceDao.updateSavedPlace(
-                existing.copy(
-                    label = validated.label,
-                    address = validated.address,
-                    latitude = validated.latitude,
-                    longitude = validated.longitude,
-                    osmType = validated.osmType?.name,
-                    osmId = validated.osmId,
-                    updatedAt = nowMillis
-                )
+            val updated = existing.copy(
+                label = validated.label,
+                address = validated.address,
+                latitude = validated.latitude,
+                longitude = validated.longitude,
+                osmType = validated.osmType?.name,
+                osmId = validated.osmId,
+                updatedAt = nowMillis
             )
+            savedPlaceDao.updateSavedPlace(updated)
+            syncRecordWriter?.captureSavedPlace(updated)
         }
     }
 
-    suspend fun deleteSavedPlace(placeId: Long): Boolean = savedPlaceDao.deleteSavedPlaceById(placeId) > 0
+    suspend fun deleteSavedPlace(placeId: Long): Boolean = transactionRunner.runInTransaction {
+        val existing = savedPlaceDao.getSavedPlace(placeId) ?: return@runInTransaction false
+        val deleted = savedPlaceDao.deleteSavedPlaceById(placeId) > 0
+        if (deleted) {
+            syncRecordWriter?.captureDeleteSavedPlace(existing.uuid)
+        }
+        deleted
+    }
 
     /** Deletes [placeId] and returns its domain snapshot for Undo restoration, or null if absent. */
     suspend fun deleteSavedPlaceReturning(placeId: Long): SavedPlace? = transactionRunner.runInTransaction {
-        val existing = savedPlaceDao.getSavedPlace(placeId)?.toDomain() ?: return@runInTransaction null
+        val existingEntity = savedPlaceDao.getSavedPlace(placeId) ?: return@runInTransaction null
         savedPlaceDao.deleteSavedPlaceById(placeId)
-        existing
+        syncRecordWriter?.captureDeleteSavedPlace(existingEntity.uuid)
+        existingEntity.toDomain()
     }
 
-    /** Re-inserts a previously deleted [SavedPlace] (preserving timestamps and coordinates) for Undo. */
+    /** Re-inserts a previously deleted [SavedPlace] (preserving UUID, timestamps, and coordinates) for Undo. */
     suspend fun restoreSavedPlace(place: SavedPlace): Long {
         val validated = validatePlaceFields(
             label = place.label,
@@ -107,8 +124,10 @@ class SavedPlaceRepository(
             osmType = place.osmType,
             osmId = place.osmId
         )
-        return savedPlaceDao.insertSavedPlace(
-            SavedPlaceEntity(
+        val validatedUuid = validateUuid(place.uuid)
+        return transactionRunner.runInTransaction {
+            val entity = SavedPlaceEntity(
+                uuid = validatedUuid,
                 label = validated.label,
                 address = validated.address,
                 latitude = validated.latitude,
@@ -118,7 +137,10 @@ class SavedPlaceRepository(
                 createdAt = place.createdAt.toEpochMilli(),
                 updatedAt = place.updatedAt.toEpochMilli()
             )
-        )
+            val id = savedPlaceDao.insertSavedPlace(entity)
+            syncRecordWriter?.captureSavedPlace(entity.copy(id = id))
+            id
+        }
     }
 
     /** Returns an existing saved place matching [placeKey] (excluding [excludePlaceId] when editing), if any. */
@@ -146,7 +168,8 @@ class SavedPlaceRepository(
         osmType = osmType?.let(OsmElementType::valueOf),
         osmId = osmId,
         createdAt = Instant.ofEpochMilli(createdAt),
-        updatedAt = Instant.ofEpochMilli(updatedAt)
+        updatedAt = Instant.ofEpochMilli(updatedAt),
+        uuid = uuid
     )
 
     companion object {

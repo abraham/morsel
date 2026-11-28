@@ -26,6 +26,13 @@ import fyi.morsel.data.location.LocationPreferencesStore
 import fyi.morsel.data.notifications.MealReminderStore
 import fyi.morsel.data.signals.InMemorySignalsPreferencesStore
 import fyi.morsel.data.signals.SignalsPreferencesStore
+import fyi.morsel.data.sync.InMemorySyncPreferencesStore
+import fyi.morsel.data.sync.SyncEngine
+import fyi.morsel.data.sync.SyncEngineStatus
+import fyi.morsel.data.sync.SyncPauseReason
+import fyi.morsel.data.sync.SyncPreferences
+import fyi.morsel.data.sync.SyncPreferencesStore
+import java.time.Clock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -45,7 +52,8 @@ data class SettingsUiState(
     val mealBalanceHighlightsEnabled: Boolean = true,
     val personalPlateRules: List<PersonalPhraseOverride> = emptyList(),
     val savedPlaceCount: Int = 0,
-    val locationsOfflineOnly: Boolean = false
+    val locationsOfflineOnly: Boolean = false,
+    val syncStatus: SettingsSyncStatus = SettingsSyncStatus.Disabled
 )
 
 class SettingsViewModel(
@@ -61,11 +69,15 @@ class SettingsViewModel(
     private val mealBalanceOverrideRepository: MealBalanceOverrideRepository? = null,
     private val savedPlaceRepository: SavedPlaceRepository? = null,
     private val locationPreferencesStore: LocationPreferencesStore = InMemoryLocationPreferencesStore(),
+    private val syncPreferencesStore: SyncPreferencesStore = InMemorySyncPreferencesStore(),
+    private val syncEngine: SyncEngine? = null,
+    private val clock: Clock = Clock.systemUTC(),
     private val artifactResolver: (NpuCapability.Supported) -> GemmaModelArtifact? = AiModelCatalog::findForCapability
 ) : ViewModel() {
     private val notificationsAllowed = MutableStateFlow(initialNotificationsAllowed)
     private val npuCapability = MutableStateFlow<NpuCapability?>(null)
     private val fallbackDownloadState = MutableStateFlow<ModelDownloadState>(ModelDownloadState.Idle)
+    private val fallbackSyncEngineStatus = MutableStateFlow<SyncEngineStatus>(SyncEngineStatus.Idle)
 
     val uiState: StateFlow<SettingsUiState> = combine(
         combine(
@@ -79,9 +91,13 @@ class SettingsViewModel(
             signalsPreferencesStore.preferences,
             autocompletePreferencesStore.preferences,
             mealBalancePreferencesStore.preferences,
-            locationPreferencesStore.settings
-        ) { signalsPrefs, autocompletePrefs, balancePrefs, osmSettings ->
-            SettingsPrefsBundle(signalsPrefs, autocompletePrefs, balancePrefs, osmSettings)
+            locationPreferencesStore.settings,
+            combine(
+                syncPreferencesStore.preferences,
+                syncEngine?.status ?: fallbackSyncEngineStatus
+            ) { syncPrefs, engineStatus -> syncPrefs to engineStatus }
+        ) { signalsPrefs, autocompletePrefs, balancePrefs, osmSettings, (syncPrefs, engineStatus) ->
+            SettingsPrefsBundle(signalsPrefs, autocompletePrefs, balancePrefs, osmSettings, syncPrefs, engineStatus)
         },
         combine(
             goalRepository?.observeActiveGoalCount() ?: flowOf(0),
@@ -109,7 +125,12 @@ class SettingsViewModel(
             mealBalanceHighlightsEnabled = prefsBundle.mealBalance.highlightsEnabled,
             personalPlateRules = personalPlateRules,
             savedPlaceCount = savedPlaceCount,
-            locationsOfflineOnly = prefsBundle.osm.offlineOnly
+            locationsOfflineOnly = prefsBundle.osm.offlineOnly,
+            syncStatus = resolveSyncStatus(
+                syncPreferences = prefsBundle.sync,
+                engineStatus = prefsBundle.syncEngineStatus,
+                nowEpochMs = clock.millis()
+            )
         )
     }.stateIn(
         scope = viewModelScope,
@@ -121,7 +142,12 @@ class SettingsViewModel(
             signalsActionCollectionEnabled = signalsPreferencesStore.preferences.value.actionCollectionEnabled,
             bundledFoodSuggestionsEnabled = autocompletePreferencesStore.preferences.value.bundledCatalogEnabled,
             mealBalanceHighlightsEnabled = mealBalancePreferencesStore.preferences.value.highlightsEnabled,
-            locationsOfflineOnly = locationPreferencesStore.settings.value.offlineOnly
+            locationsOfflineOnly = locationPreferencesStore.settings.value.offlineOnly,
+            syncStatus = resolveSyncStatus(
+                syncPreferences = syncPreferencesStore.preferences.value,
+                engineStatus = syncEngine?.status?.value ?: SyncEngineStatus.Idle,
+                nowEpochMs = clock.millis()
+            )
         )
     )
 
@@ -133,6 +159,7 @@ class SettingsViewModel(
             autocompletePreferencesStore.getPreferences()
             mealBalancePreferencesStore.getPreferences()
             locationPreferencesStore.getSettings()
+            syncPreferencesStore.getPreferences()
             val detected = npuCapabilityDetector.detect()
             npuCapability.value = detected
             val artifact = (detected as? NpuCapability.Supported)?.let(artifactResolver)
@@ -198,6 +225,41 @@ class SettingsViewModel(
             }
         }
 
+        internal fun resolveSyncStatus(
+            syncPreferences: SyncPreferences,
+            engineStatus: SyncEngineStatus,
+            nowEpochMs: Long,
+            deviceCount: Int = 1
+        ): SettingsSyncStatus {
+            if (!syncPreferences.enabled) return SettingsSyncStatus.Disabled
+            return when (engineStatus) {
+                SyncEngineStatus.Syncing -> SettingsSyncStatus.Syncing
+
+                is SyncEngineStatus.Synced -> if (engineStatus.readOnlyMode) {
+                    SettingsSyncStatus.ErrorUpdateRequired
+                } else {
+                    SettingsSyncStatus.Synced(
+                        syncedAtEpochMs = engineStatus.syncedAtEpochMs,
+                        deviceCount = deviceCount,
+                        nowEpochMs = nowEpochMs
+                    )
+                }
+
+                is SyncEngineStatus.Paused -> when (engineStatus.reason) {
+                    SyncPauseReason.VAULT_REKEYED -> SettingsSyncStatus.ErrorRekeyed
+                    SyncPauseReason.DEVICE_REMOVED -> SettingsSyncStatus.ErrorDeviceRemoved
+                }
+
+                is SyncEngineStatus.Error -> SettingsSyncStatus.ErrorConnection
+
+                SyncEngineStatus.Idle -> SettingsSyncStatus.Synced(
+                    syncedAtEpochMs = nowEpochMs,
+                    deviceCount = deviceCount,
+                    nowEpochMs = nowEpochMs
+                )
+            }
+        }
+
         fun factory(
             mealReminderStore: MealReminderStore,
             aiPreferencesStore: AiPreferencesStore,
@@ -210,7 +272,10 @@ class SettingsViewModel(
             mealBalancePreferencesStore: MealBalancePreferencesStore = InMemoryMealBalancePreferencesStore(),
             mealBalanceOverrideRepository: MealBalanceOverrideRepository? = null,
             savedPlaceRepository: SavedPlaceRepository? = null,
-            locationPreferencesStore: LocationPreferencesStore = InMemoryLocationPreferencesStore()
+            locationPreferencesStore: LocationPreferencesStore = InMemoryLocationPreferencesStore(),
+            syncPreferencesStore: SyncPreferencesStore = InMemorySyncPreferencesStore(),
+            syncEngine: SyncEngine? = null,
+            clock: Clock = Clock.systemUTC()
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 SettingsViewModel(
@@ -225,7 +290,10 @@ class SettingsViewModel(
                     mealBalancePreferencesStore = mealBalancePreferencesStore,
                     mealBalanceOverrideRepository = mealBalanceOverrideRepository,
                     savedPlaceRepository = savedPlaceRepository,
-                    locationPreferencesStore = locationPreferencesStore
+                    locationPreferencesStore = locationPreferencesStore,
+                    syncPreferencesStore = syncPreferencesStore,
+                    syncEngine = syncEngine,
+                    clock = clock
                 )
             }
         }
@@ -236,5 +304,7 @@ private data class SettingsPrefsBundle(
     val signals: fyi.morsel.data.signals.SignalsPreferences,
     val autocomplete: fyi.morsel.data.autocomplete.AutocompletePreferences,
     val mealBalance: fyi.morsel.data.balance.MealBalancePreferences,
-    val osm: fyi.morsel.data.osm.OsmSettings
+    val osm: fyi.morsel.data.osm.OsmSettings,
+    val sync: SyncPreferences,
+    val syncEngineStatus: SyncEngineStatus
 )

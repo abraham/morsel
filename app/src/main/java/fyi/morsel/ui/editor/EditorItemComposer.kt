@@ -93,7 +93,9 @@ internal fun EditorItemComposer(
     onAcceptSuggestedItemType: () -> Unit,
     onDismissSuggestedItemType: () -> Unit,
     modifier: Modifier = Modifier,
-    parsedBalance: ParsedItemBalance? = null
+    parsedBalance: ParsedItemBalance? = null,
+    onDownloadPendingPhoto: (String) -> Unit = {},
+    onRemovePendingPhoto: (String) -> Unit = {}
 ) {
     val isDrink = item.itemType == ItemType.DRINK
 
@@ -146,13 +148,16 @@ internal fun EditorItemComposer(
             }
         }
 
-        if (item.photoFileNames.isNotEmpty()) {
+        if (item.photoFileNames.isNotEmpty() || item.pendingPhotos.isNotEmpty()) {
             EditorPhotoCarousel(
                 itemType = item.itemType,
                 photoFileNames = item.photoFileNames,
+                pendingPhotos = item.pendingPhotos,
                 imageLoader = imageLoader,
                 onViewPhoto = onViewPhoto,
-                onRemovePhoto = onRemovePhoto
+                onRemovePhoto = onRemovePhoto,
+                onDownloadPendingPhoto = onDownloadPendingPhoto,
+                onRemovePendingPhoto = onRemovePendingPhoto
             )
         }
 

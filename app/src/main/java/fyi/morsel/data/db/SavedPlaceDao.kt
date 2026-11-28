@@ -16,8 +16,14 @@ interface SavedPlaceDao {
     @Query("SELECT * FROM saved_places ORDER BY updated_at DESC, id DESC")
     fun observeSavedPlaces(): Flow<List<SavedPlaceEntity>>
 
+    @Query("SELECT * FROM saved_places ORDER BY updated_at DESC, id DESC")
+    suspend fun getAllSavedPlaces(): List<SavedPlaceEntity>
+
     @Query("SELECT * FROM saved_places WHERE id = :placeId")
     suspend fun getSavedPlace(placeId: Long): SavedPlaceEntity?
+
+    @Query("SELECT * FROM saved_places WHERE uuid = :uuid LIMIT 1")
+    suspend fun getSavedPlaceByUuid(uuid: String): SavedPlaceEntity?
 
     @Insert
     suspend fun insertSavedPlace(place: SavedPlaceEntity): Long
@@ -27,4 +33,10 @@ interface SavedPlaceDao {
 
     @Query("DELETE FROM saved_places WHERE id = :placeId")
     suspend fun deleteSavedPlaceById(placeId: Long): Int
+
+    @Query("DELETE FROM saved_places WHERE uuid = :uuid")
+    suspend fun deleteSavedPlaceByUuid(uuid: String): Int
+
+    @Query("DELETE FROM saved_places")
+    suspend fun deleteAllSavedPlaces()
 }

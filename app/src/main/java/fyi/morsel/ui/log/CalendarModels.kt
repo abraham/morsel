@@ -109,7 +109,7 @@ object CalendarProjector {
         val allDates = LinkedHashSet<LocalDate>()
 
         for (entry in entries) {
-            val localDate = entry.consumedAt.atZone(zoneId).toLocalDate()
+            val localDate = entry.localDate
             allDates.add(localDate)
             groupedEntries.getOrPut(localDate) { ArrayList() }.add(entry)
         }
@@ -153,7 +153,7 @@ object CalendarProjector {
         val weekDays = LinkedHashMap<LocalDate, LinkedHashSet<LocalDate>>()
 
         for (entry in entries) {
-            val localDate = entry.consumedAt.atZone(zoneId).toLocalDate()
+            val localDate = entry.localDate
             val start = weekStart(localDate, firstDayOfWeek)
             weekDays.getOrPut(start) { LinkedHashSet() }.add(localDate)
             entriesByWeekAndDay
@@ -215,7 +215,7 @@ object CalendarProjector {
         var maxDate = today
 
         for (entry in entries) {
-            val date = entry.consumedAt.atZone(zoneId).toLocalDate()
+            val date = entry.localDate
             if (date < minDate) minDate = date
             if (date > maxDate) maxDate = date
             for (item in entry.items) {

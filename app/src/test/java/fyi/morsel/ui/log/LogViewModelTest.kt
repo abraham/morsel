@@ -50,7 +50,7 @@ class LogViewModelTest {
     @Before
     fun setUp() {
         // 2026-11-21 14:00 Chicago (CST, UTC-6) == 2026-11-21T20:00:00Z
-        clock = MutableClock(Instant.parse("2026-11-21T20:00:00Z"))
+        clock = MutableClock(Instant.parse("2026-11-21T20:00:00Z"), chicagoZone)
         repository = EntryRepository(FakeEntryDao(), RecordingTransactionRunner(), clock)
         viewModel = LogViewModel(
             entryRepository = repository,
@@ -132,7 +132,21 @@ class LogViewModelTest {
         )
         assertEquals(DayHeaderLabel.Today, viewModel.uiState.value.daySections.single().header)
 
-        // The app stays open past midnight; headers only change once told the date rolled over.
+        // 2026-11-21T20:00Z is already 05:00 on Nov 22 in Tokyo; today updates to Nov 22 while the Chicago entry
+        // stays anchored on its stored localDate (Nov 21, now Yesterday) instead of jumping days.
+        viewModel.onTimeChanged(ZoneId.of("Asia/Tokyo"))
+        val sectionsInTokyo = viewModel.uiState.value.daySections
+        assertEquals(2, sectionsInTokyo.size)
+        assertEquals(LocalDate.of(2026, 11, 22), sectionsInTokyo[0].date)
+        assertEquals(DayHeaderLabel.Today, sectionsInTokyo[0].header)
+        assertTrue(sectionsInTokyo[0].entries.isEmpty())
+        assertEquals(LocalDate.of(2026, 11, 21), sectionsInTokyo[1].date)
+        assertEquals(DayHeaderLabel.Yesterday, sectionsInTokyo[1].header)
+        assertEquals(listOf("Oatmeal"), sectionsInTokyo[1].entries.flatMap { it.items }.map { it.description })
+
+        // Back in Chicago, staying open past midnight refreshes headers once told the date rolled over.
+        viewModel.onTimeChanged(chicagoZone)
+        assertEquals(DayHeaderLabel.Today, viewModel.uiState.value.daySections.single().header)
         clock.advance(Duration.ofHours(12))
         assertEquals(DayHeaderLabel.Today, viewModel.uiState.value.daySections.single().header)
         viewModel.onTimeChanged(chicagoZone)
@@ -142,12 +156,6 @@ class LogViewModelTest {
         assertTrue(sectionsAfterMidnight[0].isToday)
         assertTrue(sectionsAfterMidnight[0].entries.isEmpty())
         assertEquals(DayHeaderLabel.Yesterday, sectionsAfterMidnight[1].header)
-
-        // 2026-11-22T08:00Z is 17:00 on Nov 22 in Tokyo, where the entry (01:00 Nov 22) is today.
-        viewModel.onTimeChanged(ZoneId.of("Asia/Tokyo"))
-        val section = viewModel.uiState.value.daySections.single()
-        assertEquals(LocalDate.of(2026, 11, 22), section.date)
-        assertEquals(DayHeaderLabel.Today, section.header)
 
         collector.cancel()
     }

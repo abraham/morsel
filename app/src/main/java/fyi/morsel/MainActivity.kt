@@ -28,6 +28,7 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private var logFoodReminderTrigger by mutableIntStateOf(0)
     private var logFoodReminderSlot by mutableStateOf<EntrySlot?>(null)
+    private var openSyncRestoreTrigger by mutableIntStateOf(0)
     private var autoRetriedTransientFailure = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -80,12 +81,17 @@ class MainActivity : ComponentActivity() {
                             MorselApp(
                                 dependencies = dependencies,
                                 showOnboarding = onboardingState == OnboardingGateState.SHOW_ONBOARDING &&
-                                    logFoodReminderTrigger == 0,
+                                    logFoodReminderTrigger == 0 &&
+                                    openSyncRestoreTrigger == 0,
                                 logFoodTrigger = logFoodReminderTrigger,
                                 logFoodSlot = logFoodReminderSlot,
                                 onLogFoodTriggerConsumed = {
                                     logFoodReminderTrigger = 0
                                     logFoodReminderSlot = null
+                                },
+                                openSyncRestoreTrigger = openSyncRestoreTrigger,
+                                onOpenSyncRestoreConsumed = {
+                                    openSyncRestoreTrigger = 0
                                 }
                             )
                         }
@@ -101,7 +107,13 @@ class MainActivity : ComponentActivity() {
                             unrecoverable = current.unrecoverable,
                             // Runs on the app scope so a rotation mid-reset can't cancel it.
                             onRetry = { container.applicationScope.launch { container.storage.check() } },
-                            onReset = { container.applicationScope.launch { container.storage.reset() } }
+                            onReset = { container.applicationScope.launch { container.storage.reset() } },
+                            onResetAndRestoreFromSync = {
+                                container.applicationScope.launch {
+                                    container.storage.reset()
+                                    openSyncRestoreTrigger += 1
+                                }
+                            }
                         )
                     }
                 }
@@ -113,6 +125,9 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         val container = (application as MorselApplication).container
         maybeRecheckStorageIfUnlocked(container)
+        if (container.storage.status.value == StorageStatus.Ready) {
+            container.syncScheduler.onAppForeground()
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

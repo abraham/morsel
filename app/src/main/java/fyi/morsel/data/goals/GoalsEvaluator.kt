@@ -724,7 +724,7 @@ object GoalsEvaluator {
 
     private fun projectEntry(entry: LogEntry, zoneId: ZoneId): ProjectedGoalEntry {
         val zdt = entry.consumedAt.atZone(zoneId)
-        val calendarDate = zdt.toLocalDate()
+        val calendarDate = entry.localDate
         val hour = zdt.hour
         val minuteOfDay = hour * 60 + zdt.minute
         val logicalDate = if (hour < DAY_ROLLOVER_HOUR) calendarDate.minusDays(1) else calendarDate

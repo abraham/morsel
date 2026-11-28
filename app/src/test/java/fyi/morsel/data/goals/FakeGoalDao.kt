@@ -13,6 +13,8 @@ class FakeGoalDao : GoalDao {
 
     override fun observeAllGoals(): Flow<List<GoalEntity>> = version.map { snapshotAll() }
 
+    override suspend fun getAllGoals(): List<GoalEntity> = snapshotAll()
+
     override fun observeActiveGoals(): Flow<List<GoalEntity>> = version.map {
         snapshotAll().filter { it.status == GoalStatus.ACTIVE.name }
     }
@@ -28,6 +30,8 @@ class FakeGoalDao : GoalDao {
     override suspend fun hasAnyGoals(): Boolean = rows.isNotEmpty()
 
     override suspend fun getGoal(goalId: Long): GoalEntity? = rows[goalId]
+
+    override suspend fun getGoalByUuid(uuid: String): GoalEntity? = rows.values.firstOrNull { it.uuid == uuid }
 
     override suspend fun countPinnedActiveGoals(): Int =
         rows.values.count { it.status == GoalStatus.ACTIVE.name && it.pinnedToHome }
@@ -66,6 +70,18 @@ class FakeGoalDao : GoalDao {
         val removed = rows.remove(goalId) ?: return 0
         notifyChanged()
         return 1
+    }
+
+    override suspend fun deleteGoalByUuid(uuid: String): Int {
+        val existing = rows.values.firstOrNull { it.uuid == uuid } ?: return 0
+        rows.remove(existing.id)
+        notifyChanged()
+        return 1
+    }
+
+    override suspend fun deleteAllGoals() {
+        rows.clear()
+        notifyChanged()
     }
 
     private fun snapshotAll(): List<GoalEntity> = rows.values.sortedWith(

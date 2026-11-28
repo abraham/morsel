@@ -23,6 +23,7 @@ internal class AppStartupCoordinator(
     private val pruneSignalEvents: suspend () -> Unit = {},
     private val sweepExpiredShoppingList: suspend () -> Unit = {},
     private val warmUpAutocomplete: suspend () -> Unit = {},
+    private val initializeSyncSchedule: suspend () -> Unit = {},
     private val logWarning: (String, Throwable) -> Unit = { message, e -> Log.w(TAG, message, e) }
 ) {
     suspend fun run() {
@@ -57,6 +58,7 @@ internal class AppStartupCoordinator(
             pruneSignalEvents()
             sweepExpiredShoppingList()
             warmUpAutocomplete()
+            initializeSyncSchedule()
             if (hasEnabledReminders()) {
                 rescheduleReminders()
             }

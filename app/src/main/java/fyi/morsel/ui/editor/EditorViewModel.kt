@@ -41,6 +41,10 @@ import fyi.morsel.data.signals.NoOpSignalEventCollector
 import fyi.morsel.data.signals.SignalEntrySource
 import fyi.morsel.data.signals.SignalEventCollector
 import fyi.morsel.data.signals.SignalEventDraft
+import fyi.morsel.data.sync.SinglePhotoDownloadResult
+import fyi.morsel.data.sync.SyncEngine
+import fyi.morsel.ui.common.EditorPendingPhoto
+import fyi.morsel.ui.common.PendingPhotoUiStatus
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -85,13 +89,14 @@ data class EditorItemUiState(
     val preparation: Preparation? = null,
     val description: String = "",
     val photoFileNames: List<String> = emptyList(),
+    val pendingPhotos: List<EditorPendingPhoto> = emptyList(),
     val canAnalyzePhotos: Boolean = false,
     val isAnalyzingPhotos: Boolean = false,
     val photoAnalysisError: PhotoAnalysisError? = null,
     val suggestedItemType: ItemType? = null
 ) {
     val remainingPhotoSlots: Int
-        get() = (EntryRepository.MAX_PHOTOS_PER_ITEM - photoFileNames.size).coerceAtLeast(0)
+        get() = (EntryRepository.MAX_PHOTOS_PER_ITEM - (photoFileNames.size + pendingPhotos.size)).coerceAtLeast(0)
 }
 
 data class EditorUiState(
@@ -176,6 +181,7 @@ class EditorViewModel(
     private val mealBalanceEngine: MealBalanceEngine? = null,
     private val mealBalancePreferencesStore: MealBalancePreferencesStore = InMemoryMealBalancePreferencesStore(),
     private val mealBalanceOverrideRepository: MealBalanceOverrideRepository? = null,
+    private val syncEngine: SyncEngine? = null,
     private val computationDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) : ViewModel() {
     private val draftController = EditorDraftController(
@@ -1164,6 +1170,9 @@ class EditorViewModel(
             } else {
                 val base = entry.items.map { item ->
                     val photos = item.photos.map { it.fileName }
+                    val pending = item.pendingPhotos.map { p ->
+                        EditorPendingPhoto(uuid = p.uuid, blobId = p.blobId)
+                    }
                     EditorItemUiState(
                         localId = nextLocalItemId++,
                         existingItemId = item.id,
@@ -1171,6 +1180,7 @@ class EditorViewModel(
                         preparation = item.preparation,
                         description = item.description,
                         photoFileNames = photos,
+                        pendingPhotos = pending,
                         canAnalyzePhotos = photoAnalysisCoordinator.canAnalyze(photos)
                     )
                 }
@@ -1259,6 +1269,101 @@ class EditorViewModel(
             } != baselineItems
     }
 
+    fun onDownloadPendingPhoto(itemIndex: Int, photoUuid: String) {
+        val engine = syncEngine ?: return
+        val targetItem = _uiState.value.items.getOrNull(itemIndex) ?: return
+        val localId = targetItem.localId
+        updatePendingPhotoStatus(localId, photoUuid, PendingPhotoUiStatus.DOWNLOADING)
+
+        viewModelScope.launch {
+            when (val result = engine.downloadPhotoNow(photoUuid)) {
+                is SinglePhotoDownloadResult.Downloaded -> {
+                    attachDownloadedPendingPhoto(localId, photoUuid, result.fileName)
+                }
+
+                is SinglePhotoDownloadResult.AlreadyPresent -> {
+                    attachDownloadedPendingPhoto(localId, photoUuid, result.fileName)
+                }
+
+                SinglePhotoDownloadResult.Unavailable -> {
+                    updatePendingPhotoStatus(localId, photoUuid, PendingPhotoUiStatus.UNAVAILABLE)
+                }
+
+                SinglePhotoDownloadResult.NotFoundLocally -> {
+                    removePendingPhotoFromUi(localId, photoUuid)
+                }
+
+                is SinglePhotoDownloadResult.TransientError,
+                is SinglePhotoDownloadResult.IntegrityError -> {
+                    updatePendingPhotoStatus(localId, photoUuid, PendingPhotoUiStatus.PENDING)
+                }
+            }
+        }
+    }
+
+    fun onRemovePendingPhoto(itemIndex: Int, photoUuid: String) {
+        val targetItem = _uiState.value.items.getOrNull(itemIndex) ?: return
+        removePendingPhotoFromUi(targetItem.localId, photoUuid)
+        viewModelScope.launch {
+            entryRepository.deletePendingPhoto(photoUuid)
+        }
+    }
+
+    private fun updatePendingPhotoStatus(localId: Int, photoUuid: String, status: PendingPhotoUiStatus) {
+        _uiState.update { state ->
+            state.copy(
+                items = state.items.map { item ->
+                    if (item.localId != localId) {
+                        item
+                    } else {
+                        item.copy(
+                            pendingPhotos = item.pendingPhotos.map { p ->
+                                if (p.uuid == photoUuid) p.copy(status = status) else p
+                            }
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    private fun attachDownloadedPendingPhoto(localId: Int, photoUuid: String, fileName: String) {
+        _uiState.update { state ->
+            state.copy(
+                items = state.items.map { item ->
+                    if (item.localId != localId) {
+                        item
+                    } else {
+                        val updatedFiles = if (fileName in item.photoFileNames) {
+                            item.photoFileNames
+                        } else {
+                            item.photoFileNames + fileName
+                        }
+                        item.copy(
+                            photoFileNames = updatedFiles,
+                            pendingPhotos = item.pendingPhotos.filterNot { it.uuid == photoUuid },
+                            canAnalyzePhotos = photoAnalysisCoordinator.canAnalyze(updatedFiles)
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    private fun removePendingPhotoFromUi(localId: Int, photoUuid: String) {
+        _uiState.update { state ->
+            state.copy(
+                items = state.items.map { item ->
+                    if (item.localId != localId) {
+                        item
+                    } else {
+                        item.copy(pendingPhotos = item.pendingPhotos.filterNot { it.uuid == photoUuid })
+                    }
+                }
+            )
+        }
+    }
+
     companion object {
         private const val LIVE_BALANCE_DEBOUNCE_MS = 100L
 
@@ -1283,7 +1388,8 @@ class EditorViewModel(
             foodAutocompleteRepository: FoodAutocompleteRepository? = null,
             mealBalanceEngine: MealBalanceEngine? = null,
             mealBalancePreferencesStore: MealBalancePreferencesStore = InMemoryMealBalancePreferencesStore(),
-            mealBalanceOverrideRepository: MealBalanceOverrideRepository? = null
+            mealBalanceOverrideRepository: MealBalanceOverrideRepository? = null,
+            syncEngine: SyncEngine? = null
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 EditorViewModel(
@@ -1308,7 +1414,8 @@ class EditorViewModel(
                     foodAutocompleteRepository = foodAutocompleteRepository,
                     mealBalanceEngine = mealBalanceEngine,
                     mealBalancePreferencesStore = mealBalancePreferencesStore,
-                    mealBalanceOverrideRepository = mealBalanceOverrideRepository
+                    mealBalanceOverrideRepository = mealBalanceOverrideRepository,
+                    syncEngine = syncEngine
                 )
             }
         }

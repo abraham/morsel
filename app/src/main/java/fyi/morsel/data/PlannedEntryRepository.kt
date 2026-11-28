@@ -4,6 +4,7 @@ import fyi.morsel.data.db.PlannedEntryDao
 import fyi.morsel.data.db.PlannedEntryEntity
 import fyi.morsel.data.db.PlannedEntryItemEntity
 import fyi.morsel.data.db.PlannedEntryWithItems
+import fyi.morsel.data.sync.SyncRecordWriter
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -21,7 +22,8 @@ class PlannedEntryRepository(
     private val entryRepository: EntryRepository,
     private val transactionRunner: TransactionRunner,
     private val clock: Clock = Clock.systemUTC(),
-    private val onPlannedSlotLogged: (EntrySlot) -> Unit = {}
+    private val onPlannedSlotLogged: (EntrySlot) -> Unit = {},
+    private val syncRecordWriter: SyncRecordWriter? = null
 ) {
     fun observeAllPlannedEntries(): Flow<List<PlannedEntry>> =
         plannedEntryDao.observeAllPlannedEntries().map { entries ->
@@ -97,29 +99,41 @@ class PlannedEntryRepository(
 
         val createdIds = transactionRunner.runInTransaction {
             distinctDates.map { date ->
-                // Slots are unique per day: overwrite any existing active PLANNED entry for (date, slot).
-                plannedEntryDao.deletePlannedForDateAndSlot(date.toString(), slot.name)
-                val plannedEntryId = plannedEntryDao.insertPlannedEntry(
-                    PlannedEntryEntity(
-                        uuid = UUID.randomUUID().toString(),
-                        batchId = validatedBatchId,
-                        plannedDate = date.toString(),
-                        slot = slot.name,
-                        plannedTime = formattedTime,
-                        status = PlannedEntryStatus.PLANNED.name,
-                        createdAt = nowMillis,
-                        updatedAt = nowMillis
-                    )
+                // Slots are unique per day: overwrite any existing active PLANNED entry for (date, slot)
+                // (and when sync is enabled, replace any prior row in the single (plannedDate, slot) sync group).
+                val overwritten = plannedEntryDao.getPlannedForDateAndSlot(date.toString(), slot.name)
+                if (syncRecordWriter?.isEnabled == true) {
+                    plannedEntryDao.deleteAllForDateAndSlot(date.toString(), slot.name)
+                } else {
+                    plannedEntryDao.deletePlannedForDateAndSlot(date.toString(), slot.name)
+                }
+                for (old in overwritten) {
+                    syncRecordWriter?.captureDeletePlannedEntry(old.plannedEntry)
+                }
+                val planEntity = PlannedEntryEntity(
+                    uuid = UUID.randomUUID().toString(),
+                    batchId = validatedBatchId,
+                    plannedDate = date.toString(),
+                    slot = slot.name,
+                    plannedTime = formattedTime,
+                    status = PlannedEntryStatus.PLANNED.name,
+                    createdAt = nowMillis,
+                    updatedAt = nowMillis
                 )
-                plannedEntryDao.insertPlannedEntryItems(
-                    validatedItems.mapIndexed { position, item ->
-                        PlannedEntryItemEntity(
-                            plannedEntryId = plannedEntryId,
-                            position = position,
-                            type = item.type.name,
-                            description = item.description
-                        )
-                    }
+                val plannedEntryId = plannedEntryDao.insertPlannedEntry(planEntity)
+                val itemEntities = validatedItems.mapIndexed { position, item ->
+                    PlannedEntryItemEntity(
+                        plannedEntryId = plannedEntryId,
+                        position = position,
+                        type = item.type.name,
+                        description = item.description
+                    )
+                }
+                plannedEntryDao.insertPlannedEntryItems(itemEntities)
+                syncRecordWriter?.capturePlannedEntry(
+                    plan = planEntity.copy(id = plannedEntryId),
+                    items = itemEntities,
+                    loggedEntryUuid = null
                 )
                 plannedEntryId
             }
@@ -156,26 +170,42 @@ class PlannedEntryRepository(
             val existing = plannedEntryDao.getPlannedEntry(plannedEntryId)
                 ?: throw NoSuchElementException("Planned entry $plannedEntryId not found")
             if (existing.plannedEntry.status == PlannedEntryStatus.PLANNED.name) {
-                plannedEntryDao.deleteOtherPlannedForDateAndSlot(plannedDate.toString(), slot.name, plannedEntryId)
-            }
-            plannedEntryDao.updatePlannedEntry(
-                existing.plannedEntry.copy(
-                    plannedDate = plannedDate.toString(),
-                    slot = slot.name,
-                    plannedTime = formattedTime,
-                    updatedAt = nowMillis
-                )
-            )
-            plannedEntryDao.deleteItemsForPlannedEntry(plannedEntryId)
-            plannedEntryDao.insertPlannedEntryItems(
-                validatedItems.mapIndexed { position, item ->
-                    PlannedEntryItemEntity(
-                        plannedEntryId = plannedEntryId,
-                        position = position,
-                        type = item.type.name,
-                        description = item.description
-                    )
+                val overwritten = plannedEntryDao
+                    .getPlannedForDateAndSlot(plannedDate.toString(), slot.name)
+                    .filter { it.plannedEntry.id != plannedEntryId }
+                if (syncRecordWriter?.isEnabled == true) {
+                    plannedEntryDao.deleteOtherForDateAndSlot(plannedDate.toString(), slot.name, plannedEntryId)
+                } else {
+                    plannedEntryDao.deleteOtherPlannedForDateAndSlot(plannedDate.toString(), slot.name, plannedEntryId)
                 }
+                for (old in overwritten) {
+                    syncRecordWriter?.captureDeletePlannedEntry(old.plannedEntry)
+                }
+            }
+            val updatedPlan = existing.plannedEntry.copy(
+                plannedDate = plannedDate.toString(),
+                slot = slot.name,
+                plannedTime = formattedTime,
+                updatedAt = nowMillis
+            )
+            plannedEntryDao.updatePlannedEntry(updatedPlan)
+            plannedEntryDao.deleteItemsForPlannedEntry(plannedEntryId)
+            val newItems = validatedItems.mapIndexed { position, item ->
+                PlannedEntryItemEntity(
+                    plannedEntryId = plannedEntryId,
+                    position = position,
+                    type = item.type.name,
+                    description = item.description
+                )
+            }
+            plannedEntryDao.insertPlannedEntryItems(newItems)
+            val loggedEntryUuid = updatedPlan.loggedEntryId?.let { entryRepository.getEntry(it)?.uuid }
+            syncRecordWriter?.capturePlannedEntry(
+                plan = updatedPlan,
+                items = newItems,
+                loggedEntryUuid = loggedEntryUuid,
+                previousPlannedDate = existing.plannedEntry.plannedDate,
+                previousSlot = existing.plannedEntry.slot
             )
         }
     }
@@ -223,13 +253,18 @@ class PlannedEntryRepository(
                 zoneId = zoneId,
                 excludePlannedEntryId = plannedEntryId
             )
-            plannedEntryDao.updatePlannedEntry(
-                existing.plannedEntry.copy(
-                    status = PlannedEntryStatus.LOGGED.name,
-                    loggedEntryId = entryId,
-                    loggedAsPlanned = true,
-                    updatedAt = nowMillis
-                )
+            val updatedPlan = existing.plannedEntry.copy(
+                status = PlannedEntryStatus.LOGGED.name,
+                loggedEntryId = entryId,
+                loggedAsPlanned = true,
+                updatedAt = nowMillis
+            )
+            plannedEntryDao.updatePlannedEntry(updatedPlan)
+            val loggedEntryUuid = entryRepository.getEntry(entryId)?.uuid
+            syncRecordWriter?.capturePlannedEntry(
+                plan = updatedPlan,
+                items = existing.items,
+                loggedEntryUuid = loggedEntryUuid
             )
             LogPlannedEntryResult(
                 entryId = entryId,
@@ -283,13 +318,18 @@ class PlannedEntryRepository(
                 zoneId = zoneId,
                 excludePlannedEntryId = plannedEntryId
             )
-            plannedEntryDao.updatePlannedEntry(
-                existing.plannedEntry.copy(
-                    status = PlannedEntryStatus.LOGGED.name,
-                    loggedEntryId = entryId,
-                    loggedAsPlanned = loggedAsPlanned,
-                    updatedAt = nowMillis
-                )
+            val updatedPlan = existing.plannedEntry.copy(
+                status = PlannedEntryStatus.LOGGED.name,
+                loggedEntryId = entryId,
+                loggedAsPlanned = loggedAsPlanned,
+                updatedAt = nowMillis
+            )
+            plannedEntryDao.updatePlannedEntry(updatedPlan)
+            val loggedEntryUuid = entryRepository.getEntry(entryId)?.uuid
+            syncRecordWriter?.capturePlannedEntry(
+                plan = updatedPlan,
+                items = existing.items,
+                loggedEntryUuid = loggedEntryUuid
             )
             LogPlannedEntryResult(
                 entryId = entryId,
@@ -313,13 +353,17 @@ class PlannedEntryRepository(
             if (existing.plannedEntry.status != PlannedEntryStatus.LOGGED.name) return@runInTransaction null
 
             val deletedEntry = entryRepository.deleteEntry(loggedEntryId)
-            plannedEntryDao.updatePlannedEntry(
-                existing.plannedEntry.copy(
-                    status = PlannedEntryStatus.PLANNED.name,
-                    loggedEntryId = null,
-                    loggedAsPlanned = null,
-                    updatedAt = nowMillis
-                )
+            val updatedPlan = existing.plannedEntry.copy(
+                status = PlannedEntryStatus.PLANNED.name,
+                loggedEntryId = null,
+                loggedAsPlanned = null,
+                updatedAt = nowMillis
+            )
+            plannedEntryDao.updatePlannedEntry(updatedPlan)
+            syncRecordWriter?.capturePlannedEntry(
+                plan = updatedPlan,
+                items = existing.items,
+                loggedEntryUuid = null
             )
             deletedEntry
         }
@@ -330,12 +374,19 @@ class PlannedEntryRepository(
         return transactionRunner.runInTransaction {
             val existing = plannedEntryDao.getPlannedEntry(plannedEntryId) ?: return@runInTransaction false
             if (existing.plannedEntry.status != PlannedEntryStatus.PLANNED.name) return@runInTransaction false
-            plannedEntryDao.updatePlannedEntry(
-                existing.plannedEntry.copy(
-                    status = PlannedEntryStatus.SKIPPED.name,
-                    updatedAt = nowMillis
+            val updatedPlan = existing.plannedEntry.copy(
+                status = PlannedEntryStatus.SKIPPED.name,
+                updatedAt = nowMillis
+            )
+            val updated = plannedEntryDao.updatePlannedEntry(updatedPlan) > 0
+            if (updated) {
+                syncRecordWriter?.capturePlannedEntry(
+                    plan = updatedPlan,
+                    items = existing.items,
+                    loggedEntryUuid = null
                 )
-            ) > 0
+            }
+            updated
         }
     }
 
@@ -346,13 +397,19 @@ class PlannedEntryRepository(
             var skippedCount = 0
             for (entryWithItems in matching) {
                 if (entryWithItems.plannedEntry.status != PlannedEntryStatus.PLANNED.name) continue
-                val updated = plannedEntryDao.updatePlannedEntry(
-                    entryWithItems.plannedEntry.copy(
-                        status = PlannedEntryStatus.SKIPPED.name,
-                        updatedAt = nowMillis
-                    )
+                val updatedPlan = entryWithItems.plannedEntry.copy(
+                    status = PlannedEntryStatus.SKIPPED.name,
+                    updatedAt = nowMillis
                 )
-                if (updated > 0) skippedCount += 1
+                val updated = plannedEntryDao.updatePlannedEntry(updatedPlan)
+                if (updated > 0) {
+                    syncRecordWriter?.capturePlannedEntry(
+                        plan = updatedPlan,
+                        items = entryWithItems.items,
+                        loggedEntryUuid = null
+                    )
+                    skippedCount += 1
+                }
             }
             skippedCount
         }
@@ -363,23 +420,45 @@ class PlannedEntryRepository(
         return transactionRunner.runInTransaction {
             val existing = plannedEntryDao.getPlannedEntry(plannedEntryId) ?: return@runInTransaction false
             if (existing.plannedEntry.status != PlannedEntryStatus.SKIPPED.name) return@runInTransaction false
-            plannedEntryDao.deleteOtherPlannedForDateAndSlot(
-                existing.plannedEntry.plannedDate,
-                existing.plannedEntry.slot,
-                plannedEntryId
-            )
-            plannedEntryDao.updatePlannedEntry(
-                existing.plannedEntry.copy(
-                    status = PlannedEntryStatus.PLANNED.name,
-                    updatedAt = nowMillis
+            val overwritten = plannedEntryDao
+                .getPlannedForDateAndSlot(existing.plannedEntry.plannedDate, existing.plannedEntry.slot)
+                .filter { it.plannedEntry.id != plannedEntryId }
+            if (syncRecordWriter?.isEnabled == true) {
+                plannedEntryDao.deleteOtherForDateAndSlot(
+                    existing.plannedEntry.plannedDate,
+                    existing.plannedEntry.slot,
+                    plannedEntryId
                 )
-            ) > 0
+            } else {
+                plannedEntryDao.deleteOtherPlannedForDateAndSlot(
+                    existing.plannedEntry.plannedDate,
+                    existing.plannedEntry.slot,
+                    plannedEntryId
+                )
+            }
+            for (old in overwritten) {
+                syncRecordWriter?.captureDeletePlannedEntry(old.plannedEntry)
+            }
+            val updatedPlan = existing.plannedEntry.copy(
+                status = PlannedEntryStatus.PLANNED.name,
+                updatedAt = nowMillis
+            )
+            val updated = plannedEntryDao.updatePlannedEntry(updatedPlan) > 0
+            if (updated) {
+                syncRecordWriter?.capturePlannedEntry(
+                    plan = updatedPlan,
+                    items = existing.items,
+                    loggedEntryUuid = null
+                )
+            }
+            updated
         }
     }
 
     suspend fun deletePlannedEntry(plannedEntryId: Long): PlannedEntry? = transactionRunner.runInTransaction {
         val existing = plannedEntryDao.getPlannedEntry(plannedEntryId) ?: return@runInTransaction null
         plannedEntryDao.deletePlannedEntryById(plannedEntryId)
+        syncRecordWriter?.captureDeletePlannedEntry(existing.plannedEntry)
         existing.toDomain()
     }
 
@@ -393,39 +472,62 @@ class PlannedEntryRepository(
 
         return transactionRunner.runInTransaction {
             if (entry.status == PlannedEntryStatus.PLANNED) {
-                plannedEntryDao.deletePlannedForDateAndSlot(entry.plannedDate.toString(), entry.slot.name)
-            }
-            val plannedEntryId = plannedEntryDao.insertPlannedEntry(
-                PlannedEntryEntity(
-                    id = entry.id,
-                    uuid = validatedUuid,
-                    batchId = validatedBatchId,
-                    plannedDate = entry.plannedDate.toString(),
-                    slot = entry.slot.name,
-                    plannedTime = formattedTime,
-                    status = entry.status.name,
-                    loggedEntryId = entry.loggedEntryId,
-                    loggedAsPlanned = entry.loggedAsPlanned,
-                    createdAt = entry.createdAt.toEpochMilli(),
-                    updatedAt = entry.updatedAt.toEpochMilli()
+                val overwritten = plannedEntryDao.getPlannedForDateAndSlot(
+                    entry.plannedDate.toString(),
+                    entry.slot.name
                 )
-            )
-            plannedEntryDao.insertPlannedEntryItems(
-                sortedItems.mapIndexed { position, item ->
-                    PlannedEntryItemEntity(
-                        id = item.id,
-                        plannedEntryId = plannedEntryId,
-                        position = position,
-                        type = item.type.name,
-                        description = validatedDescriptions[position]
-                    )
+                if (syncRecordWriter?.isEnabled == true) {
+                    plannedEntryDao.deleteAllForDateAndSlot(entry.plannedDate.toString(), entry.slot.name)
+                } else {
+                    plannedEntryDao.deletePlannedForDateAndSlot(entry.plannedDate.toString(), entry.slot.name)
                 }
+                for (old in overwritten) {
+                    syncRecordWriter?.captureDeletePlannedEntry(old.plannedEntry)
+                }
+            }
+            val planEntity = PlannedEntryEntity(
+                id = entry.id,
+                uuid = validatedUuid,
+                batchId = validatedBatchId,
+                plannedDate = entry.plannedDate.toString(),
+                slot = entry.slot.name,
+                plannedTime = formattedTime,
+                status = entry.status.name,
+                loggedEntryId = entry.loggedEntryId,
+                loggedAsPlanned = entry.loggedAsPlanned,
+                createdAt = entry.createdAt.toEpochMilli(),
+                updatedAt = entry.updatedAt.toEpochMilli()
+            )
+            val plannedEntryId = plannedEntryDao.insertPlannedEntry(planEntity)
+            val itemEntities = sortedItems.mapIndexed { position, item ->
+                PlannedEntryItemEntity(
+                    id = item.id,
+                    uuid = validateUuid(item.uuid),
+                    plannedEntryId = plannedEntryId,
+                    position = position,
+                    type = item.type.name,
+                    description = validatedDescriptions[position]
+                )
+            }
+            plannedEntryDao.insertPlannedEntryItems(itemEntities)
+            val loggedEntryUuid = entry.loggedEntryId?.let { entryRepository.getEntry(it)?.uuid }
+            syncRecordWriter?.capturePlannedEntry(
+                plan = planEntity.copy(id = plannedEntryId),
+                items = itemEntities,
+                loggedEntryUuid = loggedEntryUuid
             )
             plannedEntryId
         }
     }
 
-    suspend fun deleteBatch(batchId: String): Int = plannedEntryDao.deletePlannedEntriesByBatchId(batchId)
+    suspend fun deleteBatch(batchId: String): Int = transactionRunner.runInTransaction {
+        val existing = plannedEntryDao.getPlannedEntriesByBatchId(batchId)
+        val deletedCount = plannedEntryDao.deletePlannedEntriesByBatchId(batchId)
+        for (plan in existing) {
+            syncRecordWriter?.captureDeletePlannedEntry(plan.plannedEntry)
+        }
+        deletedCount
+    }
 
     /**
      * Atomically replaces all active `PLANNED` entries inside `startDate..endDate` (inclusive, at
@@ -467,35 +569,41 @@ class PlannedEntryRepository(
         val endIso = endDate.toString()
 
         return transactionRunner.runInTransaction {
-            val previousPlans = plannedEntryDao
+            val previousPlanEntities = plannedEntryDao
                 .getPlannedEntriesInDateRange(startIso, endIso)
                 .filter { it.plannedEntry.status == PlannedEntryStatus.PLANNED.name }
-                .map { it.toDomain() }
+            val previousPlans = previousPlanEntities.map { it.toDomain() }
 
             val removedCount = plannedEntryDao.deletePlannedInDateRange(startIso, endIso)
+            for (old in previousPlanEntities) {
+                syncRecordWriter?.captureDeletePlannedEntry(old.plannedEntry)
+            }
 
             for ((draft, validatedItems, formattedTime) in validatedEntries) {
-                val plannedEntryId = plannedEntryDao.insertPlannedEntry(
-                    PlannedEntryEntity(
-                        uuid = UUID.randomUUID().toString(),
-                        batchId = validatedBatchId,
-                        plannedDate = draft.date.toString(),
-                        slot = draft.slot.name,
-                        plannedTime = formattedTime,
-                        status = PlannedEntryStatus.PLANNED.name,
-                        createdAt = nowMillis,
-                        updatedAt = nowMillis
-                    )
+                val planEntity = PlannedEntryEntity(
+                    uuid = UUID.randomUUID().toString(),
+                    batchId = validatedBatchId,
+                    plannedDate = draft.date.toString(),
+                    slot = draft.slot.name,
+                    plannedTime = formattedTime,
+                    status = PlannedEntryStatus.PLANNED.name,
+                    createdAt = nowMillis,
+                    updatedAt = nowMillis
                 )
-                plannedEntryDao.insertPlannedEntryItems(
-                    validatedItems.mapIndexed { position, item ->
-                        PlannedEntryItemEntity(
-                            plannedEntryId = plannedEntryId,
-                            position = position,
-                            type = item.type.name,
-                            description = item.description
-                        )
-                    }
+                val plannedEntryId = plannedEntryDao.insertPlannedEntry(planEntity)
+                val itemEntities = validatedItems.mapIndexed { position, item ->
+                    PlannedEntryItemEntity(
+                        plannedEntryId = plannedEntryId,
+                        position = position,
+                        type = item.type.name,
+                        description = item.description
+                    )
+                }
+                plannedEntryDao.insertPlannedEntryItems(itemEntities)
+                syncRecordWriter?.capturePlannedEntry(
+                    plan = planEntity.copy(id = plannedEntryId),
+                    items = itemEntities,
+                    loggedEntryUuid = null
                 )
             }
 
@@ -529,37 +637,53 @@ class PlannedEntryRepository(
         }
 
         transactionRunner.runInTransaction {
+            val batchPlans = plannedEntryDao.getPlannedEntriesByBatchId(validatedBatchId)
             plannedEntryDao.deletePlannedEntriesByBatchId(validatedBatchId)
+            for (batchPlan in batchPlans) {
+                syncRecordWriter?.captureDeletePlannedEntry(batchPlan.plannedEntry)
+            }
             for (payload in validatedRestores) {
                 val entry = payload.entry
                 if (entry.status == PlannedEntryStatus.PLANNED) {
-                    plannedEntryDao.deletePlannedForDateAndSlot(entry.plannedDate.toString(), entry.slot.name)
-                }
-                val restoredId = plannedEntryDao.insertPlannedEntry(
-                    PlannedEntryEntity(
-                        id = entry.id,
-                        uuid = payload.uuid,
-                        batchId = payload.batchId,
-                        plannedDate = entry.plannedDate.toString(),
-                        slot = entry.slot.name,
-                        plannedTime = payload.formattedTime,
-                        status = entry.status.name,
-                        loggedEntryId = entry.loggedEntryId,
-                        loggedAsPlanned = entry.loggedAsPlanned,
-                        createdAt = entry.createdAt.toEpochMilli(),
-                        updatedAt = entry.updatedAt.toEpochMilli()
+                    val overwritten = plannedEntryDao.getPlannedForDateAndSlot(
+                        entry.plannedDate.toString(),
+                        entry.slot.name
                     )
-                )
-                plannedEntryDao.insertPlannedEntryItems(
-                    payload.sortedItems.mapIndexed { position, item ->
-                        PlannedEntryItemEntity(
-                            id = item.id,
-                            plannedEntryId = restoredId,
-                            position = position,
-                            type = item.type.name,
-                            description = payload.validatedDescriptions[position]
-                        )
+                    plannedEntryDao.deletePlannedForDateAndSlot(entry.plannedDate.toString(), entry.slot.name)
+                    for (old in overwritten) {
+                        syncRecordWriter?.captureDeletePlannedEntry(old.plannedEntry)
                     }
+                }
+                val planEntity = PlannedEntryEntity(
+                    id = entry.id,
+                    uuid = payload.uuid,
+                    batchId = payload.batchId,
+                    plannedDate = entry.plannedDate.toString(),
+                    slot = entry.slot.name,
+                    plannedTime = payload.formattedTime,
+                    status = entry.status.name,
+                    loggedEntryId = entry.loggedEntryId,
+                    loggedAsPlanned = entry.loggedAsPlanned,
+                    createdAt = entry.createdAt.toEpochMilli(),
+                    updatedAt = entry.updatedAt.toEpochMilli()
+                )
+                val restoredId = plannedEntryDao.insertPlannedEntry(planEntity)
+                val itemEntities = payload.sortedItems.mapIndexed { position, item ->
+                    PlannedEntryItemEntity(
+                        id = item.id,
+                        uuid = validateUuid(item.uuid),
+                        plannedEntryId = restoredId,
+                        position = position,
+                        type = item.type.name,
+                        description = payload.validatedDescriptions[position]
+                    )
+                }
+                plannedEntryDao.insertPlannedEntryItems(itemEntities)
+                val loggedEntryUuid = entry.loggedEntryId?.let { entryRepository.getEntry(it)?.uuid }
+                syncRecordWriter?.capturePlannedEntry(
+                    plan = planEntity.copy(id = restoredId),
+                    items = itemEntities,
+                    loggedEntryUuid = loggedEntryUuid
                 )
             }
         }
@@ -656,7 +780,8 @@ class PlannedEntryRepository(
                     plannedEntryId = item.plannedEntryId,
                     position = item.position,
                     type = ItemType.valueOf(item.type),
-                    description = item.description
+                    description = item.description,
+                    uuid = item.uuid
                 )
             }
     )

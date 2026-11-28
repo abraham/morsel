@@ -7,6 +7,7 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.PlannedEntryStatus
+import java.util.UUID
 
 @Entity(
     tableName = "planned_entries",
@@ -61,6 +62,7 @@ data class PlannedEntryEntity(
         )
     ],
     indices = [
+        Index(value = ["uuid"], name = "idx_planned_entry_items_uuid", unique = true),
         Index(value = ["planned_entry_id"], name = "idx_planned_entry_items_entry_id"),
         Index(
             value = ["planned_entry_id", "position"],
@@ -72,6 +74,8 @@ data class PlannedEntryEntity(
 data class PlannedEntryItemEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,
+    @ColumnInfo(name = "uuid")
+    val uuid: String = UUID.randomUUID().toString(),
     @ColumnInfo(name = "planned_entry_id")
     val plannedEntryId: Long,
     @ColumnInfo(name = "position")

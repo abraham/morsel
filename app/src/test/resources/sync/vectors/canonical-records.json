@@ -1,0 +1,131 @@
+{
+  "protocolVersion": 1,
+  "bucketCases": [
+    {
+      "entityType": "ENTRY",
+      "entityKey": "550e8400-e29b-41d4-a716-446655440000",
+      "expectedBucket": "46"
+    },
+    {
+      "entityType": "ITEM",
+      "entityKey": "6ba7b810-9dad-41d1-80b4-00c04fd430c8",
+      "expectedBucket": "ac"
+    },
+    {
+      "entityType": "ITEM_PHOTO",
+      "entityKey": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+      "expectedBucket": "5a"
+    },
+    {
+      "entityType": "SAVED_PLACE",
+      "entityKey": "123e4567-e89b-42d3-a456-426614174000",
+      "expectedBucket": "ad"
+    },
+    {
+      "entityType": "PLANNED_ENTRY",
+      "entityKey": "9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f",
+      "expectedBucket": "a2"
+    },
+    {
+      "entityType": "GOAL",
+      "entityKey": "11111111-2222-4333-8444-555555555555",
+      "expectedBucket": "1f"
+    },
+    {
+      "entityType": "ITEM_PLATE_OVERRIDE",
+      "entityKey": "LOGGED_ITEM:6ba7b810-9dad-41d1-80b4-00c04fd430c8",
+      "expectedBucket": "e4"
+    },
+    {
+      "entityType": "PHRASE_PLATE_OVERRIDE",
+      "entityKey": "açaí bowl",
+      "expectedBucket": "1b"
+    }
+  ],
+  "canonicalObjectCase": {
+    "inputJson": "{\"\":1,\"😀\":2,\"b\":\"quote\\\"backslash\\\\slash/ctrl\\u0000\\b\\t\\n\\u000b\\f\\r\\u001f\",\"a\":-42}",
+    "expectedCanonicalJson": "{\"a\":-42,\"b\":\"quote\\\"backslash\\\\slash/ctrl\\u0000\\b\\t\\n\\u000b\\f\\r\\u001f\",\"😀\":2,\"\":1}",
+    "expectedSha256": "f941e9eba7b54c809339d152ab4e0b50b04dd3abf4780a14e814fda8d67dfdb1"
+  },
+  "segmentCase": {
+    "bucket": "46",
+    "inputRecordsUnsorted": [
+      {
+        "entityType": "PHRASE_PLATE_OVERRIDE",
+        "entityKey": "café_50",
+        "groups": {
+          "lifecycle": {
+            "hlc": "000001a2191e561e.00000000.9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f",
+            "value": {
+              "deleted": false
+            }
+          },
+          "fields": {
+            "hlc": "000001a2191e561e.00000000.9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f",
+            "value": {
+              "displayPhrase": "Café \"Special\" / Latte\nLine 2",
+              "categoriesCsv": "HEALTHY_DRINK"
+            }
+          }
+        }
+      },
+      {
+        "entityType": "ITEM",
+        "entityKey": "00000000-0000-4000-8000-000000000107",
+        "groups": {
+          "fields": {
+            "hlc": "000001a2191e561e.00000001.9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f",
+            "value": {
+              "entryUuid": "550e8400-e29b-41d4-a716-446655440000",
+              "position": 0,
+              "type": "FOOD",
+              "origin": "HOMEMADE",
+              "description": "Oatmeal & berries",
+              "createdAt": 1795717748254
+            }
+          },
+          "lifecycle": {
+            "hlc": "000001a2191e561e.00000001.9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f",
+            "value": {
+              "deleted": false
+            }
+          }
+        }
+      },
+      {
+        "entityType": "ENTRY",
+        "entityKey": "550e8400-e29b-41d4-a716-446655440000",
+        "groups": {
+          "lifecycle": {
+            "hlc": "000001a2191e561e.00000000.9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f",
+            "value": {
+              "deleted": false
+            }
+          },
+          "header": {
+            "hlc": "000001a2191e561e.00000000.9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f",
+            "value": {
+              "slot": "BREAKFAST",
+              "consumedAt": 1795717748254,
+              "localDate": "2026-11-27",
+              "location": {
+                "label": "Home",
+                "latitudeE7": 377564500,
+                "longitudeE7": -1224214200,
+                "source": "MANUAL"
+              },
+              "createdAt": 1795717748254
+            }
+          }
+        }
+      }
+    ],
+    "expectedRecordOrderKeys": [
+      "ENTRY\n550e8400-e29b-41d4-a716-446655440000",
+      "ITEM\n00000000-0000-4000-8000-000000000107",
+      "PHRASE_PLATE_OVERRIDE\ncafé_50"
+    ],
+    "expectedCanonicalJson": "{\"bucket\":\"46\",\"records\":[{\"entityKey\":\"550e8400-e29b-41d4-a716-446655440000\",\"entityType\":\"ENTRY\",\"groups\":{\"header\":{\"hlc\":\"000001a2191e561e.00000000.9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f\",\"value\":{\"consumedAt\":1795717748254,\"createdAt\":1795717748254,\"localDate\":\"2026-11-27\",\"location\":{\"label\":\"Home\",\"latitudeE7\":377564500,\"longitudeE7\":-1224214200,\"source\":\"MANUAL\"},\"slot\":\"BREAKFAST\"}},\"lifecycle\":{\"hlc\":\"000001a2191e561e.00000000.9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f\",\"value\":{\"deleted\":false}}}},{\"entityKey\":\"00000000-0000-4000-8000-000000000107\",\"entityType\":\"ITEM\",\"groups\":{\"fields\":{\"hlc\":\"000001a2191e561e.00000001.9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f\",\"value\":{\"createdAt\":1795717748254,\"description\":\"Oatmeal & berries\",\"entryUuid\":\"550e8400-e29b-41d4-a716-446655440000\",\"origin\":\"HOMEMADE\",\"position\":0,\"type\":\"FOOD\"}},\"lifecycle\":{\"hlc\":\"000001a2191e561e.00000001.9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f\",\"value\":{\"deleted\":false}}}},{\"entityKey\":\"café_50\",\"entityType\":\"PHRASE_PLATE_OVERRIDE\",\"groups\":{\"fields\":{\"hlc\":\"000001a2191e561e.00000000.9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f\",\"value\":{\"categoriesCsv\":\"HEALTHY_DRINK\",\"displayPhrase\":\"Café \\\"Special\\\" / Latte\\nLine 2\"}},\"lifecycle\":{\"hlc\":\"000001a2191e561e.00000000.9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f\",\"value\":{\"deleted\":false}}}}],\"schemaVersion\":1}",
+    "expectedContentHash": "489f8ad24a4b09af6d1760a58c09967e9f5df09a5d03f4ee4eae15d95aad749c"
+  }
+}

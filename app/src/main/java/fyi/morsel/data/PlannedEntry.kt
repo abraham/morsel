@@ -7,6 +7,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
+import java.util.UUID
 
 @Keep
 enum class PlannedEntryStatus {
@@ -44,7 +45,8 @@ data class PlannedEntryItem(
     val plannedEntryId: Long,
     val position: Int,
     val type: ItemType = ItemType.FOOD,
-    val description: String
+    val description: String,
+    val uuid: String = UUID.randomUUID().toString()
 )
 
 data class PlannedItemInput(val type: ItemType = ItemType.FOOD, val description: String)

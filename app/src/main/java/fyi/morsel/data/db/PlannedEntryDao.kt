@@ -14,6 +14,10 @@ interface PlannedEntryDao {
     fun observeAllPlannedEntries(): Flow<List<PlannedEntryWithItems>>
 
     @Transaction
+    @Query("SELECT * FROM planned_entries ORDER BY planned_date DESC, created_at ASC, id ASC")
+    suspend fun getAllPlannedEntries(): List<PlannedEntryWithItems>
+
+    @Transaction
     @Query(
         "SELECT * FROM planned_entries " +
             "WHERE status = 'PLANNED' AND planned_date >= :minDateIso " +
@@ -44,6 +48,16 @@ interface PlannedEntryDao {
     @Transaction
     @Query("SELECT * FROM planned_entries WHERE id = :plannedEntryId")
     suspend fun getPlannedEntry(plannedEntryId: Long): PlannedEntryWithItems?
+
+    @Transaction
+    @Query("SELECT * FROM planned_entries WHERE uuid = :uuid LIMIT 1")
+    suspend fun getPlannedEntryByUuid(uuid: String): PlannedEntryWithItems?
+
+    @Query("SELECT * FROM planned_entry_items WHERE id = :itemId LIMIT 1")
+    suspend fun getPlannedEntryItemById(itemId: Long): PlannedEntryItemEntity?
+
+    @Query("SELECT * FROM planned_entry_items WHERE uuid = :uuid LIMIT 1")
+    suspend fun getPlannedEntryItemByUuid(uuid: String): PlannedEntryItemEntity?
 
     @Transaction
     @Query("SELECT * FROM planned_entries WHERE batch_id = :batchId ORDER BY planned_date ASC, id ASC")
@@ -79,11 +93,17 @@ interface PlannedEntryDao {
     @Query("DELETE FROM planned_entries WHERE planned_date = :plannedDateIso AND slot = :slot AND status = 'PLANNED'")
     suspend fun deletePlannedForDateAndSlot(plannedDateIso: String, slot: String): Int
 
+    @Query("DELETE FROM planned_entries WHERE planned_date = :plannedDateIso AND slot = :slot")
+    suspend fun deleteAllForDateAndSlot(plannedDateIso: String, slot: String): Int
+
     @Query(
         "DELETE FROM planned_entries " +
             "WHERE planned_date = :plannedDateIso AND slot = :slot AND status = 'PLANNED' AND id != :excludeId"
     )
     suspend fun deleteOtherPlannedForDateAndSlot(plannedDateIso: String, slot: String, excludeId: Long): Int
+
+    @Query("DELETE FROM planned_entries WHERE planned_date = :plannedDateIso AND slot = :slot AND id != :excludeId")
+    suspend fun deleteOtherForDateAndSlot(plannedDateIso: String, slot: String, excludeId: Long): Int
 
     @Query(
         "DELETE FROM planned_entries " +
@@ -94,8 +114,17 @@ interface PlannedEntryDao {
     @Insert
     suspend fun insertPlannedEntryItems(items: List<PlannedEntryItemEntity>)
 
+    @Update
+    suspend fun updatePlannedEntryItem(item: PlannedEntryItemEntity): Int
+
+    @Query("DELETE FROM planned_entry_items WHERE id = :itemId")
+    suspend fun deletePlannedEntryItemById(itemId: Long): Int
+
     @Query("DELETE FROM planned_entry_items WHERE planned_entry_id = :plannedEntryId")
     suspend fun deleteItemsForPlannedEntry(plannedEntryId: Long)
+
+    @Query("DELETE FROM planned_entries")
+    suspend fun deleteAllPlannedEntries()
 
     @Query(
         "SELECT i.description AS description, i.type AS type, e.slot AS slot, " +

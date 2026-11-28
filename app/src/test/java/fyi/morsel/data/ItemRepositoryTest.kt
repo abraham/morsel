@@ -2,7 +2,10 @@ package fyi.morsel.data
 
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import java.time.ZoneOffset
+import java.time.ZonedDateTime
 import java.util.UUID
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -593,5 +596,93 @@ class ItemRepositoryTest {
         assertEquals(listOf("Oatmeal", "Black coffee", "Green tea"), afterEditMerge.items.map { it.description })
         assertEquals(teaItemId, afterEditMerge.items[2].id)
         assertEquals(listOf("tea.enc"), afterEditMerge.items[2].photos.map { it.fileName })
+    }
+
+    @Test
+    fun entryWrittenInAnotherTimeZone_usesStoredLocalDateForQueriesMergesUpdatesAndRestore() = runTest {
+        val tokyo = ZoneId.of("Asia/Tokyo")
+        val newYork = ZoneId.of("America/New_York")
+        // 2026-11-22 07:30 JST == 2026-11-21 17:30 EST (different civil day in Tokyo vs New York/UTC).
+        val tokyoBreakfastTime = ZonedDateTime.of(2026, 11, 22, 7, 30, 0, 0, tokyo).toInstant()
+        val nyNov21BreakfastTime = ZonedDateTime.of(2026, 11, 21, 8, 0, 0, 0, newYork).toInstant()
+        val nyNov22BreakfastTime = ZonedDateTime.of(2026, 11, 22, 8, 0, 0, 0, newYork).toInstant()
+
+        val tokyoEntryId = repository.createEntry(
+            slot = EntrySlot.BREAKFAST,
+            consumedAt = tokyoBreakfastTime,
+            items = listOf(NewItemInput(ItemType.FOOD, description = "Onigiri")),
+            zoneId = tokyo
+        )
+        assertEquals(LocalDate.of(2026, 11, 22), repository.getEntry(tokyoEntryId)!!.localDate)
+
+        // Date-range query matches the Tokyo entry by local_date (2026-11-22), not UTC/NY day (2026-11-21).
+        val nov22Entries = repository.observeEntriesInDateRange(
+            LocalDate.of(2026, 11, 22),
+            LocalDate.of(2026, 11, 22)
+        ).first()
+        assertEquals(listOf(tokyoEntryId), nov22Entries.map { it.id })
+        assertTrue(
+            repository.observeEntriesInDateRange(
+                LocalDate.of(2026, 11, 21),
+                LocalDate.of(2026, 11, 21)
+            ).first().isEmpty()
+        )
+
+        // Logging Breakfast on 2026-11-21 in New York stays separate (does NOT collide with Tokyo's 2026-11-22).
+        val nyNov21Id = repository.createEntry(
+            slot = EntrySlot.BREAKFAST,
+            consumedAt = nyNov21BreakfastTime,
+            items = listOf(NewItemInput(ItemType.FOOD, description = "Bagel")),
+            zoneId = newYork
+        )
+        assertTrue(nyNov21Id != tokyoEntryId)
+        assertEquals(LocalDate.of(2026, 11, 21), repository.getEntry(nyNov21Id)!!.localDate)
+
+        // Logging Breakfast on 2026-11-22 in New York merges into Tokyo's 2026-11-22 Breakfast via local_date.
+        val mergedId = repository.createEntry(
+            slot = EntrySlot.BREAKFAST,
+            consumedAt = nyNov22BreakfastTime,
+            items = listOf(NewItemInput(ItemType.DRINK, description = "Matcha")),
+            zoneId = newYork
+        )
+        assertEquals(tokyoEntryId, mergedId)
+        assertEquals(
+            listOf("Onigiri", "Matcha"),
+            repository.getEntry(tokyoEntryId)!!.items.map { it.description }
+        )
+
+        // Editing the Tokyo entry from New York without changing consumedAt preserves localDate = 2026-11-22.
+        val loaded = repository.getEntry(tokyoEntryId)!!
+        repository.updateEntry(
+            entryId = tokyoEntryId,
+            slot = EntrySlot.BREAKFAST,
+            consumedAt = loaded.consumedAt,
+            location = null,
+            items = loaded.items.map { item ->
+                UpdateItemInput(id = item.id, type = item.type, description = "${item.description}!")
+            },
+            zoneId = newYork
+        )
+        assertEquals(LocalDate.of(2026, 11, 22), repository.getEntry(tokyoEntryId)!!.localDate)
+
+        // Deleting and restoring preserves localDate = 2026-11-22 even though clock.zone is UTC.
+        val deleted = repository.deleteEntry(tokyoEntryId)!!
+        val restoredId = repository.restoreEntry(deleted)
+        assertEquals(LocalDate.of(2026, 11, 22), repository.getEntry(restoredId)!!.localDate)
+
+        // Explicitly changing consumedAt in updateEntry recomputes localDate in the provided zoneId.
+        val restored = repository.getEntry(restoredId)!!
+        val movedTime = ZonedDateTime.of(2026, 11, 23, 9, 0, 0, 0, newYork).toInstant()
+        repository.updateEntry(
+            entryId = restoredId,
+            slot = EntrySlot.BREAKFAST,
+            consumedAt = movedTime,
+            location = null,
+            items = restored.items.map { item ->
+                UpdateItemInput(id = item.id, type = item.type, description = item.description)
+            },
+            zoneId = newYork
+        )
+        assertEquals(LocalDate.of(2026, 11, 23), repository.getEntry(restoredId)!!.localDate)
     }
 }

@@ -57,25 +57,35 @@ class FakeEntryDao(private val onEntryDeleted: (Long) -> Unit = {}) : EntryDao {
 
     override fun observeEntriesWithItemsAndPhotos(): Flow<List<EntryWithItemsAndPhotos>> = state.map { snapshotAll() }
 
-    override fun observeEntriesConsumedBetween(
-        startMillis: Long,
-        endMillis: Long
+    override suspend fun getAllEntriesWithItemsAndPhotos(): List<EntryWithItemsAndPhotos> = snapshotAll()
+
+    override fun observeEntriesInDateRange(
+        startDateIso: String,
+        endDateIso: String
     ): Flow<List<EntryWithItemsAndPhotos>> =
-        state.map { snapshotAll().filter { it.entry.consumedAt in startMillis..endMillis } }
+        state.map { snapshotAll().filter { it.entry.localDate >= startDateIso && it.entry.localDate <= endDateIso } }
 
     override fun observeEntryWithItemsAndPhotos(entryId: Long): Flow<EntryWithItemsAndPhotos?> =
         state.map { snapshotOne(entryId) }
 
     override suspend fun getEntryWithItemsAndPhotos(entryId: Long): EntryWithItemsAndPhotos? = snapshotOne(entryId)
 
-    override suspend fun getEntriesForSlotInRange(
-        slot: String,
-        startMillis: Long,
-        endExclusiveMillis: Long
-    ): List<EntryWithItemsAndPhotos> = entries.values
-        .filter { it.slot == slot && it.consumedAt >= startMillis && it.consumedAt < endExclusiveMillis }
-        .sortedWith(compareBy<EntryEntity> { it.consumedAt }.thenBy { it.id })
-        .mapNotNull { snapshotOne(it.id) }
+    override suspend fun getEntryWithItemsAndPhotosByUuid(uuid: String): EntryWithItemsAndPhotos? =
+        entries.values.firstOrNull { it.uuid == uuid }?.let { snapshotOne(it.id) }
+
+    override suspend fun getItemById(itemId: Long): ItemEntity? = items[itemId]
+
+    override suspend fun getItemByUuid(uuid: String): ItemEntity? = items.values.firstOrNull { it.uuid == uuid }
+
+    override suspend fun getPhotoByUuid(uuid: String): ItemPhotoEntity? = photos.firstOrNull { it.uuid == uuid }
+
+    override suspend fun getAllPhotos(): List<ItemPhotoEntity> = photos.toList()
+
+    override suspend fun getEntriesForSlotOnDate(localDateIso: String, slot: String): List<EntryWithItemsAndPhotos> =
+        entries.values
+            .filter { it.localDate == localDateIso && it.slot == slot }
+            .sortedWith(compareBy<EntryEntity> { it.consumedAt }.thenBy { it.id })
+            .mapNotNull { snapshotOne(it.id) }
 
     override fun observeHasAnyEntries(): Flow<Boolean> = state.map { entries.isNotEmpty() }
 
@@ -115,6 +125,15 @@ class FakeEntryDao(private val onEntryDeleted: (Long) -> Unit = {}) : EntryDao {
         onEntryDeleted(entryId)
         notifyChanged()
         return 1
+    }
+
+    override suspend fun deleteAllEntries() {
+        val ids = entries.keys.toList()
+        entries.clear()
+        items.clear()
+        photos.clear()
+        ids.forEach(onEntryDeleted)
+        notifyChanged()
     }
 
     override suspend fun insertItem(item: ItemEntity): Long {
@@ -161,7 +180,10 @@ class FakeEntryDao(private val onEntryDeleted: (Long) -> Unit = {}) : EntryDao {
     override suspend fun insertPhotos(photos: List<ItemPhotoEntity>) {
         for (photo in photos) {
             check(items.containsKey(photo.itemId)) { "Missing parent item: ${photo.itemId}" }
-            check(this.photos.none { it.fileName == photo.fileName }) {
+            check(this.photos.none { it.uuid == photo.uuid }) {
+                "UNIQUE constraint failed: item_photos.uuid"
+            }
+            check(photo.fileName == null || this.photos.none { it.fileName == photo.fileName }) {
                 "UNIQUE constraint failed: item_photos.file_name"
             }
             check(this.photos.none { it.itemId == photo.itemId && it.position == photo.position }) {
@@ -174,12 +196,36 @@ class FakeEntryDao(private val onEntryDeleted: (Long) -> Unit = {}) : EntryDao {
         notifyChanged()
     }
 
+    override suspend fun updatePhoto(photo: ItemPhotoEntity): Int {
+        val index = photos.indexOfFirst { it.id == photo.id }
+        if (index < 0) return 0
+        check(items.containsKey(photo.itemId)) { "Missing parent item: ${photo.itemId}" }
+        check(photos.none { it.id != photo.id && it.uuid == photo.uuid }) {
+            "UNIQUE constraint failed: item_photos.uuid"
+        }
+        check(photo.fileName == null || photos.none { it.id != photo.id && it.fileName == photo.fileName }) {
+            "UNIQUE constraint failed: item_photos.file_name"
+        }
+        check(photos.none { it.id != photo.id && it.itemId == photo.itemId && it.position == photo.position }) {
+            "UNIQUE constraint failed: item_photos.item_id, item_photos.position"
+        }
+        photos[index] = photo
+        notifyChanged()
+        return 1
+    }
+
+    override suspend fun deletePhotoById(photoId: Long): Int {
+        val removed = photos.removeAll { it.id == photoId }
+        if (removed) notifyChanged()
+        return if (removed) 1 else 0
+    }
+
     override suspend fun deletePhotosForItem(itemId: Long) {
         photos.removeAll { it.itemId == itemId }
         notifyChanged()
     }
 
-    override suspend fun getAllPhotoFileNames(): List<String> = photos.map { it.fileName }
+    override suspend fun getAllPhotoFileNames(): List<String> = photos.mapNotNull { it.fileName }
 
     private fun snapshotAll(): List<EntryWithItemsAndPhotos> = entries.values
         .sortedWith(
@@ -288,12 +334,20 @@ class FakeSavedPlaceDao(private val entryDao: FakeEntryDao? = null) : SavedPlace
         )
     }
 
+    override suspend fun getAllSavedPlaces(): List<SavedPlaceEntity> = savedPlaces.values.sortedWith(
+        compareByDescending<SavedPlaceEntity> { it.updatedAt }.thenByDescending { it.id }
+    )
+
     override suspend fun getSavedPlace(placeId: Long): SavedPlaceEntity? = savedPlaces[placeId]
+
+    override suspend fun getSavedPlaceByUuid(uuid: String): SavedPlaceEntity? =
+        savedPlaces.values.firstOrNull { it.uuid == uuid }
 
     override suspend fun insertSavedPlace(place: SavedPlaceEntity): Long {
         val assignedId = if (place.id > 0) place.id else nextSavedPlaceId++
         if (assignedId >= nextSavedPlaceId) nextSavedPlaceId = assignedId + 1
         check(!savedPlaces.containsKey(assignedId)) { "Duplicate saved place id: $assignedId" }
+        check(savedPlaces.values.none { it.uuid == place.uuid }) { "UNIQUE constraint failed: saved_places.uuid" }
         savedPlaces[assignedId] = place.copy(id = assignedId)
         state.value += 1
         return assignedId
@@ -301,6 +355,9 @@ class FakeSavedPlaceDao(private val entryDao: FakeEntryDao? = null) : SavedPlace
 
     override suspend fun updateSavedPlace(place: SavedPlaceEntity): Int {
         if (!savedPlaces.containsKey(place.id)) return 0
+        check(savedPlaces.values.none { it.id != place.id && it.uuid == place.uuid }) {
+            "UNIQUE constraint failed: saved_places.uuid"
+        }
         savedPlaces[place.id] = place
         state.value += 1
         return 1
@@ -310,6 +367,18 @@ class FakeSavedPlaceDao(private val entryDao: FakeEntryDao? = null) : SavedPlace
         savedPlaces.remove(placeId) ?: return 0
         state.value += 1
         return 1
+    }
+
+    override suspend fun deleteSavedPlaceByUuid(uuid: String): Int {
+        val existing = savedPlaces.values.firstOrNull { it.uuid == uuid } ?: return 0
+        savedPlaces.remove(existing.id)
+        state.value += 1
+        return 1
+    }
+
+    override suspend fun deleteAllSavedPlaces() {
+        savedPlaces.clear()
+        state.value += 1
     }
 }
 
@@ -341,6 +410,14 @@ class FakePlannedEntryDao(private val entryDao: FakeEntryDao? = null) : PlannedE
             )
             .map(::snapshot)
     }
+
+    override suspend fun getAllPlannedEntries(): List<PlannedEntryWithItems> = plannedEntries.values
+        .sortedWith(
+            compareByDescending<PlannedEntryEntity> { it.plannedDate }
+                .thenBy { it.createdAt }
+                .thenBy { it.id }
+        )
+        .map(::snapshot)
 
     override fun observeVisiblePlannedEntries(minDateIso: String): Flow<List<PlannedEntryWithItems>> = state.map {
         plannedEntries.values
@@ -385,6 +462,15 @@ class FakePlannedEntryDao(private val entryDao: FakeEntryDao? = null) : PlannedE
 
     override suspend fun getPlannedEntry(plannedEntryId: Long): PlannedEntryWithItems? =
         plannedEntries[plannedEntryId]?.let(::snapshot)
+
+    override suspend fun getPlannedEntryByUuid(uuid: String): PlannedEntryWithItems? =
+        plannedEntries.values.firstOrNull { it.uuid == uuid }?.let(::snapshot)
+
+    override suspend fun getPlannedEntryItemById(itemId: Long): PlannedEntryItemEntity? =
+        plannedItems.firstOrNull { it.id == itemId }
+
+    override suspend fun getPlannedEntryItemByUuid(uuid: String): PlannedEntryItemEntity? =
+        plannedItems.firstOrNull { it.uuid == uuid }
 
     override suspend fun getPlannedEntriesByBatchId(batchId: String): List<PlannedEntryWithItems> =
         plannedEntries.values
@@ -462,6 +548,18 @@ class FakePlannedEntryDao(private val entryDao: FakeEntryDao? = null) : PlannedE
         return idsToRemove.size
     }
 
+    override suspend fun deleteAllForDateAndSlot(plannedDateIso: String, slot: String): Int {
+        val idsToRemove = plannedEntries.values
+            .filter { it.plannedDate == plannedDateIso && it.slot == slot }
+            .map { it.id }
+        idsToRemove.forEach { id ->
+            plannedEntries.remove(id)
+            plannedItems.removeAll { it.plannedEntryId == id }
+        }
+        if (idsToRemove.isNotEmpty()) notifyChanged()
+        return idsToRemove.size
+    }
+
     override suspend fun deleteOtherPlannedForDateAndSlot(plannedDateIso: String, slot: String, excludeId: Long): Int {
         val idsToRemove = plannedEntries.values
             .filter {
@@ -470,6 +568,18 @@ class FakePlannedEntryDao(private val entryDao: FakeEntryDao? = null) : PlannedE
                     it.status == PlannedEntryStatus.PLANNED.name &&
                     it.id != excludeId
             }
+            .map { it.id }
+        idsToRemove.forEach { id ->
+            plannedEntries.remove(id)
+            plannedItems.removeAll { it.plannedEntryId == id }
+        }
+        if (idsToRemove.isNotEmpty()) notifyChanged()
+        return idsToRemove.size
+    }
+
+    override suspend fun deleteOtherForDateAndSlot(plannedDateIso: String, slot: String, excludeId: Long): Int {
+        val idsToRemove = plannedEntries.values
+            .filter { it.plannedDate == plannedDateIso && it.slot == slot && it.id != excludeId }
             .map { it.id }
         idsToRemove.forEach { id ->
             plannedEntries.remove(id)
@@ -509,6 +619,9 @@ class FakePlannedEntryDao(private val entryDao: FakeEntryDao? = null) : PlannedE
             check(plannedEntries.containsKey(item.plannedEntryId)) {
                 "Missing parent planned entry: ${item.plannedEntryId}"
             }
+            check(plannedItems.none { it.uuid == item.uuid }) {
+                "UNIQUE constraint failed: planned_entry_items.uuid"
+            }
             check(plannedItems.none { it.plannedEntryId == item.plannedEntryId && it.position == item.position }) {
                 "UNIQUE constraint failed: planned_entry_items.planned_entry_id, position"
             }
@@ -521,6 +634,39 @@ class FakePlannedEntryDao(private val entryDao: FakeEntryDao? = null) : PlannedE
 
     override suspend fun deleteItemsForPlannedEntry(plannedEntryId: Long) {
         plannedItems.removeAll { it.plannedEntryId == plannedEntryId }
+        notifyChanged()
+    }
+
+    override suspend fun updatePlannedEntryItem(item: PlannedEntryItemEntity): Int {
+        val idx = plannedItems.indexOfFirst { it.id == item.id }
+        if (idx < 0) return 0
+        check(plannedEntries.containsKey(item.plannedEntryId)) {
+            "Missing parent planned entry: ${item.plannedEntryId}"
+        }
+        check(plannedItems.none { it.id != item.id && it.uuid == item.uuid }) {
+            "UNIQUE constraint failed: planned_entry_items.uuid"
+        }
+        check(
+            plannedItems.none {
+                it.id != item.id && it.plannedEntryId == item.plannedEntryId && it.position == item.position
+            }
+        ) {
+            "UNIQUE constraint failed: planned_entry_items.planned_entry_id, position"
+        }
+        plannedItems[idx] = item
+        notifyChanged()
+        return 1
+    }
+
+    override suspend fun deletePlannedEntryItemById(itemId: Long): Int {
+        val removed = plannedItems.removeAll { it.id == itemId }
+        if (removed) notifyChanged()
+        return if (removed) 1 else 0
+    }
+
+    override suspend fun deleteAllPlannedEntries() {
+        plannedEntries.clear()
+        plannedItems.clear()
         notifyChanged()
     }
 

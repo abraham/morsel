@@ -67,6 +67,7 @@ import fyi.morsel.data.ItemType
 import fyi.morsel.data.LocationSource
 import fyi.morsel.data.LogEntry
 import fyi.morsel.data.LogItem
+import fyi.morsel.data.PendingItemPhoto
 import fyi.morsel.data.PlannedEntry
 import fyi.morsel.data.PlannedEntryItem
 import fyi.morsel.data.PlannedEntryStatus
@@ -80,6 +81,7 @@ import fyi.morsel.ui.balance.HighlightedFoodText
 import fyi.morsel.ui.balance.MiniPlateIndicator
 import fyi.morsel.ui.balance.SlotBalanceHintRow
 import fyi.morsel.ui.common.DateTimeFormatting
+import fyi.morsel.ui.common.PendingPhotoUiStatus
 import fyi.morsel.ui.common.labelRes
 import fyi.morsel.ui.theme.MorselPreviewLightDark
 import fyi.morsel.ui.theme.tabularNumbers
@@ -371,7 +373,9 @@ internal fun SwipeableDayEntryCard(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
     slotBalance: SlotBalanceSummary? = null,
-    onInspectBalance: (() -> Unit)? = null
+    onInspectBalance: (() -> Unit)? = null,
+    pendingPhotoStates: Map<String, PendingPhotoUiStatus> = emptyMap(),
+    onDownloadPendingPhoto: ((String) -> Unit)? = null
 ) {
     val dismissState = rememberSwipeToDismissBoxState()
     val singleItem = entry.items.singleOrNull()
@@ -428,6 +432,8 @@ internal fun SwipeableDayEntryCard(
                 imageLoader = imageLoader,
                 slotBalance = slotBalance,
                 onInspectBalance = onInspectBalance,
+                pendingPhotoStates = pendingPhotoStates,
+                onDownloadPendingPhoto = onDownloadPendingPhoto,
                 onClick = onClick,
                 onAddItem = onAddItem,
                 onDelete = onDelete
@@ -446,6 +452,8 @@ private fun LoggedEntryCardContent(
     imageLoader: ImageLoader?,
     slotBalance: SlotBalanceSummary?,
     onInspectBalance: (() -> Unit)?,
+    pendingPhotoStates: Map<String, PendingPhotoUiStatus>,
+    onDownloadPendingPhoto: ((String) -> Unit)?,
     onClick: () -> Unit,
     onAddItem: () -> Unit,
     onDelete: () -> Unit
@@ -497,7 +505,9 @@ private fun LoggedEntryCardContent(
             SingleItemBody(
                 item = singleItem,
                 parsedItem = parsedByItemId[singleItem.id] ?: slotBalance?.parsedItems?.firstOrNull(),
-                imageLoader = imageLoader
+                imageLoader = imageLoader,
+                pendingPhotoStates = pendingPhotoStates,
+                onDownloadPendingPhoto = onDownloadPendingPhoto
             )
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -511,7 +521,9 @@ private fun LoggedEntryCardContent(
                     MultiItemChildRow(
                         item = item,
                         parsedItem = parsedByItemId[item.id] ?: slotBalance?.parsedItems?.getOrNull(index),
-                        imageLoader = imageLoader
+                        imageLoader = imageLoader,
+                        pendingPhotoStates = pendingPhotoStates,
+                        onDownloadPendingPhoto = onDownloadPendingPhoto
                     )
                 }
             }
@@ -633,87 +645,138 @@ private fun EntryTopRail(
 }
 
 @Composable
-private fun SingleItemBody(item: LogItem, parsedItem: ParsedItemBalance?, imageLoader: ImageLoader?) {
+private fun SingleItemBody(
+    item: LogItem,
+    parsedItem: ParsedItemBalance?,
+    imageLoader: ImageLoader?,
+    pendingPhotoStates: Map<String, PendingPhotoUiStatus>,
+    onDownloadPendingPhoto: ((String) -> Unit)?
+) {
     val preparationLabel = item.preparation?.let { stringResource(it.labelRes()) }
     val firstPhoto = item.photos.firstOrNull()
+    val firstPending = item.pendingPhotos.firstOrNull()
+    val totalPhotos = item.photos.size + item.pendingPhotos.size
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.Top
-    ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.Top
         ) {
-            HighlightedFoodText(
-                description = item.description,
-                parsedItem = parsedItem,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (preparationLabel != null) {
-                PreparationPill(label = preparationLabel)
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                HighlightedFoodText(
+                    description = item.description,
+                    parsedItem = parsedItem,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (preparationLabel != null) {
+                    PreparationPill(label = preparationLabel)
+                }
+            }
+
+            if (firstPhoto != null) {
+                ItemRowThumbnail(
+                    itemType = item.type,
+                    fileName = firstPhoto.fileName,
+                    extraPhotoCount = (totalPhotos - 1).coerceAtLeast(0),
+                    imageLoader = imageLoader,
+                    thumbnailSize = 72.dp,
+                    cornerRadius = 14.dp
+                )
+            } else if (firstPending != null) {
+                PendingItemRowThumbnail(
+                    status = pendingPhotoStates[firstPending.uuid] ?: PendingPhotoUiStatus.PENDING,
+                    extraPhotoCount = (totalPhotos - 1).coerceAtLeast(0),
+                    thumbnailSize = 72.dp,
+                    cornerRadius = 14.dp
+                )
             }
         }
 
-        if (firstPhoto != null) {
-            ItemRowThumbnail(
-                itemType = item.type,
-                fileName = firstPhoto.fileName,
-                extraPhotoCount = (item.photos.size - 1).coerceAtLeast(0),
-                imageLoader = imageLoader,
-                thumbnailSize = 72.dp,
-                cornerRadius = 14.dp
+        if (firstPending != null && onDownloadPendingPhoto != null) {
+            PendingPhotoDownloadActionRow(
+                pendingPhoto = firstPending,
+                status = pendingPhotoStates[firstPending.uuid] ?: PendingPhotoUiStatus.PENDING,
+                onDownload = { onDownloadPendingPhoto(firstPending.uuid) }
             )
         }
     }
 }
 
 @Composable
-private fun MultiItemChildRow(item: LogItem, parsedItem: ParsedItemBalance?, imageLoader: ImageLoader?) {
+private fun MultiItemChildRow(
+    item: LogItem,
+    parsedItem: ParsedItemBalance?,
+    imageLoader: ImageLoader?,
+    pendingPhotoStates: Map<String, PendingPhotoUiStatus>,
+    onDownloadPendingPhoto: ((String) -> Unit)?
+) {
     val preparationLabel = item.preparation?.let { stringResource(it.labelRes()) }
     val firstPhoto = item.photos.firstOrNull()
+    val firstPending = item.pendingPhotos.firstOrNull()
+    val totalPhotos = item.photos.size + item.pendingPhotos.size
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.Top
-    ) {
-        ItemTypeBadge(
-            itemType = item.type,
-            badgeSize = 24.dp,
-            iconSize = 14.dp,
-            modifier = Modifier.padding(top = 1.dp)
-        )
-
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.Top
         ) {
-            HighlightedFoodText(
-                description = item.description,
-                parsedItem = parsedItem,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis
+            ItemTypeBadge(
+                itemType = item.type,
+                badgeSize = 24.dp,
+                iconSize = 14.dp,
+                modifier = Modifier.padding(top = 1.dp)
             )
-            if (preparationLabel != null) {
-                PreparationPill(label = preparationLabel)
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                HighlightedFoodText(
+                    description = item.description,
+                    parsedItem = parsedItem,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (preparationLabel != null) {
+                    PreparationPill(label = preparationLabel)
+                }
+            }
+
+            if (firstPhoto != null) {
+                ItemRowThumbnail(
+                    itemType = item.type,
+                    fileName = firstPhoto.fileName,
+                    extraPhotoCount = (totalPhotos - 1).coerceAtLeast(0),
+                    imageLoader = imageLoader,
+                    thumbnailSize = 56.dp,
+                    cornerRadius = 12.dp
+                )
+            } else if (firstPending != null) {
+                PendingItemRowThumbnail(
+                    status = pendingPhotoStates[firstPending.uuid] ?: PendingPhotoUiStatus.PENDING,
+                    extraPhotoCount = (totalPhotos - 1).coerceAtLeast(0),
+                    thumbnailSize = 56.dp,
+                    cornerRadius = 12.dp
+                )
             }
         }
 
-        if (firstPhoto != null) {
-            ItemRowThumbnail(
-                itemType = item.type,
-                fileName = firstPhoto.fileName,
-                extraPhotoCount = (item.photos.size - 1).coerceAtLeast(0),
-                imageLoader = imageLoader,
-                thumbnailSize = 56.dp,
-                cornerRadius = 12.dp
+        if (firstPending != null && onDownloadPendingPhoto != null) {
+            PendingPhotoDownloadActionRow(
+                pendingPhoto = firstPending,
+                status = pendingPhotoStates[firstPending.uuid] ?: PendingPhotoUiStatus.PENDING,
+                onDownload = { onDownloadPendingPhoto(firstPending.uuid) },
+                modifier = Modifier.padding(start = 34.dp)
             )
         }
     }
@@ -889,6 +952,95 @@ private fun ItemRowThumbnail(
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun PendingItemRowThumbnail(
+    status: PendingPhotoUiStatus,
+    extraPhotoCount: Int,
+    thumbnailSize: Dp,
+    cornerRadius: Dp
+) {
+    val cd = stringResource(
+        if (status == PendingPhotoUiStatus.UNAVAILABLE) {
+            R.string.sync_photo_unavailable_cd
+        } else {
+            R.string.sync_photo_pending_cd
+        }
+    )
+    val shape = RoundedCornerShape(cornerRadius)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(thumbnailSize)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .clearAndSetSemantics { contentDescription = cd }
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_cloud_download),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(24.dp)
+        )
+        if (extraPhotoCount > 0) {
+            Surface(
+                shape = MaterialTheme.shapes.extraSmall,
+                color = Color.Black.copy(alpha = 0.72f),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(4.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.meal_photo_extra_badge, extraPhotoCount),
+                    style = MaterialTheme.typography.labelSmall.tabularNumbers(),
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PendingPhotoDownloadActionRow(
+    pendingPhoto: PendingItemPhoto,
+    status: PendingPhotoUiStatus,
+    onDownload: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (status == PendingPhotoUiStatus.UNAVAILABLE) {
+        Text(
+            text = stringResource(R.string.sync_photo_unavailable),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = modifier
+        )
+    } else {
+        TextButton(
+            onClick = onDownload,
+            enabled = status == PendingPhotoUiStatus.PENDING && pendingPhoto.blobId != null,
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+            modifier = modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_cloud_download),
+                contentDescription = null,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = stringResource(
+                    if (status == PendingPhotoUiStatus.DOWNLOADING) {
+                        R.string.sync_photo_downloading
+                    } else {
+                        R.string.sync_photo_download_action
+                    }
+                ),
+                style = MaterialTheme.typography.labelLarge
+            )
         }
     }
 }

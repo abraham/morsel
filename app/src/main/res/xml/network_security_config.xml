@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Only user-initiated OpenStreetMap lookups use the network: HTTPS only, trusting only system CAs. -->
+<!-- Only opt-in features (OpenStreetMap lookups, Gemma model downloads, and E2EE WebDAV Device Sync) use the network: HTTPS only, trusting only system CAs. -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="false">
         <trust-anchors>

@@ -36,6 +36,13 @@ import fyi.morsel.navigation.ReminderDestinationResolver
 import fyi.morsel.navigation.SettingsRoute
 import fyi.morsel.navigation.ShoppingListRoute
 import fyi.morsel.navigation.SignalsRoute
+import fyi.morsel.navigation.SyncPairDeviceRoute
+import fyi.morsel.navigation.SyncPairMode
+import fyi.morsel.navigation.SyncRecoveryPhraseMode
+import fyi.morsel.navigation.SyncRecoveryPhraseRoute
+import fyi.morsel.navigation.SyncSettingsRoute
+import fyi.morsel.navigation.SyncSetupMode
+import fyi.morsel.navigation.SyncSetupRoute
 import fyi.morsel.ui.capture.CaptureDestination
 import fyi.morsel.ui.common.SystemTimeChangedEffect
 import fyi.morsel.ui.editor.EditorDestination
@@ -51,6 +58,10 @@ import fyi.morsel.ui.settings.MealNotificationsDestination
 import fyi.morsel.ui.settings.SettingsDestination
 import fyi.morsel.ui.shopping.ShoppingListDestination
 import fyi.morsel.ui.signals.SignalsDestination
+import fyi.morsel.ui.sync.SyncPairDeviceDestination
+import fyi.morsel.ui.sync.SyncRecoveryPhraseDestination
+import fyi.morsel.ui.sync.SyncSettingsDestination
+import fyi.morsel.ui.sync.SyncSetupDestination
 import java.time.ZoneId
 
 @Composable
@@ -61,6 +72,8 @@ fun MorselApp(
     logFoodTrigger: Int = 0,
     logFoodSlot: EntrySlot? = null,
     onLogFoodTriggerConsumed: () -> Unit = {},
+    openSyncRestoreTrigger: Int = 0,
+    onOpenSyncRestoreConsumed: () -> Unit = {},
     // Null follows the device time zone, including changes while the app is running.
     fixedZoneId: ZoneId? = null
 ) {
@@ -91,7 +104,16 @@ fun MorselApp(
     }
 
     val initialStartDestination: Any = remember {
-        if (showOnboarding) OnboardingRoute(isReplay = false) else LogRoute
+        if (showOnboarding && openSyncRestoreTrigger == 0) OnboardingRoute(isReplay = false) else LogRoute
+    }
+
+    LaunchedEffect(openSyncRestoreTrigger) {
+        if (openSyncRestoreTrigger > 0) {
+            onOpenSyncRestoreConsumed()
+            navController.navigate(SyncRecoveryPhraseRoute(SyncRecoveryPhraseMode.JOIN_OR_RESTORE)) {
+                launchSingleTop = true
+            }
+        }
     }
 
     NavHost(
@@ -255,6 +277,11 @@ fun MorselApp(
                         launchSingleTop = true
                     }
                 },
+                onOpenDeviceSync = {
+                    navController.navigate(SyncSettingsRoute) {
+                        launchSingleTop = true
+                    }
+                },
                 onOpenWelcomeGuide = {
                     navController.navigate(OnboardingRoute(isReplay = true)) {
                         launchSingleTop = true
@@ -332,6 +359,101 @@ fun MorselApp(
         composable<LocationsSettingsRoute> {
             LocationsSettingsDestination(
                 dependencies = dependencies,
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable<SyncSettingsRoute> {
+            SyncSettingsDestination(
+                dependencies = dependencies,
+                zoneId = zoneId,
+                onSetUpWebDav = {
+                    navController.navigate(SyncSetupRoute(SyncSetupMode.CREATE)) {
+                        launchSingleTop = true
+                    }
+                },
+                onJoinExistingVault = {
+                    navController.navigate(SyncSetupRoute(SyncSetupMode.JOIN)) {
+                        launchSingleTop = true
+                    }
+                },
+                onPairAnotherDevice = {
+                    navController.navigate(SyncPairDeviceRoute(SyncPairMode.SHOW_QR)) {
+                        launchSingleTop = true
+                    }
+                },
+                onOpenRecoveryPhrase = {
+                    navController.navigate(SyncRecoveryPhraseRoute(SyncRecoveryPhraseMode.VIEW_BACKUP)) {
+                        launchSingleTop = true
+                    }
+                },
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable<SyncSetupRoute> {
+            SyncSetupDestination(
+                dependencies = dependencies,
+                onBackupRecoveryPhrase = {
+                    navController.navigate(SyncRecoveryPhraseRoute(SyncRecoveryPhraseMode.VIEW_BACKUP)) {
+                        launchSingleTop = true
+                    }
+                },
+                onPairAnotherDevice = {
+                    navController.navigate(SyncPairDeviceRoute(SyncPairMode.SHOW_QR)) {
+                        launchSingleTop = true
+                    }
+                },
+                onJoinWithRecoveryPhrase = {
+                    navController.navigate(SyncRecoveryPhraseRoute(SyncRecoveryPhraseMode.JOIN_OR_RESTORE)) {
+                        launchSingleTop = true
+                    }
+                },
+                onJoinWithQrCode = {
+                    navController.navigate(SyncPairDeviceRoute(SyncPairMode.SCAN_QR)) {
+                        launchSingleTop = true
+                    }
+                },
+                onDone = { navController.popBackStack() },
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable<SyncPairDeviceRoute> { backStackEntry ->
+            val pairRoute: SyncPairDeviceRoute = backStackEntry.toRoute()
+            SyncPairDeviceDestination(
+                route = pairRoute,
+                dependencies = dependencies,
+                onUseRecoveryPhraseInstead = {
+                    val phraseMode = if (pairRoute.mode == SyncPairMode.SHOW_QR) {
+                        SyncRecoveryPhraseMode.VIEW_BACKUP
+                    } else {
+                        SyncRecoveryPhraseMode.JOIN_OR_RESTORE
+                    }
+                    navController.navigate(SyncRecoveryPhraseRoute(phraseMode)) {
+                        launchSingleTop = true
+                    }
+                },
+                onJoined = {
+                    navController.popBackStack<SyncSettingsRoute>(inclusive = false)
+                },
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable<SyncRecoveryPhraseRoute> { backStackEntry ->
+            SyncRecoveryPhraseDestination(
+                route = backStackEntry.toRoute(),
+                dependencies = dependencies,
+                onDone = { navController.popBackStack() },
+                onRestored = {
+                    val poppedToHub = navController.popBackStack<SyncSettingsRoute>(inclusive = false)
+                    if (!poppedToHub) {
+                        navController.navigate(LogRoute) {
+                            popUpTo<LogRoute> { inclusive = true }
+                        }
+                    }
+                },
                 onNavigateBack = { navController.popBackStack() }
             )
         }

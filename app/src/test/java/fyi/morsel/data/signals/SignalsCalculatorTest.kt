@@ -561,9 +561,32 @@ class SignalsCalculatorTest {
         val bounds = SignalsCalculator.queryBounds(now = nowUtc, zoneId = utc, windowDays = 7)
         assertEquals(today.minusDays(6), bounds.windowStartDate)
         assertEquals(today, bounds.windowEndDate)
+        assertEquals(today.minusDays(7), bounds.entryStartDate)
+        assertEquals(today.plusDays(1), bounds.entryEndDate)
         assertEquals(today.minusDays(7).atStartOfDay(utc).toInstant(), bounds.entryStartInclusive)
         assertEquals(today.plusDays(2).atStartOfDay(utc).toInstant().minusMillis(1), bounds.entryEndInclusive)
         assertEquals(today.minusDays(6).atStartOfDay(utc).toInstant(), bounds.eventStartInclusive)
+    }
+
+    @Test
+    fun entryWrittenInAnotherTimeZone_bucketsOnStoredLocalDateInSignals() {
+        val tokyo = ZoneId.of("Asia/Tokyo")
+        val newYork = ZoneId.of("America/New_York")
+        // 7-day window in New York ending 2026-11-22 starts on 2026-11-16.
+        // Entry logged on 2026-11-16 07:30 JST == 2026-11-15 17:30 EST (would fall outside window if using NY zone!).
+        val tokyoEntry = foodEntry(date = LocalDate.of(2026, 11, 16), hour = 7, minute = 30, zoneId = tokyo)
+        val nyEntry = foodEntry(date = LocalDate.of(2026, 11, 22), hour = 12, minute = 0, zoneId = newYork)
+
+        val snapshot = calculate(
+            entries = listOf(tokyoEntry, nyEntry),
+            preferences = SignalsPreferences(selectedWindowDays = 7),
+            zoneId = newYork,
+            now = LocalDate.of(2026, 11, 22).atTime(18, 0).atZone(newYork).toInstant()
+        )
+
+        assertTrue(snapshot.hasAnyLoggedEntries)
+        assertEquals(2, snapshot.loggingRhythm!!.activeDays)
+        assertEquals(2, snapshot.loggingRhythm.totalEntries)
     }
 
     private fun calculate(
@@ -597,6 +620,7 @@ class SignalsCalculatorTest {
         createdDelayMinutes: Long = 0L
     ): LogEntry = makeEntry(
         consumedAt = date.atTime(hour, minute).atZone(zoneId).toInstant(),
+        localDate = date,
         slot = slot,
         itemTypes = List(itemCount) { ItemType.FOOD },
         withPhoto = withPhoto,
@@ -615,6 +639,7 @@ class SignalsCalculatorTest {
         preparation: Preparation? = null
     ): LogEntry = makeEntry(
         consumedAt = date.atTime(hour, minute).atZone(zoneId).toInstant(),
+        localDate = date,
         slot = slot,
         itemTypes = listOf(ItemType.DRINK),
         location = location,
@@ -623,6 +648,7 @@ class SignalsCalculatorTest {
 
     private fun makeEntry(
         consumedAt: Instant,
+        localDate: LocalDate = consumedAt.atZone(utc).toLocalDate(),
         slot: EntrySlot? = null,
         itemTypes: List<ItemType>,
         withPhoto: Boolean = false,
@@ -664,6 +690,7 @@ class SignalsCalculatorTest {
             uuid = "00000000-0000-4000-8000-%012d".format(entryId),
             slot = slot,
             consumedAt = consumedAt,
+            localDate = localDate,
             location = location,
             createdAt = createdAt,
             updatedAt = createdAt,

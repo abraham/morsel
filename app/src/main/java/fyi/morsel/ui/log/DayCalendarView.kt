@@ -51,6 +51,7 @@ import fyi.morsel.data.PlannedEntry
 import fyi.morsel.ui.balance.DayBalanceStrip
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.DayHeaderLabel
+import fyi.morsel.ui.common.PendingPhotoUiStatus
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
@@ -82,7 +83,9 @@ internal fun DayCalendarList(
     onPlanForDate: ((LocalDate) -> Unit)? = null,
     onOpenDayBalance: ((LocalDate) -> Unit)? = null,
     onOpenEntryBalance: ((Long) -> Unit)? = null,
-    onOpenPlannedBalance: ((Long) -> Unit)? = null
+    onOpenPlannedBalance: ((Long) -> Unit)? = null,
+    pendingPhotoStates: Map<String, PendingPhotoUiStatus> = emptyMap(),
+    onDownloadPendingPhoto: ((String) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val locale = LocalLocale.current.platformLocale
@@ -120,6 +123,8 @@ internal fun DayCalendarList(
                 onOpenDayBalance = onOpenDayBalance,
                 onOpenEntryBalance = onOpenEntryBalance,
                 onOpenPlannedBalance = onOpenPlannedBalance,
+                pendingPhotoStates = pendingPhotoStates,
+                onDownloadPendingPhoto = onDownloadPendingPhoto,
                 modifier = Modifier.animateItem()
             )
         }
@@ -149,6 +154,8 @@ private fun DayScheduleBlock(
     onOpenDayBalance: ((LocalDate) -> Unit)?,
     onOpenEntryBalance: ((Long) -> Unit)?,
     onOpenPlannedBalance: ((Long) -> Unit)?,
+    pendingPhotoStates: Map<String, PendingPhotoUiStatus>,
+    onDownloadPendingPhoto: ((String) -> Unit)?,
     modifier: Modifier = Modifier
 ) {
     var monthHeaderHeightPx by remember { mutableIntStateOf(0) }
@@ -242,6 +249,8 @@ private fun DayScheduleBlock(
                             swipeEnabled = !isPinching,
                             slotBalance = section.entryBalances[entry.id],
                             onInspectBalance = onOpenEntryBalance?.let { open -> { open(entry.id) } },
+                            pendingPhotoStates = pendingPhotoStates,
+                            onDownloadPendingPhoto = onDownloadPendingPhoto,
                             onClick = { onEntryClick(entry.id) },
                             onAddItem = { onAddItemToEntry(entry.id) },
                             onDelete = { onDeleteEntry(entry.id) }

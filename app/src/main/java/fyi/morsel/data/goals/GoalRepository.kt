@@ -6,6 +6,7 @@ import fyi.morsel.data.Preparation
 import fyi.morsel.data.TransactionRunner
 import fyi.morsel.data.db.GoalDao
 import fyi.morsel.data.db.GoalEntity
+import fyi.morsel.data.sync.SyncRecordWriter
 import fyi.morsel.data.validateUuid
 import java.time.Clock
 import java.time.Instant
@@ -17,7 +18,8 @@ import kotlinx.coroutines.flow.map
 class GoalRepository(
     private val goalDao: GoalDao,
     private val transactionRunner: TransactionRunner,
-    private val clock: Clock = Clock.systemUTC()
+    private val clock: Clock = Clock.systemUTC(),
+    private val syncRecordWriter: SyncRecordWriter? = null
 ) {
     fun observeAllGoals(): Flow<List<Goal>> = goalDao.observeAllGoals().map { rows ->
         rows.mapNotNull { it.toDomainOrNull() }
@@ -48,15 +50,16 @@ class GoalRepository(
             val effectivePinned = validated.status == GoalStatus.ACTIVE &&
                 validated.pinnedToHome &&
                 goalDao.countPinnedActiveGoals() < MAX_PINNED_GOALS
-            goalDao.insertGoal(
-                validated.toEntity(
-                    id = 0,
-                    uuid = validatedUuid,
-                    pinnedToHome = effectivePinned,
-                    createdAt = nowMillis,
-                    updatedAt = nowMillis
-                )
+            val entity = validated.toEntity(
+                id = 0,
+                uuid = validatedUuid,
+                pinnedToHome = effectivePinned,
+                createdAt = nowMillis,
+                updatedAt = nowMillis
             )
+            val id = goalDao.insertGoal(entity)
+            syncRecordWriter?.captureGoal(entity.copy(id = id))
+            id
         }
     }
 
@@ -75,15 +78,18 @@ class GoalRepository(
                 goalDao.countPinnedActiveGoals() < MAX_PINNED_GOALS
             }
 
-            goalDao.updateGoal(
-                validated.toEntity(
-                    id = existing.id,
-                    uuid = existing.uuid,
-                    pinnedToHome = canPin,
-                    createdAt = existing.createdAt,
-                    updatedAt = nowMillis
-                )
-            ) > 0
+            val updatedEntity = validated.toEntity(
+                id = existing.id,
+                uuid = existing.uuid,
+                pinnedToHome = canPin,
+                createdAt = existing.createdAt,
+                updatedAt = nowMillis
+            )
+            val updated = goalDao.updateGoal(updatedEntity) > 0
+            if (updated) {
+                syncRecordWriter?.captureGoal(updatedEntity)
+            }
+            updated
         }
     }
 
@@ -93,12 +99,18 @@ class GoalRepository(
             val existing = goalDao.getGoal(goalId) ?: return@runInTransaction false
             // Pausing or archiving frees up Home pin slots automatically.
             val nextPinned = if (status == GoalStatus.ACTIVE) existing.pinnedToHome else false
-            goalDao.updateStatus(
+            val updated = goalDao.updateStatus(
                 goalId = goalId,
                 status = status.name,
                 pinnedToHome = nextPinned,
                 updatedAt = nowMillis
             ) > 0
+            if (updated) {
+                syncRecordWriter?.captureGoal(
+                    existing.copy(status = status.name, pinnedToHome = nextPinned, updatedAt = nowMillis)
+                )
+            }
+            updated
         }
     }
 
@@ -113,13 +125,16 @@ class GoalRepository(
                 }
             }
             goalDao.updatePinned(goalId = goalId, pinnedToHome = pinned, updatedAt = nowMillis)
+            syncRecordWriter?.captureGoal(existing.copy(pinnedToHome = pinned, updatedAt = nowMillis))
             PinGoalResult.Updated
         }
     }
 
     suspend fun deleteGoal(goalId: Long): Goal? = transactionRunner.runInTransaction {
-        val existing = goalDao.getGoal(goalId)?.toDomainOrNull() ?: return@runInTransaction null
+        val existingEntity = goalDao.getGoal(goalId) ?: return@runInTransaction null
+        val existing = existingEntity.toDomainOrNull() ?: return@runInTransaction null
         goalDao.deleteGoalById(goalId)
+        syncRecordWriter?.captureDeleteGoal(existingEntity.uuid)
         existing
     }
 
@@ -151,7 +166,9 @@ class GoalRepository(
             createdAt = goal.createdAt.toEpochMilli(),
             updatedAt = clock.instant().toEpochMilli()
         )
-        goalDao.insertGoal(entity)
+        val id = goalDao.insertGoal(entity)
+        syncRecordWriter?.captureGoal(entity.copy(id = id))
+        id
     }
 
     private fun validateInput(input: GoalInput): GoalInput {

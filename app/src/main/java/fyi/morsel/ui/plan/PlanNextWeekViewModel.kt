@@ -440,10 +440,8 @@ class PlanNextWeekViewModel(
             }
             val queryStartDate = currentWeekStart.minusWeeks(2)
             val queryEndDate = maxWeekStart.plusDays(6)
-            val startInstant = queryStartDate.atStartOfDay(zoneId).toInstant()
-            val endInstant = queryEndDate.plusDays(1).atStartOfDay(zoneId).toInstant().minusMillis(1)
 
-            val entries = entryRepository.observeEntriesBetween(startInstant, endInstant).first()
+            val entries = entryRepository.observeEntriesInDateRange(queryStartDate, queryEndDate).first()
             val plans = plannedEntryRepository.observePlannedEntriesInDateRange(queryStartDate, queryEndDate).first()
 
             cachedLoggedEntries = entries

@@ -11,6 +11,9 @@ interface GoalDao {
     @Query("SELECT * FROM goals ORDER BY pinned_to_home DESC, updated_at DESC, id DESC")
     fun observeAllGoals(): Flow<List<GoalEntity>>
 
+    @Query("SELECT * FROM goals ORDER BY pinned_to_home DESC, updated_at DESC, id DESC")
+    suspend fun getAllGoals(): List<GoalEntity>
+
     @Query("SELECT * FROM goals WHERE status = 'ACTIVE' ORDER BY pinned_to_home DESC, updated_at DESC, id DESC")
     fun observeActiveGoals(): Flow<List<GoalEntity>>
 
@@ -25,6 +28,9 @@ interface GoalDao {
 
     @Query("SELECT * FROM goals WHERE id = :goalId")
     suspend fun getGoal(goalId: Long): GoalEntity?
+
+    @Query("SELECT * FROM goals WHERE uuid = :uuid LIMIT 1")
+    suspend fun getGoalByUuid(uuid: String): GoalEntity?
 
     @Query("SELECT COUNT(*) FROM goals WHERE status = 'ACTIVE' AND pinned_to_home = 1")
     suspend fun countPinnedActiveGoals(): Int
@@ -45,4 +51,10 @@ interface GoalDao {
 
     @Query("DELETE FROM goals WHERE id = :goalId")
     suspend fun deleteGoalById(goalId: Long): Int
+
+    @Query("DELETE FROM goals WHERE uuid = :uuid")
+    suspend fun deleteGoalByUuid(uuid: String): Int
+
+    @Query("DELETE FROM goals")
+    suspend fun deleteAllGoals()
 }

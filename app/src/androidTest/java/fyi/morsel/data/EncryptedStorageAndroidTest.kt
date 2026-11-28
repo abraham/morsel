@@ -30,7 +30,13 @@ import fyi.morsel.data.photo.TinkStreamingPhotoCipher
 import fyi.morsel.data.signals.SharedPreferencesSignalsPreferencesStore
 import fyi.morsel.data.signals.SignalEventType
 import fyi.morsel.data.signals.SignalsPreferences
+import fyi.morsel.data.sync.SharedPreferencesSyncPreferencesStore
+import fyi.morsel.data.sync.SyncCadence
+import fyi.morsel.data.sync.SyncPreferences
+import fyi.morsel.data.sync.SyncSecretBundle
+import fyi.morsel.data.sync.SyncWebDavCredentials
 import java.io.File
+import java.security.KeyStore
 import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.flow.first
@@ -94,6 +100,7 @@ class EncryptedStorageAndroidTest {
             EntryEntity(
                 uuid = "00000000-0000-4000-8000-000000000001",
                 consumedAt = 1,
+                localDate = "1970-01-01",
                 createdAt = 1,
                 updatedAt = 1
             )
@@ -161,6 +168,7 @@ class EncryptedStorageAndroidTest {
             EntryEntity(
                 uuid = "00000000-0000-4000-8000-000000000002",
                 consumedAt = 1,
+                localDate = "1970-01-01",
                 createdAt = 1,
                 updatedAt = 1
             )
@@ -468,6 +476,79 @@ class EncryptedStorageAndroidTest {
             val freshPlaceRepo = SavedPlaceRepository(database().savedPlaceDao(), RoomTransactionRunner(database()))
             assertTrue(freshPlaceRepo.observeSavedPlaces().first().isEmpty())
             assertEquals(OsmSettings(), prefsStore.getSettings())
+            assertTrue(rawPrefs.all.isEmpty())
+        } finally {
+            context.deleteSharedPreferences(prefsName)
+        }
+    }
+
+    @Test
+    fun reset_destroysSyncKeyFileKeystoreAliasesAndSyncPreferences() = runTest {
+        val prefsName = "sync_reset_prefs_${UUID.randomUUID()}"
+        try {
+            val syncKeyManager = fixture.syncKeyManager()
+            val syncPrefs = SharedPreferencesSyncPreferencesStore(context, prefsName = prefsName)
+            val secretUrl = "https://private-dav.example.com/morsel/"
+            val secretUser = "secretSyncUser42"
+            val secretPass = "secretSyncAppToken99"
+            val vaultKey = ByteArray(32) { (it + 7).toByte() }
+
+            SyncWebDavCredentials.fromStrings(secretUrl, secretUser, secretPass).use { creds ->
+                SyncSecretBundle(
+                    vaultId = "550e8400-e29b-41d4-a716-446655440000",
+                    vaultKey = vaultKey,
+                    deviceId = "9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f",
+                    webDav = creds
+                ).use { syncKeyManager.write(it) }
+            }
+            syncPrefs.setEnabled(true)
+            syncPrefs.setCadence(SyncCadence.HOURLY)
+            syncPrefs.setWifiOnlyPhotos(false)
+            syncPrefs.setRecoveryPhraseBackedUp(true)
+            syncPrefs.setLastStatusSummary("Synced")
+
+            // SharedPreferences holds only non-sensitive toggles; never credentials or URLs.
+            val rawPrefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+            assertEquals(
+                setOf(
+                    "sync_enabled",
+                    "sync_cadence",
+                    "wifi_only_photos",
+                    "recovery_phrase_backed_up",
+                    "last_status_summary"
+                ),
+                rawPrefs.all.keys
+            )
+            val prefsDump = rawPrefs.all.values.joinToString(" ")
+            assertFalse(prefsDump.contains(secretUrl))
+            assertFalse(prefsDump.contains(secretUser))
+            assertFalse(prefsDump.contains(secretPass))
+
+            val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            assertTrue(fixture.syncKeyFile.exists())
+            assertTrue(keyStore.containsAlias("${fixture.syncKekPrefix}.v1"))
+
+            // Mirrors AppContainer.storage.wipe's sync cleanup sequence.
+            val keyProvider = fixture.databaseKeyProvider()
+            val resetStorage = EncryptedStorage(
+                openDatabase = { database(keyProvider).openHelper.writableDatabase },
+                loadPhotoKeys = {},
+                wipe = {
+                    closeDatabase()
+                    context.deleteDatabase(fixture.databaseName)
+                    keyProvider.destroy()
+                    syncKeyManager.destroy()
+                    syncPrefs.clear()
+                }
+            )
+
+            resetStorage.reset()
+
+            assertEquals(StorageStatus.Ready, resetStorage.status.value)
+            assertFalse(fixture.syncKeyFile.exists())
+            assertFalse(keyStore.containsAlias("${fixture.syncKekPrefix}.v1"))
+            assertFalse(syncKeyManager.hasBundle())
+            assertEquals(SyncPreferences(), syncPrefs.getPreferences())
             assertTrue(rawPrefs.all.isEmpty())
         } finally {
             context.deleteSharedPreferences(prefsName)

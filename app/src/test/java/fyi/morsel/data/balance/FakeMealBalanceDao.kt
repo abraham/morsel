@@ -14,12 +14,19 @@ class FakeMealBalanceDao : MealBalanceDao {
 
     override fun observeItemOverrides(): Flow<List<ItemPlateOverrideEntity>> = itemOverrides
 
+    override suspend fun getAllItemOverrides(): List<ItemPlateOverrideEntity> = itemOverrides.value
+
     override fun observePhraseOverrides(): Flow<List<PhrasePlateOverrideEntity>> = phraseOverrides.map { list ->
         list.sortedWith(
             compareByDescending<PhrasePlateOverrideEntity> { it.updatedAt }
                 .thenBy { it.normalizedPhrase }
         )
     }
+
+    override suspend fun getAllPhraseOverrides(): List<PhrasePlateOverrideEntity> = phraseOverrides.value.sortedWith(
+        compareByDescending<PhrasePlateOverrideEntity> { it.updatedAt }
+            .thenBy { it.normalizedPhrase }
+    )
 
     override suspend fun getItemOverrideByItemId(itemId: Long): ItemPlateOverrideEntity? =
         itemOverrides.value.firstOrNull { it.itemId == itemId }
@@ -51,6 +58,10 @@ class FakeMealBalanceDao : MealBalanceDao {
         return before - itemOverrides.value.size
     }
 
+    override suspend fun deleteAllItemOverrides() {
+        itemOverrides.value = emptyList()
+    }
+
     override suspend fun upsertPhraseOverride(entity: PhrasePlateOverrideEntity) {
         phraseOverrides.value = phraseOverrides.value
             .filterNot { it.normalizedPhrase == entity.normalizedPhrase } + entity
@@ -60,5 +71,9 @@ class FakeMealBalanceDao : MealBalanceDao {
         val before = phraseOverrides.value.size
         phraseOverrides.value = phraseOverrides.value.filterNot { it.normalizedPhrase == normalizedPhrase }
         return before - phraseOverrides.value.size
+    }
+
+    override suspend fun deleteAllPhraseOverrides() {
+        phraseOverrides.value = emptyList()
     }
 }

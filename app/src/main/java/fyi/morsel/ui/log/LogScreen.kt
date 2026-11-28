@@ -123,6 +123,7 @@ import fyi.morsel.ui.common.MaxContentWidth
 import fyi.morsel.ui.common.MorselFloatingTab
 import fyi.morsel.ui.common.MorselFloatingToolbar
 import fyi.morsel.ui.common.MorselSpacing
+import fyi.morsel.ui.common.PendingPhotoUiStatus
 import fyi.morsel.ui.common.labelRes
 import fyi.morsel.ui.common.morselScaffoldWindowInsets
 import fyi.morsel.ui.theme.MorselPreview
@@ -151,6 +152,8 @@ data class LogCallbacks(
     val onEntryClick: (Long) -> Unit = {},
     val onAddItemToEntry: (Long) -> Unit = {},
     val onDeleteEntry: (Long) -> Unit = {},
+    val pendingPhotoStates: Map<String, PendingPhotoUiStatus> = emptyMap(),
+    val onDownloadPendingPhoto: ((String) -> Unit)? = null,
     val onUndoDelete: () -> Unit = {},
     val onDismissUndo: (Long) -> Unit = {},
     val onPlanMeal: (() -> Unit)? = null,
@@ -673,6 +676,8 @@ fun LogScreen(
                                                     callbacks.onClearGemmaBalanceError()
                                                     balanceSheetPlanId = planId
                                                 },
+                                                pendingPhotoStates = callbacks.pendingPhotoStates,
+                                                onDownloadPendingPhoto = callbacks.onDownloadPendingPhoto,
                                                 modifier = Modifier.fillMaxSize()
                                             )
 

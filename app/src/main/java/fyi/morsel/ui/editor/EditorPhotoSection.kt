@@ -39,6 +39,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.isCrossWindowBlurEnabled
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -54,6 +55,8 @@ import fyi.morsel.data.EntryRepository
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.photo.EncryptedPhotoRequest
 import fyi.morsel.ui.common.DarkSystemBarsEffect
+import fyi.morsel.ui.common.EditorPendingPhoto
+import fyi.morsel.ui.common.PendingPhotoUiStatus
 import fyi.morsel.ui.theme.tabularNumbers
 
 @Composable
@@ -63,18 +66,26 @@ internal fun EditorPhotoCarousel(
     imageLoader: ImageLoader?,
     onViewPhoto: (String) -> Unit,
     onRemovePhoto: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    pendingPhotos: List<EditorPendingPhoto> = emptyList(),
+    onDownloadPendingPhoto: (String) -> Unit = {},
+    onRemovePendingPhoto: (String) -> Unit = {}
 ) {
+    val totalCount = photoFileNames.size + pendingPhotos.size
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Text(
-            text = stringResource(
-                R.string.editor_photos_label,
-                photoFileNames.size,
-                EntryRepository.MAX_PHOTOS_PER_ITEM
-            ),
+            text = if (totalCount > EntryRepository.MAX_PHOTOS_PER_ITEM) {
+                pluralStringResource(R.plurals.editor_photos_synced_limit_notice, totalCount, totalCount)
+            } else {
+                stringResource(
+                    R.string.editor_photos_label,
+                    totalCount,
+                    EntryRepository.MAX_PHOTOS_PER_ITEM
+                )
+            },
             style = MaterialTheme.typography.labelSmall.tabularNumbers(),
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -138,6 +149,97 @@ internal fun EditorPhotoCarousel(
                         }
                     }
                 }
+            }
+
+            items(pendingPhotos, key = { "pending_${it.uuid}" }) { pending ->
+                EditorPendingPhotoTile(
+                    pending = pending,
+                    onDownload = { onDownloadPendingPhoto(pending.uuid) },
+                    onRemove = { onRemovePendingPhoto(pending.uuid) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditorPendingPhotoTile(pending: EditorPendingPhoto, onDownload: () -> Unit, onRemove: () -> Unit) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(84.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_cloud_download),
+                contentDescription = stringResource(
+                    if (pending.status == PendingPhotoUiStatus.UNAVAILABLE) {
+                        R.string.sync_photo_unavailable_cd
+                    } else {
+                        R.string.sync_photo_pending_cd
+                    }
+                ),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .size(26.dp)
+                    .align(Alignment.Center)
+            )
+
+            Box(
+                contentAlignment = Alignment.TopEnd,
+                modifier = Modifier
+                    .size(48.dp)
+                    .align(Alignment.TopEnd)
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = stringResource(R.string.capture_remove_photo_cd),
+                        onClick = onRemove
+                    )
+                    .padding(4.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.72f))
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = stringResource(R.string.capture_remove_photo_cd),
+                        tint = Color.White,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
+        }
+
+        if (pending.status == PendingPhotoUiStatus.UNAVAILABLE) {
+            Text(
+                text = stringResource(R.string.sync_photo_unavailable),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            TextButton(
+                onClick = onDownload,
+                enabled = pending.status == PendingPhotoUiStatus.PENDING && pending.blobId != null,
+                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            ) {
+                Text(
+                    text = stringResource(
+                        if (pending.status == PendingPhotoUiStatus.DOWNLOADING) {
+                            R.string.sync_photo_downloading
+                        } else {
+                            R.string.sync_photo_download_action
+                        }
+                    ),
+                    style = MaterialTheme.typography.labelMedium
+                )
             }
         }
     }

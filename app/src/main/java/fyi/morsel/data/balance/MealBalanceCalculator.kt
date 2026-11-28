@@ -102,7 +102,7 @@ object MealBalanceCalculator {
         zoneId: ZoneId,
         overrides: MealBalanceOverrides = MealBalanceOverrides()
     ): DayBalanceSummary {
-        val dayEntries = entries.filter { it.consumedAt.atZone(zoneId).toLocalDate() == date }
+        val dayEntries = entries.filter { it.localDate == date }
         return evaluateDayEntries(
             date = date,
             dayEntries = dayEntries,

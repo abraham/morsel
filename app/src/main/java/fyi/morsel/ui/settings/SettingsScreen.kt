@@ -43,11 +43,26 @@ import androidx.compose.ui.unit.dp
 import fyi.morsel.R
 import fyi.morsel.data.balance.PersonalPhraseOverride
 import fyi.morsel.ui.balance.PersonalPlateRulesSheet
+import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.LegalDocument
 import fyi.morsel.ui.common.LegalDocumentSheet
 import fyi.morsel.ui.common.MaxContentWidth
 import fyi.morsel.ui.common.morselScaffoldWindowInsets
 import fyi.morsel.ui.theme.MorselPreviewLightDark
+import java.time.Instant
+import java.time.ZoneId
+
+sealed interface SettingsSyncStatus {
+    data object Disabled : SettingsSyncStatus
+    data object Syncing : SettingsSyncStatus
+    data class Synced(val syncedAtEpochMs: Long, val deviceCount: Int, val nowEpochMs: Long) : SettingsSyncStatus
+
+    data class PhotosPending(val pendingCount: Int) : SettingsSyncStatus
+    data object ErrorConnection : SettingsSyncStatus
+    data object ErrorRekeyed : SettingsSyncStatus
+    data object ErrorDeviceRemoved : SettingsSyncStatus
+    data object ErrorUpdateRequired : SettingsSyncStatus
+}
 
 sealed interface SettingsAiStatus {
     data object Checking : SettingsAiStatus
@@ -81,6 +96,8 @@ fun SettingsScreen(
     onOpenGoals: (() -> Unit)? = null,
     onOpenSignals: () -> Unit = {},
     onOpenLocations: (() -> Unit)? = null,
+    syncStatus: SettingsSyncStatus = SettingsSyncStatus.Disabled,
+    onOpenDeviceSync: (() -> Unit)? = null,
     onOpenWelcomeGuide: (() -> Unit)? = null
 ) {
     val goalsSummaryText = if (activeGoalCount == 0) {
@@ -136,6 +153,57 @@ fun SettingsScreen(
         SettingsAiStatus.ReadyAuto -> stringResource(R.string.settings_ai_ready_auto)
         SettingsAiStatus.ReadyManual -> stringResource(R.string.settings_ai_ready_manual)
         SettingsAiStatus.Unavailable -> stringResource(R.string.settings_ai_unavailable)
+    }
+    val (syncSummaryText, syncIsError) = when (syncStatus) {
+        SettingsSyncStatus.Disabled ->
+            stringResource(R.string.settings_sync_summary_off) to false
+
+        SettingsSyncStatus.Syncing ->
+            stringResource(R.string.settings_sync_summary_syncing) to false
+
+        is SettingsSyncStatus.Synced -> {
+            val devicesText = pluralStringResource(
+                R.plurals.settings_sync_device_count,
+                syncStatus.deviceCount.coerceAtLeast(1),
+                syncStatus.deviceCount.coerceAtLeast(1)
+            )
+            val elapsedMinutes = ((syncStatus.nowEpochMs - syncStatus.syncedAtEpochMs) / 60_000L)
+            val text = when {
+                elapsedMinutes in 0L..0L ->
+                    stringResource(R.string.settings_sync_summary_synced_just_now, devicesText)
+
+                elapsedMinutes in 1L..59L ->
+                    stringResource(R.string.settings_sync_summary_synced_minutes, elapsedMinutes.toInt(), devicesText)
+
+                else -> {
+                    val formattedTime = DateTimeFormatting.formatShortTime(
+                        Instant.ofEpochMilli(syncStatus.syncedAtEpochMs),
+                        ZoneId.systemDefault()
+                    )
+                    stringResource(R.string.settings_sync_summary_synced_time, formattedTime, devicesText)
+                }
+            }
+            text to false
+        }
+
+        is SettingsSyncStatus.PhotosPending ->
+            pluralStringResource(
+                R.plurals.settings_sync_photos_pending,
+                syncStatus.pendingCount,
+                syncStatus.pendingCount
+            ) to false
+
+        SettingsSyncStatus.ErrorConnection ->
+            stringResource(R.string.settings_sync_error_connection) to true
+
+        SettingsSyncStatus.ErrorRekeyed ->
+            stringResource(R.string.settings_sync_error_rekeyed) to true
+
+        SettingsSyncStatus.ErrorDeviceRemoved ->
+            stringResource(R.string.settings_sync_error_removed) to true
+
+        SettingsSyncStatus.ErrorUpdateRequired ->
+            stringResource(R.string.settings_sync_error_update_required) to true
     }
 
     Scaffold(
@@ -264,6 +332,28 @@ fun SettingsScreen(
                 },
                 onClick = onOpenAiSettings
             )
+            if (onOpenDeviceSync != null) {
+                HorizontalDivider(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = MaxContentWidth)
+                        .padding(horizontal = 16.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant
+                )
+                SettingsRow(
+                    title = stringResource(R.string.settings_sync_title),
+                    summary = syncSummaryText,
+                    isErrorSummary = syncIsError,
+                    icon = {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_sync),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    onClick = onOpenDeviceSync
+                )
+            }
             if (onBundledFoodSuggestionsChange != null) {
                 HorizontalDivider(
                     modifier = Modifier

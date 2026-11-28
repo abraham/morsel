@@ -23,6 +23,9 @@ import fyi.morsel.data.balance.InMemoryMealBalancePreferencesStore
 import fyi.morsel.data.balance.MealBalanceEngine
 import fyi.morsel.data.balance.MealBalanceOverrideRepository
 import fyi.morsel.data.balance.MealBalancePreferencesStore
+import fyi.morsel.data.db.SyncBlobQueueDao
+import fyi.morsel.data.db.SyncLocalStateDao
+import fyi.morsel.data.db.SyncPeerDao
 import fyi.morsel.data.goals.GoalRepository
 import fyi.morsel.data.location.DeviceLocationProvider
 import fyi.morsel.data.location.InMemoryLocationPreferencesStore
@@ -41,6 +44,13 @@ import fyi.morsel.data.signals.NoOpSignalEventCollector
 import fyi.morsel.data.signals.SignalEventCollector
 import fyi.morsel.data.signals.SignalEventRepository
 import fyi.morsel.data.signals.SignalsPreferencesStore
+import fyi.morsel.data.sync.InMemorySyncPreferencesStore
+import fyi.morsel.data.sync.SyncEngine
+import fyi.morsel.data.sync.SyncKeyManager
+import fyi.morsel.data.sync.SyncPreferencesStore
+import fyi.morsel.data.sync.SyncScheduler
+import fyi.morsel.data.sync.SyncStorage
+import fyi.morsel.data.sync.SyncWebDavCredentials
 import java.time.Clock
 import kotlinx.coroutines.CoroutineScope
 
@@ -88,5 +98,16 @@ data class AppDependencies(
     val goalAiParser: GoalAiParser? = null,
     val mealBalanceAiParser: MealBalanceAiParser? = null,
     val aiDownloadScope: CoroutineScope? = null,
+    // Enabled in all builds via AppContainer.toDependencies(); defaults to false for minimal non-sync tests.
+    val showDeviceSync: Boolean = false,
+    val syncPreferencesStore: SyncPreferencesStore = InMemorySyncPreferencesStore(),
+    val syncKeyManager: SyncKeyManager? = null,
+    val syncEngine: SyncEngine? = null,
+    val syncScheduler: SyncScheduler? = null,
+    val syncPeerDao: SyncPeerDao? = null,
+    val syncLocalStateDao: SyncLocalStateDao? = null,
+    val syncBlobQueueDao: SyncBlobQueueDao? = null,
+    val syncStorageFactory: ((SyncWebDavCredentials) -> SyncStorage)? = null,
+    val deviceDisplayName: String = "Android",
     val clock: Clock = Clock.systemUTC()
 )

@@ -2,7 +2,10 @@ package fyi.morsel.data
 
 import androidx.annotation.Keep
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneOffset
+import java.util.UUID
 
 @Keep
 enum class EntrySlot(val defaultHour: Int, val defaultMinute: Int) {
@@ -63,6 +66,7 @@ data class LogEntry(
     val uuid: String,
     val slot: EntrySlot? = null,
     val consumedAt: Instant,
+    val localDate: LocalDate = consumedAt.atZone(ZoneOffset.UTC).toLocalDate(),
     val location: EntryLocation? = null,
     val createdAt: Instant,
     val updatedAt: Instant,
@@ -88,10 +92,28 @@ data class LogItem(
     val description: String,
     val createdAt: Instant,
     val updatedAt: Instant,
-    val photos: List<ItemPhoto>
+    val photos: List<ItemPhoto>,
+    val pendingPhotos: List<PendingItemPhoto> = emptyList()
 )
 
-data class ItemPhoto(val id: Long, val itemId: Long, val fileName: String, val position: Int, val createdAt: Instant)
+data class PendingItemPhoto(
+    val id: Long,
+    val itemId: Long,
+    val uuid: String,
+    val blobId: String?,
+    val position: Int,
+    val createdAt: Instant
+)
+
+data class ItemPhoto(
+    val id: Long,
+    val itemId: Long,
+    val fileName: String,
+    val position: Int,
+    val createdAt: Instant,
+    val uuid: String = UUID.randomUUID().toString(),
+    val blobId: String? = null
+)
 
 data class SavedPlace(
     val id: Long,
@@ -102,7 +124,8 @@ data class SavedPlace(
     val osmType: OsmElementType? = null,
     val osmId: Long? = null,
     val createdAt: Instant,
-    val updatedAt: Instant
+    val updatedAt: Instant,
+    val uuid: String = UUID.randomUUID().toString()
 )
 
 data class NewItemInput(

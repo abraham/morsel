@@ -2,8 +2,19 @@ package fyi.morsel.data.db
 
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import java.time.Instant
+import java.time.ZoneId
 
 internal object MorselDatabaseMigrations {
+    private const val SQLITE_UUID_V4_EXPR =
+        "lower(" +
+            "hex(randomblob(4)) || '-' || " +
+            "hex(randomblob(2)) || '-4' || " +
+            "substr(hex(randomblob(2)), 2) || '-' || " +
+            "substr('89ab', (random() & 3) + 1, 1) || " +
+            "substr(hex(randomblob(2)), 2) || '-' || " +
+            "hex(randomblob(6))" +
+            ")"
     val MIGRATION_1_2: Migration = object : Migration(1, 2) {
         override fun migrate(db: SupportSQLiteDatabase) {
             db.execSQL(
@@ -578,6 +589,212 @@ internal object MorselDatabaseMigrations {
         }
     }
 
+    val MIGRATION_8_9: Migration = migration8To9()
+
+    internal fun migration8To9(zoneIdProvider: () -> ZoneId = ZoneId::systemDefault): Migration =
+        object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `entries` ADD COLUMN `local_date` TEXT NOT NULL DEFAULT ''")
+                val zoneId = zoneIdProvider()
+                val localDateUpdates = ArrayList<Pair<Long, String>>()
+                db.query("SELECT `id`, `consumed_at` FROM `entries`").use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val id = cursor.getLong(0)
+                        val consumedAt = cursor.getLong(1)
+                        val localDate = Instant.ofEpochMilli(consumedAt).atZone(zoneId).toLocalDate().toString()
+                        localDateUpdates += id to localDate
+                    }
+                }
+                for ((id, localDate) in localDateUpdates) {
+                    db.execSQL("UPDATE `entries` SET `local_date` = ? WHERE `id` = ?", arrayOf<Any>(localDate, id))
+                }
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `idx_entries_local_date_slot` " +
+                        "ON `entries` (`local_date`, `slot`)"
+                )
+
+                db.execSQL("ALTER TABLE `saved_places` ADD COLUMN `uuid` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("UPDATE `saved_places` SET `uuid` = $SQLITE_UUID_V4_EXPR")
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `idx_saved_places_uuid` " +
+                        "ON `saved_places` (`uuid`)"
+                )
+
+                db.execSQL("ALTER TABLE `planned_entry_items` ADD COLUMN `uuid` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("UPDATE `planned_entry_items` SET `uuid` = $SQLITE_UUID_V4_EXPR")
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `idx_planned_entry_items_uuid` " +
+                        "ON `planned_entry_items` (`uuid`)"
+                )
+
+                // Rebuild item_photos so file_name becomes nullable alongside new uuid and blob_id columns.
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `item_photos_v9` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `uuid` TEXT NOT NULL,
+                        `item_id` INTEGER NOT NULL,
+                        `file_name` TEXT,
+                        `blob_id` TEXT,
+                        `position` INTEGER NOT NULL,
+                        `created_at` INTEGER NOT NULL,
+                        FOREIGN KEY(`item_id`) REFERENCES `items`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO `item_photos_v9` (
+                        `id`, `uuid`, `item_id`, `file_name`, `blob_id`, `position`, `created_at`
+                    )
+                    SELECT `id`, $SQLITE_UUID_V4_EXPR, `item_id`, `file_name`, NULL, `position`, `created_at`
+                    FROM `item_photos`
+                    """.trimIndent()
+                )
+                db.execSQL("DROP TABLE `item_photos`")
+                db.execSQL("ALTER TABLE `item_photos_v9` RENAME TO `item_photos`")
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `idx_item_photos_uuid` " +
+                        "ON `item_photos` (`uuid`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `idx_item_photos_item_id` " +
+                        "ON `item_photos` (`item_id`)"
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_item_photos_file_name` " +
+                        "ON `item_photos` (`file_name`)"
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_item_photos_item_id_position` " +
+                        "ON `item_photos` (`item_id`, `position`)"
+                )
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `sync_records` (
+                        `entity_type` TEXT NOT NULL,
+                        `entity_key` TEXT NOT NULL,
+                        `bucket` TEXT NOT NULL,
+                        `record_json` TEXT NOT NULL,
+                        `max_hlc` TEXT NOT NULL,
+                        `parent_key` TEXT,
+                        `group_key` TEXT,
+                        PRIMARY KEY(`entity_type`, `entity_key`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `idx_sync_records_bucket` ON `sync_records` (`bucket`)")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `idx_sync_records_parent_key` ON `sync_records` (`parent_key`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `idx_sync_records_group_key` ON `sync_records` (`group_key`)"
+                )
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `sync_bucket_state` (
+                        `bucket` TEXT NOT NULL,
+                        `dirty` INTEGER NOT NULL DEFAULT 0,
+                        `content_hash` TEXT,
+                        `published_content_hash` TEXT,
+                        `segment_id` TEXT,
+                        `ciphertext_sha256` TEXT,
+                        `ciphertext_length` INTEGER,
+                        `record_count` INTEGER NOT NULL DEFAULT 0,
+                        PRIMARY KEY(`bucket`)
+                    )
+                    """.trimIndent()
+                )
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `sync_own_segments` (
+                        `segment_id` TEXT NOT NULL,
+                        `bucket` TEXT NOT NULL,
+                        `state` TEXT NOT NULL,
+                        `changed_at` INTEGER NOT NULL,
+                        PRIMARY KEY(`segment_id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `idx_sync_own_segments_state_changed_at` " +
+                        "ON `sync_own_segments` (`state`, `changed_at`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `idx_sync_own_segments_bucket_state` " +
+                        "ON `sync_own_segments` (`bucket`, `state`)"
+                )
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `sync_peers` (
+                        `device_id` TEXT NOT NULL,
+                        `device_hash` TEXT NOT NULL,
+                        `display_name` TEXT NOT NULL,
+                        `platform` TEXT NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `max_manifest_seq` INTEGER NOT NULL,
+                        `merged_manifest_seq` INTEGER NOT NULL DEFAULT 0,
+                        `manifest_etag` TEXT,
+                        `min_writer_schema_version` INTEGER NOT NULL DEFAULT 1,
+                        `last_seen_at` INTEGER NOT NULL,
+                        PRIMARY KEY(`device_id`)
+                    )
+                    """.trimIndent()
+                )
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `sync_peer_buckets` (
+                        `device_id` TEXT NOT NULL,
+                        `bucket` TEXT NOT NULL,
+                        `content_hash` TEXT NOT NULL,
+                        PRIMARY KEY(`device_id`, `bucket`)
+                    )
+                    """.trimIndent()
+                )
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `sync_local_state` (
+                        `id` INTEGER NOT NULL,
+                        `hlc_wall_ms` INTEGER NOT NULL DEFAULT 0,
+                        `hlc_counter` INTEGER NOT NULL DEFAULT 0,
+                        `next_manifest_seq` INTEGER NOT NULL DEFAULT 1,
+                        `last_synced_at` INTEGER,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `sync_blob_queue` (
+                        `blob_id` TEXT NOT NULL,
+                        `photo_uuid` TEXT NOT NULL,
+                        `direction` TEXT NOT NULL,
+                        `state` TEXT NOT NULL,
+                        `byte_size` INTEGER,
+                        `attempt_count` INTEGER NOT NULL DEFAULT 0,
+                        `next_retry_at` INTEGER NOT NULL DEFAULT 0,
+                        PRIMARY KEY(`blob_id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `idx_sync_blob_queue_direction_state_retry` " +
+                        "ON `sync_blob_queue` (`direction`, `state`, `next_retry_at`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `idx_sync_blob_queue_photo_uuid` " +
+                        "ON `sync_blob_queue` (`photo_uuid`)"
+                )
+            }
+        }
+
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2,
         MIGRATION_2_3,
@@ -585,7 +802,8 @@ internal object MorselDatabaseMigrations {
         MIGRATION_4_5,
         MIGRATION_5_6,
         MIGRATION_6_7,
-        MIGRATION_7_8
+        MIGRATION_7_8,
+        MIGRATION_8_9
     )
 
     fun all(onMigrationStarted: () -> Unit = {}): Array<Migration> = ALL.map { delegate ->
