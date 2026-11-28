@@ -12,24 +12,27 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
+import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +62,12 @@ import fyi.morsel.ui.common.EditorPendingPhoto
 import fyi.morsel.ui.common.PendingPhotoUiStatus
 import fyi.morsel.ui.theme.tabularNumbers
 
+private sealed interface EditorCarouselItem {
+    data class Local(val fileName: String) : EditorCarouselItem
+    data class Pending(val pending: EditorPendingPhoto) : EditorCarouselItem
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun EditorPhotoCarousel(
     itemType: ItemType,
@@ -71,10 +80,25 @@ internal fun EditorPhotoCarousel(
     onDownloadPendingPhoto: (String) -> Unit = {},
     onRemovePendingPhoto: (String) -> Unit = {}
 ) {
-    val totalCount = photoFileNames.size + pendingPhotos.size
+    val carouselItems = buildList {
+        photoFileNames.forEach { add(EditorCarouselItem.Local(it)) }
+        pendingPhotos.forEach { add(EditorCarouselItem.Pending(it)) }
+    }
+    val totalCount = carouselItems.size
+    if (totalCount == 0) return
+
+    val carouselState = rememberCarouselState { totalCount }
+    val itemShape = MaterialTheme.shapes.large
+    val viewPhotoLabel = stringResource(
+        when (itemType) {
+            ItemType.FOOD -> R.string.editor_view_photo_cd
+            ItemType.DRINK -> R.string.editor_view_drink_photo_cd
+        }
+    )
+
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
             text = if (totalCount > EntryRepository.MAX_PHOTOS_PER_ITEM) {
@@ -90,89 +114,101 @@ internal fun EditorPhotoCarousel(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(photoFileNames, key = { it }) { fileName ->
-                val viewPhotoLabel = stringResource(
-                    when (itemType) {
-                        ItemType.FOOD -> R.string.editor_view_photo_cd
-                        ItemType.DRINK -> R.string.editor_view_drink_photo_cd
-                    }
-                )
-                Box(modifier = Modifier.size(84.dp)) {
-                    if (imageLoader != null) {
-                        AsyncImage(
-                            model = EncryptedPhotoRequest(fileName = fileName, thumbnail = true),
-                            imageLoader = imageLoader,
-                            contentDescription = viewPhotoLabel,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                .clickable(onClick = { onViewPhoto(fileName) })
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        )
-                    }
-
-                    // Full 48dp accessible hit area wrapping a compact 24dp visual badge.
+        HorizontalMultiBrowseCarousel(
+            state = carouselState,
+            preferredItemWidth = 200.dp,
+            itemSpacing = 8.dp,
+            minSmallItemWidth = 56.dp,
+            maxSmallItemWidth = 72.dp,
+            userScrollEnabled = totalCount > 1,
+            modifier = Modifier
+                .fillMaxWidth()
+                .wrapContentHeight()
+        ) { index ->
+            when (val item = carouselItems.getOrNull(index) ?: return@HorizontalMultiBrowseCarousel) {
+                is EditorCarouselItem.Local -> {
                     Box(
-                        contentAlignment = Alignment.TopEnd,
                         modifier = Modifier
-                            .size(48.dp)
-                            .align(Alignment.TopEnd)
-                            .clickable(
-                                role = Role.Button,
-                                onClickLabel = stringResource(R.string.capture_remove_photo_cd),
-                                onClick = { onRemovePhoto(fileName) }
-                            )
-                            .padding(4.dp)
+                            .fillMaxWidth()
+                            .height(156.dp)
+                            .maskClip(itemShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(24.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.72f))
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Close,
-                                contentDescription = stringResource(R.string.capture_remove_photo_cd),
-                                tint = Color.White,
-                                modifier = Modifier.size(14.dp)
+                        if (imageLoader != null) {
+                            AsyncImage(
+                                model = EncryptedPhotoRequest(fileName = item.fileName, thumbnail = false),
+                                imageLoader = imageLoader,
+                                contentDescription = viewPhotoLabel,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clickable(onClick = { onViewPhoto(item.fileName) })
                             )
+                        }
+
+                        // Full 48dp accessible hit area wrapping a compact 24dp visual badge.
+                        Box(
+                            contentAlignment = Alignment.TopEnd,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .align(Alignment.TopEnd)
+                                .clickable(
+                                    role = Role.Button,
+                                    onClickLabel = stringResource(R.string.capture_remove_photo_cd),
+                                    onClick = { onRemovePhoto(item.fileName) }
+                                )
+                                .padding(6.dp)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.72f))
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = stringResource(R.string.capture_remove_photo_cd),
+                                    tint = Color.White,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
                         }
                     }
                 }
-            }
 
-            items(pendingPhotos, key = { "pending_${it.uuid}" }) { pending ->
-                EditorPendingPhotoTile(
-                    pending = pending,
-                    onDownload = { onDownloadPendingPhoto(pending.uuid) },
-                    onRemove = { onRemovePendingPhoto(pending.uuid) }
-                )
+                is EditorCarouselItem.Pending -> {
+                    EditorPendingPhotoTile(
+                        pending = item.pending,
+                        onDownload = { onDownloadPendingPhoto(item.pending.uuid) },
+                        onRemove = { onRemovePendingPhoto(item.pending.uuid) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(156.dp)
+                            .maskClip(itemShape)
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun EditorPendingPhotoTile(pending: EditorPendingPhoto, onDownload: () -> Unit, onRemove: () -> Unit) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+private fun EditorPendingPhotoTile(
+    pending: EditorPendingPhoto,
+    onDownload: () -> Unit,
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh)
     ) {
-        Box(
+        Column(
             modifier = Modifier
-                .size(84.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .fillMaxSize()
+                .padding(horizontal = 12.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)
         ) {
             Icon(
                 painter = painterResource(R.drawable.ic_cloud_download),
@@ -184,61 +220,59 @@ private fun EditorPendingPhotoTile(pending: EditorPendingPhoto, onDownload: () -
                     }
                 ),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .size(26.dp)
-                    .align(Alignment.Center)
+                modifier = Modifier.size(28.dp)
             )
 
-            Box(
-                contentAlignment = Alignment.TopEnd,
-                modifier = Modifier
-                    .size(48.dp)
-                    .align(Alignment.TopEnd)
-                    .clickable(
-                        role = Role.Button,
-                        onClickLabel = stringResource(R.string.capture_remove_photo_cd),
-                        onClick = onRemove
-                    )
-                    .padding(4.dp)
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(24.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.72f))
+            if (pending.status == PendingPhotoUiStatus.UNAVAILABLE) {
+                Text(
+                    text = stringResource(R.string.sync_photo_unavailable),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                FilledTonalButton(
+                    onClick = onDownload,
+                    enabled = pending.status == PendingPhotoUiStatus.PENDING && pending.blobId != null,
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Close,
-                        contentDescription = stringResource(R.string.capture_remove_photo_cd),
-                        tint = Color.White,
-                        modifier = Modifier.size(14.dp)
+                    Text(
+                        text = stringResource(
+                            if (pending.status == PendingPhotoUiStatus.DOWNLOADING) {
+                                R.string.sync_photo_downloading
+                            } else {
+                                R.string.sync_photo_download_action
+                            }
+                        ),
+                        style = MaterialTheme.typography.labelLarge
                     )
                 }
             }
         }
 
-        if (pending.status == PendingPhotoUiStatus.UNAVAILABLE) {
-            Text(
-                text = stringResource(R.string.sync_photo_unavailable),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        } else {
-            TextButton(
-                onClick = onDownload,
-                enabled = pending.status == PendingPhotoUiStatus.PENDING && pending.blobId != null,
-                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+        Box(
+            contentAlignment = Alignment.TopEnd,
+            modifier = Modifier
+                .size(48.dp)
+                .align(Alignment.TopEnd)
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = stringResource(R.string.capture_remove_photo_cd),
+                    onClick = onRemove
+                )
+                .padding(6.dp)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.72f))
             ) {
-                Text(
-                    text = stringResource(
-                        if (pending.status == PendingPhotoUiStatus.DOWNLOADING) {
-                            R.string.sync_photo_downloading
-                        } else {
-                            R.string.sync_photo_download_action
-                        }
-                    ),
-                    style = MaterialTheme.typography.labelMedium
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = stringResource(R.string.capture_remove_photo_cd),
+                    tint = Color.White,
+                    modifier = Modifier.size(14.dp)
                 )
             }
         }

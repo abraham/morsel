@@ -165,7 +165,7 @@ All padding, margins, and gaps MUST adhere to the `4.dp` scale:
 
 - **Standard card recipe:** `Card` with `shape = MaterialTheme.shapes.large` (`20.dp`), `containerColor = MaterialTheme.colorScheme.surfaceContainerLow`, `16.dp` padding, `10.dp`–`12.dp` internal vertical gap.
 - **Photography-first meal cards:**
-  - Meal photos render crisp, unobtrusive `12.dp`-rounded thumbnails (`ContentScale.Crop`) with subtle count badges (`+2`) when multiple photos exist.
+  - Meal photos render in Material 3 carousels (`HorizontalMultiBrowseCarousel` in log cards and the item editor, and `HorizontalUncontainedCarousel` in camera capture) with `maskClip` organic corners (`shapes.large` / `shapes.medium` / `shapes.small`) and `ContentScale.Crop`.
   - Full-screen inspection uses pure black backdrop + [`DarkSystemBarsEffect`](../app/src/main/java/fyi/morsel/ui/common/SystemBars.kt) and a translucent circular close button (`48.dp × 48.dp`).
 - **Inline metadata line:** Pair secondary details with middle dots in `bodySmall` `onSurfaceVariant` (e.g., `8:15 AM · Breakfast · Home made · Tartine`), wrapping cleanly rather than truncating essential context.
 
