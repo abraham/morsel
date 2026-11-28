@@ -1,14 +1,19 @@
 package fyi.morsel.ui.cucumber
 
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.NewItemInput
+import fyi.morsel.data.onboarding.OnboardingPreferences
 import io.cucumber.java.en.Given
 import io.cucumber.java.en.Then
 import io.cucumber.java.en.When
@@ -22,6 +27,16 @@ class CommonSteps(private val harness: CucumberComposeHarness) {
     @Given("a fresh installation of Morsel")
     fun aFreshInstallationOfMorsel() {
         // Fresh in-memory database and preferences are created per scenario in @Before.
+    }
+
+    @Given("onboarding is already completed")
+    fun onboardingIsAlreadyCompleted() {
+        runBlocking {
+            harness.onboardingPreferencesStore.markCompleted(
+                version = OnboardingPreferences.CURRENT_ONBOARDING_VERSION,
+                completedAtEpochMillis = harness.clock.millis()
+            )
+        }
     }
 
     @Given("I have logged food {string}")
@@ -48,29 +63,76 @@ class CommonSteps(private val harness: CucumberComposeHarness) {
 
     @When("I tap {string}")
     fun iTap(label: String) {
-        val node = findByLabel(label)
+        val node = waitAndFindByLabel(label)
         runCatching { node.performScrollTo() }
-        node.performClick()
+        // Click the exact text node when available so tapping a card's meal title hits the title
+        // itself rather than an unrelated interactive hint row near the card's geometric center.
+        val unmergedTextNodes = harness.composeRule.onAllNodes(hasText(label), useUnmergedTree = true)
+            .fetchSemanticsNodes()
+        if (unmergedTextNodes.size == 1) {
+            harness.composeRule.onNode(hasText(label), useUnmergedTree = true).performClick()
+        } else {
+            node.performClick()
+        }
         harness.composeRule.waitForIdle()
     }
 
     @When("I enter {string} into {string}")
     fun iEnterInto(text: String, fieldLabel: String) {
-        val node = findByLabel(fieldLabel)
+        val node = waitAndFindEditableByLabel(fieldLabel)
         runCatching { node.performScrollTo() }
         node.performTextInput(text)
         harness.composeRule.waitForIdle()
     }
 
+    @When("I replace {string} with {string}")
+    fun iReplaceWith(fieldLabel: String, text: String) {
+        val node = waitAndFindEditableByLabel(fieldLabel)
+        runCatching { node.performScrollTo() }
+        node.performTextReplacement(text)
+        harness.composeRule.waitForIdle()
+    }
+
     @Then("I see {string}")
     fun iSee(label: String) {
-        findByLabel(label).assertIsDisplayed()
+        waitAndFindByLabel(label).assertIsDisplayed()
     }
 
     @Then("I do not see {string}")
     fun iDoNotSee(label: String) {
-        harness.composeRule.onNode(hasText(label) or hasContentDescription(label)).assertDoesNotExist()
+        val matcher = hasText(label) or hasContentDescription(label)
+        harness.composeRule.waitUntil(WAIT_TIMEOUT_MS) {
+            harness.composeRule.onAllNodes(matcher).fetchSemanticsNodes().isEmpty()
+        }
+        harness.composeRule.onNode(matcher).assertDoesNotExist()
     }
 
-    private fun findByLabel(label: String) = harness.composeRule.onNode(hasText(label) or hasContentDescription(label))
+    private fun waitAndFindByLabel(label: String): SemanticsNodeInteraction {
+        val textMatcher = hasText(label)
+        val combinedMatcher = textMatcher or hasContentDescription(label)
+        harness.composeRule.waitUntil(WAIT_TIMEOUT_MS) {
+            harness.composeRule.onAllNodes(combinedMatcher).fetchSemanticsNodes().isNotEmpty()
+        }
+        // Prefer an exact visible text match when present so buttons like "Food" do not collide
+        // with unrelated cards whose accessibility descriptions also contain the word "Food".
+        val targetMatcher: SemanticsMatcher =
+            if (harness.composeRule.onAllNodes(textMatcher).fetchSemanticsNodes().isNotEmpty()) {
+                textMatcher
+            } else {
+                hasContentDescription(label)
+            }
+        return harness.composeRule.onNode(targetMatcher)
+    }
+
+    private fun waitAndFindEditableByLabel(label: String): SemanticsNodeInteraction {
+        val matcher = (hasText(label) or hasContentDescription(label)) and hasSetTextAction()
+        harness.composeRule.waitUntil(WAIT_TIMEOUT_MS) {
+            harness.composeRule.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
+        }
+        return harness.composeRule.onNode(matcher)
+    }
+
+    private companion object {
+        const val WAIT_TIMEOUT_MS = 5_000L
+    }
 }
