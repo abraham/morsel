@@ -86,8 +86,8 @@ morsel/
 
 ## 5. Running & Verification
 
-- **PR compilation check (CI, no emulator required):** `(cd apps/android && ./gradlew compileDebugAndroidTestKotlin)` compiles all step definitions and harness code on every pull request.
-- **Running the Cucumber feature suite on Android (emulator or device):**
+- **CI execution ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)):** The `android-feature-tests` job runs all shared Cucumber feature files on a hardware-accelerated Android emulator (`reactivecircus/android-emulator-runner`), uploads HTML test reports on failure, and is required by `ci-required`.
+- **Running locally (emulator or connected device):**
 
 ```sh
 # Run all shared Cucumber feature files against apps/android
