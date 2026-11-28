@@ -12,6 +12,12 @@ import fyi.morsel.data.db.SyncRecordDao
 import java.io.IOException
 import java.time.Clock
 
+object SyncPeerStatuses {
+    const val ACTIVE = "ACTIVE"
+    const val LEFT = "LEFT"
+    const val REMOVED = "REMOVED"
+}
+
 /**
  * Tracks repeated complete-length authentication failures on mutable paths (`.mdev`, `.mblob`) so a
  * torn read on a non-atomic WebDAV server is retried and only escalated to an integrity error after
@@ -115,7 +121,8 @@ class SyncPuller(
         keys: SyncVaultKeys,
         selfDeviceId: String,
         maxSupportedSchemaVersion: Int = SyncDeviceManifest.CURRENT_SCHEMA_VERSION,
-        alwaysLoadActiveManifests: Boolean = false
+        alwaysLoadActiveManifests: Boolean = false,
+        skipProjection: Boolean = false
     ): SyncPullResult {
         SyncCrypto.requireCanonicalUuid(selfDeviceId, "selfDeviceId")
         val selfDeviceHash = keys.computeDeviceHash(selfDeviceId)
@@ -218,13 +225,18 @@ class SyncPuller(
                     }
 
                     val now = clock.millis()
+                    val effectiveStatus = if (priorPeer?.status == SyncPeerStatuses.REMOVED) {
+                        SyncPeerStatuses.REMOVED
+                    } else {
+                        manifest.status.name
+                    }
                     syncPeerDao.upsertPeer(
                         SyncPeerEntity(
                             deviceId = manifest.deviceId,
                             deviceHash = fileDeviceHash,
                             displayName = manifest.displayName,
                             platform = manifest.platform,
-                            status = manifest.status.name,
+                            status = effectiveStatus,
                             maxManifestSeq = manifest.manifestSeq,
                             mergedManifestSeq = priorPeer?.mergedManifestSeq ?: 0L,
                             // Keep previous manifestEtag until all buckets of this manifest finish merging,
@@ -321,7 +333,8 @@ class SyncPuller(
                             bucket = bucket,
                             bucketEntry = bucketEntry,
                             segment = fetched.segment,
-                            serverAdjustedNowMs = storage.lastServerDateEpochMs ?: clock.millis()
+                            serverAdjustedNowMs = storage.lastServerDateEpochMs ?: clock.millis(),
+                            skipProjection = skipProjection
                         )
                         mergedRecords += outcome.changedRecordCount
                         if (outcome.bucketMarkedDirty) {
@@ -346,7 +359,9 @@ class SyncPuller(
                     // Only force a manifest-only republish for departed peers (LEFT or removed) whose
                     // coveredManifests coverage gates GC; active-peer acks ride along with normal publishes
                     // so two active devices never ping-pong empty manifests forever.
-                    val isDepartedPeer = manifest.status == SyncDeviceStatus.LEFT || peerId in removedByAnyActivePeer
+                    val isDepartedPeer = manifest.status == SyncDeviceStatus.LEFT ||
+                        latestPeer.status == SyncPeerStatuses.REMOVED ||
+                        peerId in removedByAnyActivePeer
                     if (newMerged > prevMerged && isDepartedPeer) {
                         coveredManifestsChanged = true
                     }
@@ -361,11 +376,13 @@ class SyncPuller(
         }
 
         // Post-commit side effects (outside Room transactions).
-        if (removedPhotoFileNames.isNotEmpty()) {
-            onPhotoFilesRemoved(removedPhotoFileNames)
-        }
-        if (mergedRecords > 0) {
-            onDataProjected()
+        if (!skipProjection) {
+            if (removedPhotoFileNames.isNotEmpty()) {
+                onPhotoFilesRemoved(removedPhotoFileNames)
+            }
+            if (mergedRecords > 0) {
+                onDataProjected()
+            }
         }
 
         return SyncPullResult(
@@ -402,7 +419,8 @@ class SyncPuller(
         bucket: String,
         bucketEntry: SyncManifestBucketEntry,
         segment: SyncBucketSegment,
-        serverAdjustedNowMs: Long
+        serverAdjustedNowMs: Long,
+        skipProjection: Boolean
     ): SegmentApplyOutcome = transactionRunner.runInTransaction {
         val observedHlcs = ArrayList<Hlc>()
         val changedKeys = LinkedHashSet<Pair<String, String>>()
@@ -420,7 +438,7 @@ class SyncPuller(
         }
 
         var projectionResult = SyncProjectionResult()
-        if (changedKeys.isNotEmpty()) {
+        if (!skipProjection && changedKeys.isNotEmpty()) {
             val orderedKeys = changedKeys.sortedBy { (type, _) -> projectionOrder(type) }
             projectionResult = projector.projectKeys(orderedKeys)
 
