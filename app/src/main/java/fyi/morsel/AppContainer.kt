@@ -79,6 +79,9 @@ import fyi.morsel.data.signals.SharedPreferencesSignalsPreferencesStore
 import fyi.morsel.data.signals.SignalEventCollector
 import fyi.morsel.data.signals.SignalEventRepository
 import fyi.morsel.data.signals.SignalsPreferencesStore
+import fyi.morsel.data.sync.SharedPreferencesSyncPreferencesStore
+import fyi.morsel.data.sync.SyncKeyManager
+import fyi.morsel.data.sync.SyncPreferencesStore
 import java.time.Clock
 import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
@@ -470,6 +473,14 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
         GemmaMealBalanceParser(session = gemmaEngineSession, promptStore = aiPromptStore)
     }
 
+    val syncKeyManager: SyncKeyManager by lazy {
+        SyncKeyManager.create(appContext)
+    }
+
+    val syncPreferencesStore: SyncPreferencesStore by lazy {
+        SharedPreferencesSyncPreferencesStore(appContext)
+    }
+
     val storage = EncryptedStorage(
         openDatabase = { database.openHelper.writableDatabase },
         loadPhotoKeys = { photoCipher.warmUp() },
@@ -485,6 +496,8 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             databaseKeyProvider.destroy()
             photoKeysetSource.destroy()
             photoCipher.reset()
+            syncKeyManager.destroy()
+            syncPreferencesStore.clear()
             photosDirectory.value.deleteRecursively()
             npuLibsRootDirectory.value.deleteRecursively()
             mealReminderScheduler.cancelAllAndClear()

@@ -114,6 +114,7 @@ class AndroidKeystoreKeyEncryptionKeys(private val aliasPrefix: String) : KeyEnc
     companion object {
         const val DATABASE_ALIAS_PREFIX = "fyi.morsel.db.kek"
         const val PHOTO_ALIAS_PREFIX = "fyi.morsel.photo.kek"
+        const val SYNC_ALIAS_PREFIX = "fyi.morsel.sync.kek"
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val KEY_SIZE_BITS = 256
