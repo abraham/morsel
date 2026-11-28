@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
@@ -151,17 +150,6 @@ fun ShoppingListScreen(uiState: ShoppingListUiState, callbacks: ShoppingListCall
                         text = stringResource(R.string.shopping_list_title),
                         style = MaterialTheme.typography.titleLarge
                     )
-                },
-                navigationIcon = {
-                    IconButton(
-                        onClick = callbacks.onNavigateBack,
-                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.action_navigate_back)
-                        )
-                    }
                 },
                 actions = {
                     if (uiState.canOrganizeWithAi && !uiState.isOrganizingWithAi) {
