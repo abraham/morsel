@@ -95,7 +95,15 @@ data class LogItem(
     val photos: List<ItemPhoto>
 )
 
-data class ItemPhoto(val id: Long, val itemId: Long, val fileName: String, val position: Int, val createdAt: Instant)
+data class ItemPhoto(
+    val id: Long,
+    val itemId: Long,
+    val fileName: String,
+    val position: Int,
+    val createdAt: Instant,
+    val uuid: String = UUID.randomUUID().toString(),
+    val blobId: String? = null
+)
 
 data class SavedPlace(
     val id: Long,

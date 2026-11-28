@@ -534,6 +534,18 @@ class FakePlannedEntryDao(private val entryDao: FakeEntryDao? = null) : PlannedE
         return idsToRemove.size
     }
 
+    override suspend fun deleteAllForDateAndSlot(plannedDateIso: String, slot: String): Int {
+        val idsToRemove = plannedEntries.values
+            .filter { it.plannedDate == plannedDateIso && it.slot == slot }
+            .map { it.id }
+        idsToRemove.forEach { id ->
+            plannedEntries.remove(id)
+            plannedItems.removeAll { it.plannedEntryId == id }
+        }
+        if (idsToRemove.isNotEmpty()) notifyChanged()
+        return idsToRemove.size
+    }
+
     override suspend fun deleteOtherPlannedForDateAndSlot(plannedDateIso: String, slot: String, excludeId: Long): Int {
         val idsToRemove = plannedEntries.values
             .filter {
@@ -542,6 +554,18 @@ class FakePlannedEntryDao(private val entryDao: FakeEntryDao? = null) : PlannedE
                     it.status == PlannedEntryStatus.PLANNED.name &&
                     it.id != excludeId
             }
+            .map { it.id }
+        idsToRemove.forEach { id ->
+            plannedEntries.remove(id)
+            plannedItems.removeAll { it.plannedEntryId == id }
+        }
+        if (idsToRemove.isNotEmpty()) notifyChanged()
+        return idsToRemove.size
+    }
+
+    override suspend fun deleteOtherForDateAndSlot(plannedDateIso: String, slot: String, excludeId: Long): Int {
+        val idsToRemove = plannedEntries.values
+            .filter { it.plannedDate == plannedDateIso && it.slot == slot && it.id != excludeId }
             .map { it.id }
         idsToRemove.forEach { id ->
             plannedEntries.remove(id)

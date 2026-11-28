@@ -182,7 +182,8 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
                         Log.w(TAG, "Failed to dismiss meal reminder notification for ${slot.name}", e)
                     }
                 }
-            }
+            },
+            syncRecordWriter = syncRecordWriter
         )
         val drafts = EntryDraftRepository(
             entryDraftDao = db.entryDraftDao(),
@@ -211,7 +212,8 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
                         Log.w(TAG, "Failed to dismiss meal reminder notification for ${slot.name}", e)
                     }
                 }
-            }
+            },
+            syncRecordWriter = syncRecordWriter
         )
         val signalEvents = SignalEventRepository(
             signalEventDao = db.signalEventDao(),

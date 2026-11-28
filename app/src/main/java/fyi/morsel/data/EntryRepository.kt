@@ -9,6 +9,7 @@ import fyi.morsel.data.db.ItemEntity
 import fyi.morsel.data.db.ItemPhotoEntity
 import fyi.morsel.data.db.MorselDatabase
 import fyi.morsel.data.db.PlannedEntryDao
+import fyi.morsel.data.sync.SyncRecordWriter
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -32,7 +33,9 @@ class EntryRepository(
     private val onFoodItemsChanged: () -> Unit = {},
     private val entryDraftDao: EntryDraftDao? = null,
     private val plannedEntryDao: PlannedEntryDao? = null,
-    private val onSlotLoggedToday: (EntrySlot) -> Unit = {}
+    private val onSlotLoggedToday: (EntrySlot) -> Unit = {},
+    private val syncRecordWriter: SyncRecordWriter? = null,
+    private val photoBlobIdResolver: (suspend (String) -> String?)? = null
 ) {
     fun observeEntries(): Flow<List<LogEntry>> = entryDao.observeEntriesWithItemsAndPhotos().map { entries ->
         entries.map { it.toDomain() }
@@ -96,55 +99,57 @@ class EntryRepository(
 
         return transactionRunner.runInTransaction {
             val existingSlotEntry = slot?.let { findEntryForSlotOnDate(it, consumedDate) }
-            val resolvedEntryId = if (existingSlotEntry != null) {
+            val (resolvedEntryId, resolvedEntryUuid) = if (existingSlotEntry != null) {
                 val existingPhotoLists = existingSlotEntry.items.map { item -> item.photos.mapNotNull { it.fileName } }
                 validateNoDuplicatePhotosAcrossItems(existingPhotoLists + validatedItems.map { it.photoFileNames })
 
-                entryDao.updateEntry(
-                    existingSlotEntry.entry.copy(
-                        locationLabel = validatedLocation?.label ?: existingSlotEntry.entry.locationLabel,
-                        locationAddress = validatedLocation?.address ?: existingSlotEntry.entry.locationAddress,
-                        locationLatitude = validatedLocation?.latitude ?: existingSlotEntry.entry.locationLatitude,
-                        locationLongitude = validatedLocation?.longitude ?: existingSlotEntry.entry.locationLongitude,
-                        locationOsmType = validatedLocation?.osmType?.name ?: existingSlotEntry.entry.locationOsmType,
-                        locationOsmId = validatedLocation?.osmId ?: existingSlotEntry.entry.locationOsmId,
-                        locationSource = validatedLocation?.source?.name ?: existingSlotEntry.entry.locationSource,
-                        updatedAt = nowMillis
-                    )
+                val updatedEntry = existingSlotEntry.entry.copy(
+                    locationLabel = validatedLocation?.label ?: existingSlotEntry.entry.locationLabel,
+                    locationAddress = validatedLocation?.address ?: existingSlotEntry.entry.locationAddress,
+                    locationLatitude = validatedLocation?.latitude ?: existingSlotEntry.entry.locationLatitude,
+                    locationLongitude = validatedLocation?.longitude ?: existingSlotEntry.entry.locationLongitude,
+                    locationOsmType = validatedLocation?.osmType?.name ?: existingSlotEntry.entry.locationOsmType,
+                    locationOsmId = validatedLocation?.osmId ?: existingSlotEntry.entry.locationOsmId,
+                    locationSource = validatedLocation?.source?.name ?: existingSlotEntry.entry.locationSource,
+                    updatedAt = nowMillis
                 )
+                entryDao.updateEntry(updatedEntry)
+                syncRecordWriter?.captureEntry(updatedEntry)
                 val startPosition = (existingSlotEntry.items.maxOfOrNull { it.item.position } ?: -1) + 1
                 insertNewItemsLocked(
                     entryId = existingSlotEntry.entry.id,
+                    entryUuid = existingSlotEntry.entry.uuid,
                     startPosition = startPosition,
                     validatedItems = validatedItems,
                     nowMillis = nowMillis
                 )
-                existingSlotEntry.entry.id
+                existingSlotEntry.entry.id to existingSlotEntry.entry.uuid
             } else {
-                val entryId = entryDao.insertEntry(
-                    EntryEntity(
-                        uuid = validatedEntryUuid,
-                        slot = slot?.name,
-                        consumedAt = consumedAtMillis,
-                        localDate = consumedDate.toString(),
-                        locationLabel = validatedLocation?.label,
-                        locationAddress = validatedLocation?.address,
-                        locationLatitude = validatedLocation?.latitude,
-                        locationLongitude = validatedLocation?.longitude,
-                        locationOsmType = validatedLocation?.osmType?.name,
-                        locationOsmId = validatedLocation?.osmId,
-                        locationSource = validatedLocation?.source?.name,
-                        createdAt = nowMillis,
-                        updatedAt = nowMillis
-                    )
+                val newEntry = EntryEntity(
+                    uuid = validatedEntryUuid,
+                    slot = slot?.name,
+                    consumedAt = consumedAtMillis,
+                    localDate = consumedDate.toString(),
+                    locationLabel = validatedLocation?.label,
+                    locationAddress = validatedLocation?.address,
+                    locationLatitude = validatedLocation?.latitude,
+                    locationLongitude = validatedLocation?.longitude,
+                    locationOsmType = validatedLocation?.osmType?.name,
+                    locationOsmId = validatedLocation?.osmId,
+                    locationSource = validatedLocation?.source?.name,
+                    createdAt = nowMillis,
+                    updatedAt = nowMillis
                 )
+                val entryId = entryDao.insertEntry(newEntry)
+                syncRecordWriter?.captureEntry(newEntry.copy(id = entryId))
                 insertNewItemsLocked(
                     entryId = entryId,
+                    entryUuid = validatedEntryUuid,
                     startPosition = 0,
                     validatedItems = validatedItems,
                     nowMillis = nowMillis
                 )
-                entryId
+                entryId to validatedEntryUuid
             }
 
             if (slot != null) {
@@ -152,6 +157,7 @@ class EntryRepository(
                     date = consumedDate,
                     slot = slot,
                     loggedEntryId = resolvedEntryId,
+                    loggedEntryUuid = resolvedEntryUuid,
                     loggedItems = items,
                     nowMillis = nowMillis,
                     excludePlannedEntryId = excludePlannedEntryId
@@ -222,7 +228,7 @@ class EntryRepository(
                 findEntryForSlotOnDate(it, targetLocalDate, excludeEntryId = entryId)
             }
 
-            val resolvedEntryId = if (conflictingTarget != null) {
+            val (resolvedEntryId, resolvedEntryUuid) = if (conflictingTarget != null) {
                 val targetPhotoLists = conflictingTarget.items.map { item -> item.photos.mapNotNull { it.fileName } }
                 validateNoDuplicatePhotosAcrossItems(targetPhotoLists + validatedItems.map { it.photoFileNames })
 
@@ -230,54 +236,63 @@ class EntryRepository(
                 for (existingItem in existing.items) {
                     if (existingItem.item.id !in retainedIds) {
                         entryDao.deleteItemById(existingItem.item.id)
+                        syncRecordWriter?.captureDeleteItem(existingItem.item.uuid)
                     }
                 }
 
-                entryDao.updateEntry(
-                    conflictingTarget.entry.copy(
-                        locationLabel = validatedLocation?.label ?: conflictingTarget.entry.locationLabel,
-                        locationAddress = validatedLocation?.address ?: conflictingTarget.entry.locationAddress,
-                        locationLatitude = validatedLocation?.latitude ?: conflictingTarget.entry.locationLatitude,
-                        locationLongitude = validatedLocation?.longitude ?: conflictingTarget.entry.locationLongitude,
-                        locationOsmType = validatedLocation?.osmType?.name ?: conflictingTarget.entry.locationOsmType,
-                        locationOsmId = validatedLocation?.osmId ?: conflictingTarget.entry.locationOsmId,
-                        locationSource = validatedLocation?.source?.name ?: conflictingTarget.entry.locationSource,
-                        updatedAt = nowMillis
-                    )
+                val updatedTarget = conflictingTarget.entry.copy(
+                    locationLabel = validatedLocation?.label ?: conflictingTarget.entry.locationLabel,
+                    locationAddress = validatedLocation?.address ?: conflictingTarget.entry.locationAddress,
+                    locationLatitude = validatedLocation?.latitude ?: conflictingTarget.entry.locationLatitude,
+                    locationLongitude = validatedLocation?.longitude ?: conflictingTarget.entry.locationLongitude,
+                    locationOsmType = validatedLocation?.osmType?.name ?: conflictingTarget.entry.locationOsmType,
+                    locationOsmId = validatedLocation?.osmId ?: conflictingTarget.entry.locationOsmId,
+                    locationSource = validatedLocation?.source?.name ?: conflictingTarget.entry.locationSource,
+                    updatedAt = nowMillis
                 )
+                entryDao.updateEntry(updatedTarget)
+                syncRecordWriter?.captureEntry(updatedTarget)
 
                 val startPosition = (conflictingTarget.items.maxOfOrNull { it.item.position } ?: -1) + 1
                 upsertItemsLocked(
                     targetEntryId = conflictingTarget.entry.id,
+                    targetEntryUuid = conflictingTarget.entry.uuid,
                     startPosition = startPosition,
                     validatedItems = validatedItems,
                     existingItemsById = existingItemsById,
                     nowMillis = nowMillis
                 )
-                // All retained items have been re-parented to conflictingTarget; delete the empty source entry.
+                // All retained items have been re-parented to conflictingTarget; delete the empty source entry
+                // (and any other members of the source entry's old merged slot group).
                 entryDao.deleteEntryById(entryId)
-                conflictingTarget.entry.id
+                syncRecordWriter?.captureDeleteEntry(existing.entry)
+                conflictingTarget.entry.id to conflictingTarget.entry.uuid
             } else {
-                entryDao.updateEntry(
-                    existing.entry.copy(
-                        slot = slot?.name,
-                        consumedAt = consumedAtMillis,
-                        localDate = targetLocalDate.toString(),
-                        locationLabel = validatedLocation?.label,
-                        locationAddress = validatedLocation?.address,
-                        locationLatitude = validatedLocation?.latitude,
-                        locationLongitude = validatedLocation?.longitude,
-                        locationOsmType = validatedLocation?.osmType?.name,
-                        locationOsmId = validatedLocation?.osmId,
-                        locationSource = validatedLocation?.source?.name,
-                        updatedAt = nowMillis
-                    )
+                val movedDateOrSlot = existing.entry.slot != slot?.name ||
+                    existing.entry.localDate != targetLocalDate.toString()
+                val clearedLocation = existing.entry.locationLabel != null && validatedLocation == null
+
+                val updatedEntry = existing.entry.copy(
+                    slot = slot?.name,
+                    consumedAt = consumedAtMillis,
+                    localDate = targetLocalDate.toString(),
+                    locationLabel = validatedLocation?.label,
+                    locationAddress = validatedLocation?.address,
+                    locationLatitude = validatedLocation?.latitude,
+                    locationLongitude = validatedLocation?.longitude,
+                    locationOsmType = validatedLocation?.osmType?.name,
+                    locationOsmId = validatedLocation?.osmId,
+                    locationSource = validatedLocation?.source?.name,
+                    updatedAt = nowMillis
                 )
+                entryDao.updateEntry(updatedEntry)
+                syncRecordWriter?.captureEntry(updatedEntry)
 
                 // Delete removed child items first (cascades their item_photos).
                 for (existingItem in existing.items) {
                     if (existingItem.item.id !in retainedIds) {
                         entryDao.deleteItemById(existingItem.item.id)
+                        syncRecordWriter?.captureDeleteItem(existingItem.item.uuid)
                     }
                 }
 
@@ -290,12 +305,23 @@ class EntryRepository(
 
                 upsertItemsLocked(
                     targetEntryId = entryId,
+                    targetEntryUuid = existing.entry.uuid,
                     startPosition = 0,
                     validatedItems = validatedItems,
                     existingItemsById = existingItemsById,
                     nowMillis = nowMillis
                 )
-                entryId
+
+                // Moving a merged entry to another date/slot (or clearing a merged location) absorbs all
+                // non-canonical members of the old group into the canonical entry (Section 5.5 step 2).
+                if (existing.entry.slot != null && (movedDateOrSlot || clearedLocation)) {
+                    syncRecordWriter?.absorbOtherEntryMembers(
+                        localDate = existing.entry.localDate,
+                        slot = existing.entry.slot,
+                        canonicalUuid = existing.entry.uuid
+                    )
+                }
+                entryId to existing.entry.uuid
             }
 
             if (slot != null) {
@@ -303,6 +329,7 @@ class EntryRepository(
                     date = targetLocalDate,
                     slot = slot,
                     loggedEntryId = resolvedEntryId,
+                    loggedEntryUuid = resolvedEntryUuid,
                     loggedItems = validatedItems.map { item ->
                         NewItemInput(
                             type = item.type,
@@ -333,40 +360,46 @@ class EntryRepository(
 
     private suspend fun insertNewItemsLocked(
         entryId: Long,
+        entryUuid: String,
         startPosition: Int,
         validatedItems: List<ValidatedNewItem>,
         nowMillis: Long
     ) {
         validatedItems.forEachIndexed { index, item ->
-            val itemId = entryDao.insertItem(
-                ItemEntity(
-                    uuid = item.uuid,
-                    entryId = entryId,
-                    position = startPosition + index,
-                    type = item.type.name,
-                    origin = item.preparation?.name,
-                    description = item.description,
-                    createdAt = nowMillis,
-                    updatedAt = nowMillis
-                )
+            val itemEntity = ItemEntity(
+                uuid = item.uuid,
+                entryId = entryId,
+                position = startPosition + index,
+                type = item.type.name,
+                origin = item.preparation?.name,
+                description = item.description,
+                createdAt = nowMillis,
+                updatedAt = nowMillis
             )
+            val itemId = entryDao.insertItem(itemEntity)
+            syncRecordWriter?.captureItem(itemEntity.copy(id = itemId), entryUuid = entryUuid)
             if (item.photoFileNames.isNotEmpty()) {
-                entryDao.insertPhotos(
-                    item.photoFileNames.mapIndexed { photoIndex, fileName ->
-                        ItemPhotoEntity(
-                            itemId = itemId,
-                            fileName = fileName,
-                            position = photoIndex,
-                            createdAt = nowMillis
-                        )
-                    }
-                )
+                val photoEntities = item.photoFileNames.mapIndexed { photoIndex, fileName ->
+                    val blobId = resolveBlobIdIfSyncEnabled(fileName)
+                    ItemPhotoEntity(
+                        itemId = itemId,
+                        fileName = fileName,
+                        blobId = blobId,
+                        position = photoIndex,
+                        createdAt = nowMillis
+                    )
+                }
+                entryDao.insertPhotos(photoEntities)
+                for (photoEntity in photoEntities) {
+                    syncRecordWriter?.captureItemPhoto(photoEntity, itemUuid = item.uuid)
+                }
             }
         }
     }
 
     private suspend fun upsertItemsLocked(
         targetEntryId: Long,
+        targetEntryUuid: String,
         startPosition: Int,
         validatedItems: List<ValidatedUpdateItem>,
         existingItemsById: Map<Long, fyi.morsel.data.db.ItemWithPhotos>,
@@ -387,58 +420,73 @@ class EntryRepository(
                     existingEntity.origin != itemInput.preparation?.name ||
                     existingEntity.description != itemInput.description ||
                     existingOrder != itemInput.photoFileNames
-                entryDao.updateItem(
-                    existingEntity.copy(
-                        entryId = targetEntryId,
-                        position = position,
-                        type = itemInput.type.name,
-                        origin = itemInput.preparation?.name,
-                        description = itemInput.description,
-                        updatedAt = if (contentChanged) nowMillis else existingEntity.updatedAt
-                    )
+                val updatedItem = existingEntity.copy(
+                    entryId = targetEntryId,
+                    position = position,
+                    type = itemInput.type.name,
+                    origin = itemInput.preparation?.name,
+                    description = itemInput.description,
+                    updatedAt = if (contentChanged) nowMillis else existingEntity.updatedAt
                 )
+                entryDao.updateItem(updatedItem)
+                syncRecordWriter?.captureItem(updatedItem, entryUuid = targetEntryUuid)
                 if (existingOrder != itemInput.photoFileNames) {
+                    val nextFileNames = itemInput.photoFileNames.toSet()
+                    val removedPhotos = existingItemWithPhotos.photos.filter { photo ->
+                        photo.fileName != null && photo.fileName !in nextFileNames
+                    }
                     entryDao.deletePhotosForItem(existingEntity.id)
+                    for (removed in removedPhotos) {
+                        syncRecordWriter?.captureDeleteItemPhoto(removed.uuid)
+                    }
                     if (itemInput.photoFileNames.isNotEmpty()) {
-                        entryDao.insertPhotos(
-                            itemInput.photoFileNames.mapIndexed { photoIndex, fileName ->
-                                val previous = existingByFileName[fileName]
-                                ItemPhotoEntity(
-                                    uuid = previous?.uuid ?: UUID.randomUUID().toString(),
-                                    itemId = existingEntity.id,
-                                    fileName = fileName,
-                                    blobId = previous?.blobId,
-                                    position = photoIndex,
-                                    createdAt = previous?.createdAt ?: nowMillis
-                                )
-                            }
-                        )
+                        val photoEntities = itemInput.photoFileNames.mapIndexed { photoIndex, fileName ->
+                            val previous = existingByFileName[fileName]
+                            val blobId = previous?.blobId ?: resolveBlobIdIfSyncEnabled(fileName)
+                            ItemPhotoEntity(
+                                uuid = previous?.uuid ?: UUID.randomUUID().toString(),
+                                itemId = existingEntity.id,
+                                fileName = fileName,
+                                blobId = blobId,
+                                position = photoIndex,
+                                createdAt = previous?.createdAt ?: nowMillis
+                            )
+                        }
+                        entryDao.insertPhotos(photoEntities)
+                        for (photoEntity in photoEntities) {
+                            syncRecordWriter?.captureItemPhoto(photoEntity, itemUuid = existingEntity.uuid)
+                        }
                     }
                 }
             } else {
-                val newItemId = entryDao.insertItem(
-                    ItemEntity(
-                        uuid = itemInput.uuid ?: UUID.randomUUID().toString(),
-                        entryId = targetEntryId,
-                        position = position,
-                        type = itemInput.type.name,
-                        origin = itemInput.preparation?.name,
-                        description = itemInput.description,
-                        createdAt = nowMillis,
-                        updatedAt = nowMillis
-                    )
+                val newItemUuid = itemInput.uuid ?: UUID.randomUUID().toString()
+                val newItemEntity = ItemEntity(
+                    uuid = newItemUuid,
+                    entryId = targetEntryId,
+                    position = position,
+                    type = itemInput.type.name,
+                    origin = itemInput.preparation?.name,
+                    description = itemInput.description,
+                    createdAt = nowMillis,
+                    updatedAt = nowMillis
                 )
+                val newItemId = entryDao.insertItem(newItemEntity)
+                syncRecordWriter?.captureItem(newItemEntity.copy(id = newItemId), entryUuid = targetEntryUuid)
                 if (itemInput.photoFileNames.isNotEmpty()) {
-                    entryDao.insertPhotos(
-                        itemInput.photoFileNames.mapIndexed { photoIndex, fileName ->
-                            ItemPhotoEntity(
-                                itemId = newItemId,
-                                fileName = fileName,
-                                position = photoIndex,
-                                createdAt = nowMillis
-                            )
-                        }
-                    )
+                    val photoEntities = itemInput.photoFileNames.mapIndexed { photoIndex, fileName ->
+                        val blobId = resolveBlobIdIfSyncEnabled(fileName)
+                        ItemPhotoEntity(
+                            itemId = newItemId,
+                            fileName = fileName,
+                            blobId = blobId,
+                            position = photoIndex,
+                            createdAt = nowMillis
+                        )
+                    }
+                    entryDao.insertPhotos(photoEntities)
+                    for (photoEntity in photoEntities) {
+                        syncRecordWriter?.captureItemPhoto(photoEntity, itemUuid = newItemUuid)
+                    }
                 }
             }
         }
@@ -448,6 +496,7 @@ class EntryRepository(
         date: LocalDate,
         slot: EntrySlot,
         loggedEntryId: Long,
+        loggedEntryUuid: String,
         loggedItems: List<NewItemInput>,
         nowMillis: Long,
         excludePlannedEntryId: Long?
@@ -464,17 +513,22 @@ class EntryRepository(
                         plannedEntryId = item.plannedEntryId,
                         position = item.position,
                         type = ItemType.valueOf(item.type),
-                        description = item.description
+                        description = item.description,
+                        uuid = item.uuid
                     )
                 }
             val loggedAsPlanned = PlannedEntryScheduleCalculator.matchesPlannedItems(plannedItems, loggedItems)
-            dao.updatePlannedEntry(
-                planWithItems.plannedEntry.copy(
-                    status = PlannedEntryStatus.LOGGED.name,
-                    loggedEntryId = loggedEntryId,
-                    loggedAsPlanned = loggedAsPlanned,
-                    updatedAt = nowMillis
-                )
+            val updatedPlan = planWithItems.plannedEntry.copy(
+                status = PlannedEntryStatus.LOGGED.name,
+                loggedEntryId = loggedEntryId,
+                loggedAsPlanned = loggedAsPlanned,
+                updatedAt = nowMillis
+            )
+            dao.updatePlannedEntry(updatedPlan)
+            syncRecordWriter?.capturePlannedEntry(
+                plan = updatedPlan,
+                items = planWithItems.items,
+                loggedEntryUuid = loggedEntryUuid
             )
         }
     }
@@ -494,29 +548,33 @@ class EntryRepository(
                 ?: throw NoSuchElementException("Entry $entryId not found")
             val nextPosition = (existing.items.maxOfOrNull { it.item.position } ?: -1) + 1
             entryDao.updateEntry(existing.entry.copy(updatedAt = nowMillis))
-            val itemId = entryDao.insertItem(
-                ItemEntity(
-                    uuid = validatedItem.uuid,
-                    entryId = entryId,
-                    position = nextPosition,
-                    type = validatedItem.type.name,
-                    origin = validatedItem.preparation?.name,
-                    description = validatedItem.description,
-                    createdAt = nowMillis,
-                    updatedAt = nowMillis
-                )
+            val itemEntity = ItemEntity(
+                uuid = validatedItem.uuid,
+                entryId = entryId,
+                position = nextPosition,
+                type = validatedItem.type.name,
+                origin = validatedItem.preparation?.name,
+                description = validatedItem.description,
+                createdAt = nowMillis,
+                updatedAt = nowMillis
             )
+            val itemId = entryDao.insertItem(itemEntity)
+            syncRecordWriter?.captureItem(itemEntity.copy(id = itemId), entryUuid = existing.entry.uuid)
             if (validatedItem.photoFileNames.isNotEmpty()) {
-                entryDao.insertPhotos(
-                    validatedItem.photoFileNames.mapIndexed { photoIndex, fileName ->
-                        ItemPhotoEntity(
-                            itemId = itemId,
-                            fileName = fileName,
-                            position = photoIndex,
-                            createdAt = nowMillis
-                        )
-                    }
-                )
+                val photoEntities = validatedItem.photoFileNames.mapIndexed { photoIndex, fileName ->
+                    val blobId = resolveBlobIdIfSyncEnabled(fileName)
+                    ItemPhotoEntity(
+                        itemId = itemId,
+                        fileName = fileName,
+                        blobId = blobId,
+                        position = photoIndex,
+                        createdAt = nowMillis
+                    )
+                }
+                entryDao.insertPhotos(photoEntities)
+                for (photoEntity in photoEntities) {
+                    syncRecordWriter?.captureItemPhoto(photoEntity, itemUuid = validatedItem.uuid)
+                }
             }
             itemId
         }.also {
@@ -529,6 +587,7 @@ class EntryRepository(
             discardDraftId?.let { entryDraftDao?.deleteDraft(it) }
             val existing = entryDao.getEntryWithItemsAndPhotos(entryId) ?: return@runInTransaction null
             entryDao.deleteEntryById(entryId)
+            syncRecordWriter?.captureDeleteEntry(existing.entry)
             existing.toDomain()
         }.also { deleted ->
             if (deleted?.hasFood == true) onFoodItemsChanged()
@@ -546,57 +605,75 @@ class EntryRepository(
         }
 
         return transactionRunner.runInTransaction {
-            val entryId = entryDao.insertEntry(
-                EntryEntity(
-                    id = entry.id,
-                    uuid = validatedEntryUuid,
-                    slot = entry.slot?.name,
-                    consumedAt = entry.consumedAt.toEpochMilli(),
-                    localDate = entry.localDate.toString(),
-                    locationLabel = validatedLocation?.label,
-                    locationAddress = validatedLocation?.address,
-                    locationLatitude = validatedLocation?.latitude,
-                    locationLongitude = validatedLocation?.longitude,
-                    locationOsmType = validatedLocation?.osmType?.name,
-                    locationOsmId = validatedLocation?.osmId,
-                    locationSource = validatedLocation?.source?.name,
-                    createdAt = entry.createdAt.toEpochMilli(),
-                    updatedAt = entry.updatedAt.toEpochMilli()
-                )
+            val entryEntity = EntryEntity(
+                id = entry.id,
+                uuid = validatedEntryUuid,
+                slot = entry.slot?.name,
+                consumedAt = entry.consumedAt.toEpochMilli(),
+                localDate = entry.localDate.toString(),
+                locationLabel = validatedLocation?.label,
+                locationAddress = validatedLocation?.address,
+                locationLatitude = validatedLocation?.latitude,
+                locationLongitude = validatedLocation?.longitude,
+                locationOsmType = validatedLocation?.osmType?.name,
+                locationOsmId = validatedLocation?.osmId,
+                locationSource = validatedLocation?.source?.name,
+                createdAt = entry.createdAt.toEpochMilli(),
+                updatedAt = entry.updatedAt.toEpochMilli()
             )
+            val entryId = entryDao.insertEntry(entryEntity)
+            syncRecordWriter?.captureEntry(entryEntity.copy(id = entryId))
             sortedItems.forEachIndexed { position, item ->
-                val itemId = entryDao.insertItem(
-                    ItemEntity(
-                        id = item.id,
-                        uuid = validateUuid(item.uuid),
-                        entryId = entryId,
-                        position = position,
-                        type = item.type.name,
-                        origin = item.preparation?.name,
-                        description = validateDescription(item.description),
-                        createdAt = item.createdAt.toEpochMilli(),
-                        updatedAt = item.updatedAt.toEpochMilli()
-                    )
+                val itemUuid = validateUuid(item.uuid)
+                val itemEntity = ItemEntity(
+                    id = item.id,
+                    uuid = itemUuid,
+                    entryId = entryId,
+                    position = position,
+                    type = item.type.name,
+                    origin = item.preparation?.name,
+                    description = validateDescription(item.description),
+                    createdAt = item.createdAt.toEpochMilli(),
+                    updatedAt = item.updatedAt.toEpochMilli()
                 )
+                val itemId = entryDao.insertItem(itemEntity)
+                syncRecordWriter?.captureItem(itemEntity.copy(id = itemId), entryUuid = validatedEntryUuid)
                 val sortedPhotos = item.photos.sortedBy { it.position }
-                if (sortedPhotos.isNotEmpty()) {
-                    entryDao.insertPhotos(
-                        sortedPhotos.mapIndexed { photoIndex, photo ->
-                            ItemPhotoEntity(
-                                id = photo.id,
-                                itemId = itemId,
-                                fileName = photo.fileName,
-                                position = photoIndex,
-                                createdAt = photo.createdAt.toEpochMilli()
-                            )
-                        }
+                val restoredPhotoEntities = sortedPhotos.mapIndexed { photoIndex, photo ->
+                    val blobId = photo.blobId ?: resolveBlobIdIfSyncEnabled(photo.fileName)
+                    ItemPhotoEntity(
+                        id = photo.id,
+                        uuid = validateUuid(photo.uuid),
+                        itemId = itemId,
+                        fileName = photo.fileName,
+                        blobId = blobId,
+                        position = photoIndex,
+                        createdAt = photo.createdAt.toEpochMilli()
                     )
+                }
+                val pendingPhotos = syncRecordWriter?.pendingPhotosForRestoredItem(
+                    itemUuid = itemUuid,
+                    itemId = itemId,
+                    existingPhotoUuids = restoredPhotoEntities.mapTo(HashSet()) { it.uuid },
+                    startPosition = restoredPhotoEntities.size
+                ).orEmpty()
+                val allPhotos = restoredPhotoEntities + pendingPhotos
+                if (allPhotos.isNotEmpty()) {
+                    entryDao.insertPhotos(allPhotos)
+                    for (photoEntity in restoredPhotoEntities) {
+                        syncRecordWriter?.captureItemPhoto(photoEntity, itemUuid = itemUuid)
+                    }
                 }
             }
             entryId
         }.also {
             if (entry.hasFood) onFoodItemsChanged()
         }
+    }
+
+    private suspend fun resolveBlobIdIfSyncEnabled(fileName: String): String? {
+        if (syncRecordWriter?.isEnabled != true) return null
+        return photoBlobIdResolver?.invoke(fileName)
     }
 
     suspend fun getAllReferencedPhotoFileNames(): Set<String> = entryDao.getAllPhotoFileNames().toSet()
@@ -660,7 +737,9 @@ class EntryRepository(
                                 itemId = photo.itemId,
                                 fileName = fileName,
                                 position = photo.position,
-                                createdAt = Instant.ofEpochMilli(photo.createdAt)
+                                createdAt = Instant.ofEpochMilli(photo.createdAt),
+                                uuid = photo.uuid,
+                                blobId = photo.blobId
                             )
                         }
                 )
