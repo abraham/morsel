@@ -54,6 +54,8 @@ abstract class MorselDatabase : RoomDatabase() {
 
     abstract fun mealBalanceDao(): MealBalanceDao
 
+    abstract fun syncLocalStateDao(): SyncLocalStateDao
+
     private var keying: SqlCipherKeying? = null
 
     /**

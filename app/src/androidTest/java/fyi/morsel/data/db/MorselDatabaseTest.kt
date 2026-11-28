@@ -38,6 +38,8 @@ import fyi.morsel.data.signals.SignalEntrySource
 import fyi.morsel.data.signals.SignalEventDraft
 import fyi.morsel.data.signals.SignalEventRepository
 import fyi.morsel.data.signals.SignalEventType
+import fyi.morsel.data.sync.Hlc
+import fyi.morsel.data.sync.PersistentHlcClock
 import java.io.File
 import java.time.Clock
 import java.time.Duration
@@ -1126,6 +1128,30 @@ class MorselDatabaseTest {
         val loaded = dao.getEntryWithItemsAndPhotos(entryId)!!
         assertEquals(3, loaded.items.single().photos.size)
         assertEquals(2, loaded.items.single().photos.count { it.fileName == null })
+    }
+
+    @Test
+    fun persistentHlcClock_survivesEncryptedDatabaseReopen() = runTest {
+        val deviceA = "123e4567-e89b-42d3-a456-426614174000"
+        val deviceB = "9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f"
+        val fixedClock = Clock.fixed(Instant.ofEpochMilli(1_795_717_748_254L), ZoneOffset.UTC)
+        val db = database!!
+        val hlcClock = PersistentHlcClock(db.syncLocalStateDao(), fixedClock)
+
+        val first = hlcClock.nextLocal(deviceA)
+        val remoteAhead = Hlc(wallMs = 1_795_717_748_254L + 300_000L, counter = 2L, deviceId = deviceB)
+        hlcClock.observeRemote(listOf(remoteAhead))
+
+        db.close()
+        val reopened = MorselDatabase.create(context, keyProvider, databaseName = dbName)
+        database = reopened
+
+        val reopenedClock = PersistentHlcClock(reopened.syncLocalStateDao(), fixedClock)
+        val afterReopen = reopenedClock.nextLocal(deviceA)
+        assertTrue(afterReopen > first)
+        assertTrue(afterReopen > remoteAhead)
+        assertEquals(remoteAhead.wallMs, afterReopen.wallMs)
+        assertEquals(4L, afterReopen.counter)
     }
 
     private fun assertValidUuidV4(value: String): String {

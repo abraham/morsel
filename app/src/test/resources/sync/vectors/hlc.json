@@ -1,0 +1,159 @@
+{
+  "protocolVersion": 1,
+  "encodingCases": [
+    {
+      "name": "spec-example",
+      "wallMs": 1795717748254,
+      "counter": 0,
+      "deviceId": "9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f",
+      "expectedEncoded": "000001a2191e561e.00000000.9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f"
+    },
+    {
+      "name": "zero-origin",
+      "wallMs": 0,
+      "counter": 0,
+      "deviceId": "123e4567-e89b-42d3-a456-426614174000",
+      "expectedEncoded": "0000000000000000.00000000.123e4567-e89b-42d3-a456-426614174000"
+    },
+    {
+      "name": "nonzero-counter",
+      "wallMs": 1795717748254,
+      "counter": 42,
+      "deviceId": "9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f",
+      "expectedEncoded": "000001a2191e561e.0000002a.9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f"
+    },
+    {
+      "name": "max-valid-wall-and-counter",
+      "wallMs": 9007199254740991,
+      "counter": 4294967294,
+      "deviceId": "ffffffff-ffff-4fff-bfff-ffffffffffff",
+      "expectedEncoded": "001fffffffffffff.fffffffe.ffffffff-ffff-4fff-bfff-ffffffffffff"
+    }
+  ],
+  "orderedHlcs": [
+    "0000000000000000.00000000.123e4567-e89b-42d3-a456-426614174000",
+    "000001a2191e561e.00000000.123e4567-e89b-42d3-a456-426614174000",
+    "000001a2191e561e.00000000.9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f",
+    "000001a2191e561e.00000001.123e4567-e89b-42d3-a456-426614174000",
+    "000001a2191e561e.00000001.9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f",
+    "000001a2191e561f.00000000.123e4567-e89b-42d3-a456-426614174000",
+    "001fffffffffffff.fffffffe.ffffffff-ffff-4fff-bfff-ffffffffffff"
+  ],
+  "tickCases": [
+    {
+      "name": "initial-advance-to-pt",
+      "l": 0,
+      "c": 0,
+      "pt": 1795717748254,
+      "deviceId": "9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f",
+      "expectedWallMs": 1795717748254,
+      "expectedCounter": 0,
+      "expectedHlc": "000001a2191e561e.00000000.9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f"
+    },
+    {
+      "name": "same-ms-increments-counter",
+      "l": 1795717748254,
+      "c": 0,
+      "pt": 1795717748254,
+      "deviceId": "9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f",
+      "expectedWallMs": 1795717748254,
+      "expectedCounter": 1,
+      "expectedHlc": "000001a2191e561e.00000001.9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f"
+    },
+    {
+      "name": "backward-clock-skew-keeps-l-and-increments",
+      "l": 1795717748254,
+      "c": 5,
+      "pt": 1795717000000,
+      "deviceId": "9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f",
+      "expectedWallMs": 1795717748254,
+      "expectedCounter": 6,
+      "expectedHlc": "000001a2191e561e.00000006.9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f"
+    },
+    {
+      "name": "forward-pt-resets-counter",
+      "l": 1795717748254,
+      "c": 5,
+      "pt": 1795717748255,
+      "deviceId": "9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f",
+      "expectedWallMs": 1795717748255,
+      "expectedCounter": 0,
+      "expectedHlc": "000001a2191e561f.00000000.9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f"
+    }
+  ],
+  "observeCases": [
+    {
+      "name": "pt-ahead-of-both",
+      "l": 1000,
+      "c": 3,
+      "lm": 1005,
+      "cm": 7,
+      "pt": 2000,
+      "expectedWallMs": 2000,
+      "expectedCounter": 0
+    },
+    {
+      "name": "local-ahead-of-remote-and-pt",
+      "l": 2000,
+      "c": 3,
+      "lm": 1500,
+      "cm": 9,
+      "pt": 1800,
+      "expectedWallMs": 2000,
+      "expectedCounter": 4
+    },
+    {
+      "name": "remote-ahead-of-local-and-pt",
+      "l": 1500,
+      "c": 9,
+      "lm": 3000,
+      "cm": 4,
+      "pt": 1800,
+      "expectedWallMs": 3000,
+      "expectedCounter": 5
+    },
+    {
+      "name": "local-and-remote-tied-above-pt-local-counter-higher",
+      "l": 3000,
+      "c": 8,
+      "lm": 3000,
+      "cm": 4,
+      "pt": 1800,
+      "expectedWallMs": 3000,
+      "expectedCounter": 9
+    },
+    {
+      "name": "local-and-remote-tied-above-pt-remote-counter-higher",
+      "l": 3000,
+      "c": 4,
+      "lm": 3000,
+      "cm": 8,
+      "pt": 1800,
+      "expectedWallMs": 3000,
+      "expectedCounter": 9
+    },
+    {
+      "name": "all-three-tied",
+      "l": 3000,
+      "c": 2,
+      "lm": 3000,
+      "cm": 5,
+      "pt": 3000,
+      "expectedWallMs": 3000,
+      "expectedCounter": 6
+    }
+  ],
+  "malformedSamples": [
+    "0020000000000000.00000000.9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f",
+    "ffffffffffffffff.00000000.9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f",
+    "000001a2191e561e.ffffffff.9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f",
+    "000001A2191E561E.00000000.9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f",
+    "000001a2191e561e.0000000A.9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f",
+    "000001a2191e561e.00000000.9F8C2A1B-4D3E-4F6A-9B8C-1A2B3C4D5E6F",
+    "00001a2191e561e.00000000.9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f",
+    "000001a2191e561e.0000000.9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f",
+    "000001a2191e561e-00000000.9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f",
+    "000001a2191e561e.00000000.not-a-uuid",
+    ""
+  ]
+}

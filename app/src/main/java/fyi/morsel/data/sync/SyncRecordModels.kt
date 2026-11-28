@@ -84,8 +84,9 @@ object SyncBuckets {
  * Independent last-writer-wins register `{ "hlc": ..., "value": { ... } }` for one field group (Section 4.5).
  */
 data class SyncGroupRegister(val hlc: String, val value: JsonObject) {
+    val parsedHlc: Hlc = Hlc.parse(hlc)
+
     init {
-        require(hlc.isNotEmpty()) { "Group register hlc must not be empty" }
         CanonicalJson.validateElement(value)
     }
 
