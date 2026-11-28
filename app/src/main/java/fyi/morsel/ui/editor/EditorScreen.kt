@@ -254,14 +254,12 @@ fun EditorScreen(
         bottomBar = {
             if (!uiState.isLoading) {
                 EditorBottomActionBar(
-                    selectedPreparation = activeItem?.preparation,
                     selectedSlot = uiState.slot,
                     consumedAtLabel = consumedAtLabel,
                     consumedAtCd = consumedAtCd,
                     location = uiState.location,
                     enabled = !uiState.isSaving,
                     canSave = uiState.canSave,
-                    onEditPreparation = { showPreparationSheet = true },
                     onEditSlot = { showSlotSheet = true },
                     onEditTime = { showDateTimeSheet = true },
                     onEditLocation = callbacks.onEditLocation,
@@ -344,6 +342,7 @@ fun EditorScreen(
                             },
                             onAddFromCamera = { callbacks.onAddFromCamera(index, item.remainingPhotoSlots) },
                             onAddFromGallery = { launchGalleryForItem(index) },
+                            onEditPreparation = { showPreparationSheet = true },
                             onViewPhoto = { fileName ->
                                 fullScreenPhotoIsDrink = item.itemType == ItemType.DRINK
                                 fullScreenPhotoFileName = fileName

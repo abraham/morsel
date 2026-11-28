@@ -448,17 +448,17 @@ class EditorScreenTest {
             }
         }
 
-        val prepBounds = composeRule.onNodeWithText("Preparation").getUnclippedBoundsInRoot()
+        val slotBounds = composeRule.onNodeWithText("Entry slot").getUnclippedBoundsInRoot()
         val saveBounds = composeRule.onNodeWithText("Save").getUnclippedBoundsInRoot()
-        assertEquals(true, saveBounds.left >= prepBounds.right)
+        assertEquals(true, saveBounds.left >= slotBounds.right)
 
-        // Preparation chip opens bottom sheet, updates chip label, and supports clearing.
-        composeRule.onNodeWithText("Preparation").performClick()
+        // Item-level Preparation chip sits next to the photo buttons and opens the bottom sheet.
+        composeRule.onNodeWithText("Preparation").performScrollTo().performClick()
         composeRule.onNodeWithText("Homemade").performClick()
         assertEquals(Preparation.HOMEMADE, uiState.primaryItem.preparation)
-        composeRule.onNodeWithText("Homemade").assertIsDisplayed()
+        composeRule.onNodeWithText("Homemade").performScrollTo().assertIsDisplayed()
 
-        composeRule.onNodeWithText("Homemade").performClick()
+        composeRule.onNodeWithText("Homemade").performScrollTo().performClick()
         composeRule.onNodeWithText("No preparation").performClick()
         assertEquals(null, uiState.primaryItem.preparation)
 
@@ -551,10 +551,10 @@ class EditorScreenTest {
         composeRule.onNodeWithText("Oats").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Preparation").assertIsDisplayed()
 
-        // Edit item 2 and set its preparation via the bottom chip.
+        // Edit item 2 and set its preparation via the item-level chip next to the photo buttons.
         composeRule.onNodeWithText("Drink").performScrollTo().performClick()
         composeRule.onNodeWithText("What did you drink?").performScrollTo().performTextInput("Latte")
-        composeRule.onNodeWithText("Preparation").performClick()
+        composeRule.onNodeWithText("Preparation").performScrollTo().performClick()
         composeRule.onNodeWithText("Takeout").performClick()
         assertEquals(listOf(Preparation.HOMEMADE, Preparation.TAKEOUT), uiState.items.map { it.preparation })
 
@@ -563,7 +563,7 @@ class EditorScreenTest {
         composeRule.onNodeWithText("Item 1").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Item 2").assertDoesNotExist()
         composeRule.onNodeWithText("Latte").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("Select preparation: Homemade").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Select preparation: Homemade").performScrollTo().assertIsDisplayed()
     }
 }
 

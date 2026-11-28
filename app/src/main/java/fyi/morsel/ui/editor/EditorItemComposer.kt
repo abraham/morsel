@@ -205,6 +205,7 @@ internal fun EditorItemComposer(
     onSelectAutocomplete: (FoodAutocompleteSuggestion) -> Unit,
     onAddFromCamera: () -> Unit,
     onAddFromGallery: () -> Unit,
+    onEditPreparation: () -> Unit,
     onViewPhoto: (String) -> Unit,
     onRemovePhoto: (String) -> Unit,
     onRemoveItem: () -> Unit,
@@ -362,15 +363,16 @@ internal fun EditorItemComposer(
             }
         }
 
-        if (canAddPhoto || hasImportError) {
-            EditorPhotoActions(
-                canAddPhoto = canAddPhoto,
-                canAddFromCamera = canAddFromCamera,
-                hasImportError = hasImportError,
-                onAddFromCamera = onAddFromCamera,
-                onAddFromGallery = onAddFromGallery
-            )
-        }
+        EditorPhotoActions(
+            canAddPhoto = canAddPhoto,
+            canAddFromCamera = canAddFromCamera,
+            hasImportError = hasImportError,
+            selectedPreparation = item.preparation,
+            preparationEnabled = !isSaving,
+            onAddFromCamera = onAddFromCamera,
+            onAddFromGallery = onAddFromGallery,
+            onEditPreparation = onEditPreparation
+        )
     }
 }
 

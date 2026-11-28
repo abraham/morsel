@@ -37,7 +37,6 @@ import androidx.compose.ui.unit.dp
 import fyi.morsel.R
 import fyi.morsel.data.EntryLocation
 import fyi.morsel.data.EntrySlot
-import fyi.morsel.data.Preparation
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.DayHeaderLabel
 import fyi.morsel.ui.common.MaxContentWidth
@@ -82,30 +81,23 @@ internal fun resolveNextActiveItemLocalId(
 }
 
 /**
- * Sticky bottom bar with a left-aligned horizontally scrolling row of metadata chips
- * (Preparation, Slot, Time, Location) and a right-aligned Save button on the same row.
+ * Sticky bottom bar with a left-aligned horizontally scrolling row of entry-level metadata chips
+ * (Slot, Time, Location) and a right-aligned Save button on the same row.
  */
 @Composable
 internal fun EditorBottomActionBar(
-    selectedPreparation: Preparation?,
     selectedSlot: EntrySlot?,
     consumedAtLabel: String,
     consumedAtCd: String,
     location: EntryLocation?,
     enabled: Boolean,
     canSave: Boolean,
-    onEditPreparation: () -> Unit,
     onEditSlot: () -> Unit,
     onEditTime: () -> Unit,
     onEditLocation: () -> Unit,
     onSave: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val preparationLabel = selectedPreparation?.let { stringResource(it.labelRes()) }
-        ?: stringResource(R.string.editor_preparation_label)
-    val preparationSelected = selectedPreparation != null
-    val preparationCd = stringResource(R.string.editor_preparation_picker_cd, preparationLabel)
-
     val slotLabel = selectedSlot?.let { stringResource(it.labelRes()) }
         ?: stringResource(R.string.editor_slot_chip_unset)
     val slotCd = stringResource(R.string.editor_slot_picker_cd, slotLabel)
@@ -144,29 +136,6 @@ internal fun EditorBottomActionBar(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        FilterChip(
-                            selected = preparationSelected,
-                            onClick = onEditPreparation,
-                            enabled = enabled,
-                            label = {
-                                Text(
-                                    text = preparationLabel,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_tune),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(FilterChipDefaults.IconSize)
-                                )
-                            },
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = 48.dp)
-                                .semantics { contentDescription = preparationCd }
-                        )
-
                         FilterChip(
                             selected = selectedSlot != null,
                             onClick = onEditSlot,
