@@ -9,7 +9,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,7 +18,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -31,19 +29,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -60,16 +52,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import fyi.morsel.R
@@ -77,26 +62,16 @@ import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.balance.MealBalanceCalculator
 import fyi.morsel.data.balance.MealBalanceParser
-import fyi.morsel.data.balance.PlateCategory
-import fyi.morsel.data.balance.SlotBalanceSummary
-import fyi.morsel.data.notifications.MealReminderSchedule
 import fyi.morsel.data.notifications.MealReminderSlot
 import fyi.morsel.ui.balance.HealthyEatingPlateAboutSheet
-import fyi.morsel.ui.balance.HighlightedFoodText
-import fyi.morsel.ui.balance.MiniPlateIndicator
-import fyi.morsel.ui.balance.SlotBalanceHintRow
-import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.LegalDocument
 import fyi.morsel.ui.common.LegalDocumentSheet
 import fyi.morsel.ui.common.MaxContentWidth
-import fyi.morsel.ui.common.MorselCard
 import fyi.morsel.ui.common.labelRes
 import fyi.morsel.ui.common.morselScaffoldWindowInsets
 import fyi.morsel.ui.log.isReducedMotionEnabled
 import fyi.morsel.ui.theme.MorselPreviewLightDark
-import fyi.morsel.ui.theme.tabularNumbers
 import java.time.LocalTime
-import java.util.Locale
 import kotlinx.coroutines.launch
 
 private const val STEP_COUNT = 4
@@ -410,521 +385,6 @@ private fun OnboardingBottomBar(
                     )
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun WelcomePrivacyStep(onOpenLegalDocument: (LegalDocument) -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.primaryContainer,
-            modifier = Modifier.size(88.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_launcher_monochrome),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(64.dp)
-                )
-            }
-        }
-
-        Text(
-            text = stringResource(R.string.onboarding_welcome_title),
-            style = MaterialTheme.typography.headlineMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.semantics { heading() }
-        )
-
-        Text(
-            text = stringResource(R.string.onboarding_welcome_subtitle),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
-        )
-
-        Spacer(modifier = Modifier.height(4.dp))
-
-        MorselCard(verticalSpacing = 14.dp) {
-            PrivacyHighlightRow(
-                icon = {
-                    Icon(
-                        imageVector = Icons.Filled.Lock,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp)
-                    )
-                },
-                title = stringResource(R.string.onboarding_privacy_encrypted_title),
-                summary = stringResource(R.string.onboarding_privacy_encrypted_summary)
-            )
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-            PrivacyHighlightRow(
-                icon = {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_food),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp)
-                    )
-                },
-                title = stringResource(R.string.onboarding_privacy_offline_title),
-                summary = stringResource(R.string.onboarding_privacy_offline_summary)
-            )
-        }
-
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            TextButton(
-                onClick = { onOpenLegalDocument(LegalDocument.PRIVACY_POLICY) },
-                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            ) {
-                Text(text = stringResource(R.string.legal_privacy_policy_title))
-            }
-            Text(
-                text = "·",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            TextButton(
-                onClick = { onOpenLegalDocument(LegalDocument.TERMS_OF_SERVICE) },
-                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            ) {
-                Text(text = stringResource(R.string.legal_terms_of_service_title))
-            }
-        }
-    }
-}
-
-@Composable
-private fun PrivacyHighlightRow(icon: @Composable () -> Unit, title: String, summary: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-        verticalAlignment = Alignment.Top
-    ) {
-        Box(modifier = Modifier.padding(top = 2.dp)) { icon() }
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = summary,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
-@Composable
-private fun MealBalanceStep(
-    highlightsEnabled: Boolean,
-    sampleDescription: String,
-    sampleSummary: SlotBalanceSummary?,
-    is24Hour: Boolean,
-    locale: Locale,
-    onToggleHighlights: (Boolean) -> Unit,
-    onOpenAbout: () -> Unit
-) {
-    val sampleTime = DateTimeFormatting.formatLocalTime(
-        time = LocalTime.of(12, 30),
-        is24Hour = is24Hour,
-        locale = locale
-    )
-    val parsedItem = if (highlightsEnabled) sampleSummary?.parsedItems?.firstOrNull() else null
-
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Text(
-            text = stringResource(R.string.onboarding_balance_title),
-            style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.semantics { heading() }
-        )
-
-        Text(
-            text = stringResource(R.string.onboarding_balance_subtitle),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
-        )
-
-        // Interactive live preview using Morsel's real Meal Balance components.
-        MorselCard(verticalSpacing = 10.dp) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_food),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(16.dp)
-                )
-                Text(
-                    text = stringResource(EntrySlot.LUNCH.labelRes()),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f)
-                )
-                if (highlightsEnabled && sampleSummary != null) {
-                    MiniPlateIndicator(
-                        coveredSections = sampleSummary.coveredSections,
-                        hasVegetables = PlateCategory.VEGETABLES in sampleSummary.coveredCategories,
-                        hasFruits = PlateCategory.FRUITS in sampleSummary.coveredCategories,
-                        size = 18.dp
-                    )
-                }
-                Text(
-                    text = sampleTime,
-                    style = MaterialTheme.typography.labelMedium.tabularNumbers(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            HighlightedFoodText(
-                description = sampleDescription,
-                parsedItem = parsedItem,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-
-            if (highlightsEnabled && sampleSummary != null) {
-                SlotBalanceHintRow(summary = sampleSummary, onClick = null)
-            }
-        }
-
-        MorselCard(
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalSpacing = 0.dp
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 56.dp)
-                    .clickable(
-                        role = Role.Switch,
-                        onClick = { onToggleHighlights(!highlightsEnabled) }
-                    ),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.settings_meal_balance_title),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = stringResource(R.string.onboarding_balance_toggle_summary),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(
-                    checked = highlightsEnabled,
-                    onCheckedChange = null
-                )
-            }
-        }
-
-        TextButton(
-            onClick = onOpenAbout,
-            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Info,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(text = stringResource(R.string.onboarding_balance_about_action))
-        }
-    }
-}
-
-@Composable
-private fun MealRemindersStep(
-    schedule: MealReminderSchedule,
-    permissionDenied: Boolean,
-    is24Hour: Boolean,
-    locale: Locale,
-    onToggleSlot: (MealReminderSlot, Boolean) -> Unit,
-    onEditTime: (MealReminderSlot) -> Unit
-) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Text(
-            text = stringResource(R.string.onboarding_reminders_title),
-            style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.semantics { heading() }
-        )
-
-        Text(
-            text = stringResource(R.string.onboarding_reminders_subtitle),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
-        )
-
-        MorselCard(
-            contentPadding = PaddingValues(vertical = 4.dp),
-            verticalSpacing = 0.dp
-        ) {
-            OnboardingViewModel.ONBOARDING_REMINDER_SLOTS.forEachIndexed { index, slot ->
-                if (index > 0) {
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                        modifier = Modifier.padding(horizontal = 16.dp)
-                    )
-                }
-                val config = schedule.configFor(slot)
-                val slotLabel = stringResource(slot.toEntrySlot().labelRes())
-                val formattedTime = DateTimeFormatting.formatLocalTime(
-                    time = config.time,
-                    is24Hour = is24Hour,
-                    locale = locale
-                )
-                val timeCd = stringResource(R.string.meal_notifications_row_time_cd, slotLabel, formattedTime)
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 64.dp)
-                        .padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp)
-                            .clickable(onClick = { onEditTime(slot) })
-                            .semantics(mergeDescendants = true) { contentDescription = timeCd },
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Text(
-                            text = slotLabel,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = formattedTime,
-                            style = MaterialTheme.typography.bodyMedium.tabularNumbers(),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = config.enabled,
-                        onCheckedChange = { checked -> onToggleSlot(slot, checked) },
-                        modifier = Modifier.semantics {
-                            contentDescription = slotLabel
-                        }
-                    )
-                }
-            }
-        }
-
-        if (permissionDenied) {
-            Text(
-                text = stringResource(R.string.onboarding_reminders_permission_denied),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-            )
-        }
-
-        Text(
-            text = stringResource(R.string.onboarding_reminders_privacy_note),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
-        )
-    }
-}
-
-@Composable
-private fun ReadyToBeginStep(
-    isReplay: Boolean,
-    canCapturePhotos: Boolean,
-    supportsOnDeviceAi: Boolean,
-    onLogFirstMeal: () -> Unit,
-    onPlanMeals: () -> Unit
-) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Text(
-            text = stringResource(R.string.onboarding_ready_title),
-            style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.semantics { heading() }
-        )
-
-        Text(
-            text = stringResource(
-                if (isReplay) {
-                    R.string.onboarding_ready_subtitle_replay
-                } else {
-                    R.string.onboarding_ready_subtitle
-                }
-            ),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
-        )
-
-        if (!isReplay) {
-            QuickStartActionCard(
-                icon = {
-                    Icon(
-                        painter = painterResource(
-                            if (canCapturePhotos) R.drawable.ic_camera else R.drawable.ic_food
-                        ),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(24.dp)
-                    )
-                },
-                title = stringResource(R.string.onboarding_quick_log_title),
-                subtitle = stringResource(
-                    if (canCapturePhotos) {
-                        R.string.onboarding_quick_log_subtitle_camera
-                    } else {
-                        R.string.onboarding_quick_log_subtitle_text
-                    }
-                ),
-                onClick = onLogFirstMeal
-            )
-
-            QuickStartActionCard(
-                icon = {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_calendar_plan),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(24.dp)
-                    )
-                },
-                title = stringResource(R.string.onboarding_quick_plan_title),
-                subtitle = stringResource(R.string.onboarding_quick_plan_subtitle),
-                onClick = onPlanMeals
-            )
-        }
-
-        if (supportsOnDeviceAi) {
-            Surface(
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_sparkle),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = stringResource(R.string.onboarding_ai_available_note),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun QuickStartActionCard(icon: @Composable () -> Unit, title: String, subtitle: String, onClick: () -> Unit) {
-    Surface(
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.large)
-            .clickable(role = Role.Button, onClick = onClick)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = 68.dp)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            icon()
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
     }
 }
