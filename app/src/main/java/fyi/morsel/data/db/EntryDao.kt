@@ -30,6 +30,19 @@ interface EntryDao {
     suspend fun getEntryWithItemsAndPhotos(entryId: Long): EntryWithItemsAndPhotos?
 
     @Transaction
+    @Query("SELECT * FROM entries WHERE uuid = :uuid LIMIT 1")
+    suspend fun getEntryWithItemsAndPhotosByUuid(uuid: String): EntryWithItemsAndPhotos?
+
+    @Query("SELECT * FROM items WHERE uuid = :uuid LIMIT 1")
+    suspend fun getItemByUuid(uuid: String): ItemEntity?
+
+    @Query("SELECT * FROM item_photos WHERE uuid = :uuid LIMIT 1")
+    suspend fun getPhotoByUuid(uuid: String): ItemPhotoEntity?
+
+    @Query("SELECT * FROM item_photos")
+    suspend fun getAllPhotos(): List<ItemPhotoEntity>
+
+    @Transaction
     @Query(
         "SELECT * FROM entries " +
             "WHERE local_date = :localDateIso AND slot = :slot " +
@@ -61,6 +74,9 @@ interface EntryDao {
     @Query("DELETE FROM entries WHERE id = :entryId")
     suspend fun deleteEntryById(entryId: Long): Int
 
+    @Query("DELETE FROM entries")
+    suspend fun deleteAllEntries()
+
     @Insert
     suspend fun insertItem(item: ItemEntity): Long
 
@@ -75,6 +91,12 @@ interface EntryDao {
 
     @Insert
     suspend fun insertPhotos(photos: List<ItemPhotoEntity>)
+
+    @Update
+    suspend fun updatePhoto(photo: ItemPhotoEntity): Int
+
+    @Query("DELETE FROM item_photos WHERE id = :photoId")
+    suspend fun deletePhotoById(photoId: Long): Int
 
     @Query("DELETE FROM item_photos WHERE item_id = :itemId")
     suspend fun deletePhotosForItem(itemId: Long)

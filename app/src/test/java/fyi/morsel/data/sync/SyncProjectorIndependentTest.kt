@@ -1,5 +1,6 @@
 package fyi.morsel.data.sync
 
+import fyi.morsel.data.FakeEntryDao
 import fyi.morsel.data.FakeSavedPlaceDao
 import fyi.morsel.data.OsmElementType
 import fyi.morsel.data.Preparation
@@ -46,6 +47,7 @@ class SyncProjectorIndependentTest {
         mealBalanceDao = FakeMealBalanceDao()
         projector = SyncProjector(
             syncRecordDao = syncRecordDao,
+            entryDao = FakeEntryDao(),
             savedPlaceDao = savedPlaceDao,
             goalDao = goalDao,
             mealBalanceDao = mealBalanceDao

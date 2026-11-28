@@ -68,6 +68,15 @@ class FakeEntryDao(private val onEntryDeleted: (Long) -> Unit = {}) : EntryDao {
 
     override suspend fun getEntryWithItemsAndPhotos(entryId: Long): EntryWithItemsAndPhotos? = snapshotOne(entryId)
 
+    override suspend fun getEntryWithItemsAndPhotosByUuid(uuid: String): EntryWithItemsAndPhotos? =
+        entries.values.firstOrNull { it.uuid == uuid }?.let { snapshotOne(it.id) }
+
+    override suspend fun getItemByUuid(uuid: String): ItemEntity? = items.values.firstOrNull { it.uuid == uuid }
+
+    override suspend fun getPhotoByUuid(uuid: String): ItemPhotoEntity? = photos.firstOrNull { it.uuid == uuid }
+
+    override suspend fun getAllPhotos(): List<ItemPhotoEntity> = photos.toList()
+
     override suspend fun getEntriesForSlotOnDate(localDateIso: String, slot: String): List<EntryWithItemsAndPhotos> =
         entries.values
             .filter { it.localDate == localDateIso && it.slot == slot }
@@ -112,6 +121,15 @@ class FakeEntryDao(private val onEntryDeleted: (Long) -> Unit = {}) : EntryDao {
         onEntryDeleted(entryId)
         notifyChanged()
         return 1
+    }
+
+    override suspend fun deleteAllEntries() {
+        val ids = entries.keys.toList()
+        entries.clear()
+        items.clear()
+        photos.clear()
+        ids.forEach(onEntryDeleted)
+        notifyChanged()
     }
 
     override suspend fun insertItem(item: ItemEntity): Long {
@@ -172,6 +190,30 @@ class FakeEntryDao(private val onEntryDeleted: (Long) -> Unit = {}) : EntryDao {
             this.photos.add(photo.copy(id = assignedId))
         }
         notifyChanged()
+    }
+
+    override suspend fun updatePhoto(photo: ItemPhotoEntity): Int {
+        val index = photos.indexOfFirst { it.id == photo.id }
+        if (index < 0) return 0
+        check(items.containsKey(photo.itemId)) { "Missing parent item: ${photo.itemId}" }
+        check(photos.none { it.id != photo.id && it.uuid == photo.uuid }) {
+            "UNIQUE constraint failed: item_photos.uuid"
+        }
+        check(photo.fileName == null || photos.none { it.id != photo.id && it.fileName == photo.fileName }) {
+            "UNIQUE constraint failed: item_photos.file_name"
+        }
+        check(photos.none { it.id != photo.id && it.itemId == photo.itemId && it.position == photo.position }) {
+            "UNIQUE constraint failed: item_photos.item_id, item_photos.position"
+        }
+        photos[index] = photo
+        notifyChanged()
+        return 1
+    }
+
+    override suspend fun deletePhotoById(photoId: Long): Int {
+        val removed = photos.removeAll { it.id == photoId }
+        if (removed) notifyChanged()
+        return if (removed) 1 else 0
     }
 
     override suspend fun deletePhotosForItem(itemId: Long) {
