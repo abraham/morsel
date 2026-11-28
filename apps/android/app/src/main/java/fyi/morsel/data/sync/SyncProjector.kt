@@ -4,6 +4,7 @@ import fyi.morsel.data.db.EntryDao
 import fyi.morsel.data.db.GoalDao
 import fyi.morsel.data.db.MealBalanceDao
 import fyi.morsel.data.db.PlannedEntryDao
+import fyi.morsel.data.db.SavedMealDao
 import fyi.morsel.data.db.SavedPlaceDao
 import fyi.morsel.data.db.SyncRecordDao
 import fyi.morsel.data.db.SyncRecordEntity
@@ -89,14 +90,16 @@ class SyncProjector(
     private val plannedEntryDao: PlannedEntryDao,
     private val savedPlaceDao: SavedPlaceDao,
     private val goalDao: GoalDao,
-    private val mealBalanceDao: MealBalanceDao
+    private val mealBalanceDao: MealBalanceDao,
+    private val savedMealDao: SavedMealDao? = null
 ) {
     private val simpleEntityProjector = SyncSimpleEntityProjector(
         entryDao = entryDao,
         plannedEntryDao = plannedEntryDao,
         savedPlaceDao = savedPlaceDao,
         goalDao = goalDao,
-        mealBalanceDao = mealBalanceDao
+        mealBalanceDao = mealBalanceDao,
+        savedMealDao = savedMealDao
     )
 
     private val plannedEntryProjector = SyncPlannedEntryProjector(
@@ -138,6 +141,8 @@ class SyncProjector(
 
             SyncEntityType.SAVED_PLACE -> simpleEntityProjector.projectSavedPlace(entityKey, record)
 
+            SyncEntityType.SAVED_MEAL -> simpleEntityProjector.projectSavedMeal(entityKey, record)
+
             SyncEntityType.GOAL -> simpleEntityProjector.projectGoal(entityKey, record)
 
             SyncEntityType.ITEM_PLATE_OVERRIDE -> simpleEntityProjector.projectItemPlateOverride(entityKey, record)
@@ -169,6 +174,7 @@ class SyncProjector(
         plannedEntryDao.deleteAllPlannedEntries()
         entryDao.deleteAllEntries()
         savedPlaceDao.deleteAllSavedPlaces()
+        savedMealDao?.deleteAllSavedMeals()
         goalDao.deleteAllGoals()
         mealBalanceDao.deleteAllPhraseOverrides()
 
@@ -182,6 +188,8 @@ class SyncProjector(
         for (record in allRecords) {
             total += when (record.knownEntityType) {
                 SyncEntityType.SAVED_PLACE -> simpleEntityProjector.projectSavedPlace(record.entityKey, record)
+
+                SyncEntityType.SAVED_MEAL -> simpleEntityProjector.projectSavedMeal(record.entityKey, record)
 
                 SyncEntityType.GOAL -> simpleEntityProjector.projectGoal(record.entityKey, record)
 

@@ -185,13 +185,20 @@ internal fun EditWeekSlotSheet(
 
     val matchingRecent = remember(recentSuggestions, slotDraft.slot) {
         recentSuggestions
-            .sortedByDescending { it.inferredSlot == slotDraft.slot }
-            .take(8)
+            .sortedWith(
+                compareByDescending<RecentMealSuggestion> { it.isFavorite && it.inferredSlot == slotDraft.slot }
+                    .thenByDescending { it.isFavorite }
+                    .thenByDescending { it.isSaved && it.inferredSlot == slotDraft.slot }
+                    .thenByDescending { it.isSaved }
+                    .thenByDescending { it.inferredSlot == slotDraft.slot }
+            )
+            .take(10)
     }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState
+        sheetState = sheetState,
+        dragHandle = null
     ) {
         Column(
             modifier = Modifier
@@ -200,7 +207,7 @@ internal fun EditWeekSlotSheet(
                 .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 20.dp),
+                .padding(top = 20.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
@@ -430,9 +437,27 @@ internal fun EditWeekSlotSheet(
                                         )
                                     }
                                 },
+                                leadingIcon = if (suggestion.isFavorite || suggestion.isSaved) {
+                                    {
+                                        Icon(
+                                            painter = painterResource(
+                                                if (suggestion.isFavorite) R.drawable.ic_star else R.drawable.ic_meals
+                                            ),
+                                            contentDescription = null,
+                                            tint = if (suggestion.isFavorite) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
                                 label = {
                                     Text(
-                                        text = suggestion.description,
+                                        text = suggestion.displayTitle,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -530,9 +555,13 @@ internal fun EditWeekSlotSheet(
                         )
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    FlexBox(
+                        config = {
+                            wrap(FlexWrap.Wrap)
+                            columnGap(6.dp)
+                            rowGap(6.dp)
+                        },
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         editableDays.forEach { day ->
                             val isCurrent = day.date == slotDraft.date
@@ -552,8 +581,7 @@ internal fun EditWeekSlotSheet(
                                     null
                                 },
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minHeight = 48.dp)
+                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                     .clip(CircleShape)
                                     .clickable(enabled = day.isEditable && !isCurrent) {
                                         repeatDates = if (day.date in repeatDates) {

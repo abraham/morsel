@@ -56,6 +56,7 @@ import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.Preparation
 import fyi.morsel.data.autocomplete.FoodAutocompleteSuggestion
+import fyi.morsel.data.meals.SavedMeal
 import fyi.morsel.ui.balance.LiveMealBalancePreview
 import fyi.morsel.ui.balance.findParsedItem
 import fyi.morsel.ui.common.DateTimeFormatting
@@ -78,6 +79,7 @@ data class EditorCallbacks(
     val onDescriptionChange: (Int, String) -> Unit = { _, _ -> },
     val onItemFocusChanged: (Int, Boolean) -> Unit = { _, _ -> },
     val onSelectAutocompleteSuggestion: (Int, FoodAutocompleteSuggestion) -> Unit = { _, _ -> },
+    val onSelectSavedMeal: (Int, SavedMeal) -> Unit = { _, _ -> },
     val onConsumedAtChange: (Instant) -> Unit = {},
     val onAddFromCamera: (Int, Int) -> Unit = { _, _ -> },
     val onAddFromGallery: (Int, List<Uri>) -> Unit = { _, _ -> },
@@ -334,12 +336,21 @@ fun EditorScreen(
                             } else {
                                 emptyList()
                             },
+                            quickPickSavedMeals = if (!uiState.isEditMode &&
+                                item.itemType == ItemType.FOOD &&
+                                item.description.isBlank()
+                            ) {
+                                uiState.quickPickSavedMeals
+                            } else {
+                                emptyList()
+                            },
                             onItemTypeChange = { type -> callbacks.onItemTypeChange(index, type) },
                             onDescriptionChange = { text -> callbacks.onDescriptionChange(index, text) },
                             onFocusChanged = { focused -> callbacks.onItemFocusChanged(index, focused) },
                             onSelectAutocomplete = { suggestion ->
                                 callbacks.onSelectAutocompleteSuggestion(index, suggestion)
                             },
+                            onSelectSavedMeal = { meal -> callbacks.onSelectSavedMeal(index, meal) },
                             onAddFromCamera = { callbacks.onAddFromCamera(index, item.remainingPhotoSlots) },
                             onAddFromGallery = { launchGalleryForItem(index) },
                             onEditPreparation = { showPreparationSheet = true },

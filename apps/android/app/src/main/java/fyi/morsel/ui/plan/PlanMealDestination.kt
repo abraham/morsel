@@ -3,6 +3,7 @@ package fyi.morsel.ui.plan
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import fyi.morsel.AppDependencies
@@ -28,11 +29,18 @@ internal fun PlanMealDestination(
     }
 
     val initialDate = route.initialDateIso?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+    val mealPrefill = remember(route.plannedEntryId, route.savedMealId) {
+        if (route.plannedEntryId == null && route.savedMealId == null) {
+            handoffViewModel.consumeMealPrefill()
+        } else {
+            null
+        }
+    }
     val viewModel: PlanMealViewModel = viewModel(
         factory = PlanMealViewModel.factory(
             plannedEntryId = route.plannedEntryId,
             initialDate = initialDate,
-            initialSlot = route.initialSlot,
+            initialSlot = route.initialSlot ?: mealPrefill?.defaultSlot,
             plannedEntryRepository = planRepo,
             mealReminderStore = dependencies.mealReminderStore,
             mealPlanAiParser = dependencies.mealPlanAiParser,
@@ -40,6 +48,9 @@ internal fun PlanMealDestination(
             mealBalanceEngine = dependencies.mealBalanceEngine,
             mealBalancePreferencesStore = dependencies.mealBalancePreferencesStore,
             mealBalanceOverrideRepository = dependencies.mealBalanceOverrideRepository,
+            savedMealRepository = dependencies.savedMealRepository,
+            savedMealId = route.savedMealId,
+            prefillDescription = mealPrefill?.description,
             clock = dependencies.clock,
             zoneId = zoneId
         )

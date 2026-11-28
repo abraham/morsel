@@ -14,6 +14,7 @@ import fyi.morsel.data.db.PhrasePlateOverrideEntity
 import fyi.morsel.data.db.PlannedEntryDao
 import fyi.morsel.data.db.PlannedEntryEntity
 import fyi.morsel.data.db.PlannedEntryItemEntity
+import fyi.morsel.data.db.SavedMealDao
 import fyi.morsel.data.db.SavedPlaceDao
 import fyi.morsel.data.db.SavedPlaceEntity
 import fyi.morsel.data.db.SyncBlobQueueDao
@@ -95,7 +96,8 @@ class SyncSeeder(
     private val plannedEntryDao: PlannedEntryDao,
     private val goalDao: GoalDao,
     private val mealBalanceDao: MealBalanceDao,
-    private val isSyncEnabled: () -> Boolean = { true }
+    private val isSyncEnabled: () -> Boolean = { true },
+    private val savedMealDao: SavedMealDao? = null
 ) {
     /**
      * Seeds all synced Room tables into `sync_records` (for vault creation or Merge join).
@@ -248,6 +250,28 @@ class SyncSeeder(
             seededHlcs += placeHlc
             seededCount += 1
             if (mergeSeededRecord(placeRecord, dirtyBuckets).changed) changedCount += 1
+        }
+
+        // 2b. Saved meals.
+        for (meal in savedMealDao?.getAllSavedMeals().orEmpty()) {
+            val mealHlc = seededHlc(meal.updatedAt, selfDeviceId)
+            val mealRecord = SyncRecord(
+                entityType = SyncEntityType.SAVED_MEAL.name,
+                entityKey = meal.uuid,
+                groups = mapOf(
+                    SyncGroupNames.LIFECYCLE to SyncGroupRegister(
+                        mealHlc.encode(),
+                        SyncRecordMappers.encodeLifecycle(false)
+                    ),
+                    SyncGroupNames.FIELDS to SyncGroupRegister(
+                        mealHlc.encode(),
+                        SyncEntryRecordMappers.encodeSavedMealFields(meal)
+                    )
+                )
+            )
+            seededHlcs += mealHlc
+            seededCount += 1
+            if (mergeSeededRecord(mealRecord, dirtyBuckets).changed) changedCount += 1
         }
 
         // 3. Planned entries & planned items.
@@ -723,6 +747,7 @@ class SyncSeeder(
 
     private fun projectionOrder(entityType: String): Int = when (SyncEntityType.fromWireName(entityType)) {
         SyncEntityType.SAVED_PLACE,
+        SyncEntityType.SAVED_MEAL,
         SyncEntityType.GOAL,
         SyncEntityType.PHRASE_PLATE_OVERRIDE -> 0
 

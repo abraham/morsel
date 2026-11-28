@@ -5,6 +5,7 @@ import javax.xml.parsers.DocumentBuilderFactory
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.tasks.InputDirectory
 import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.PathSensitive
@@ -41,11 +42,23 @@ android {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
 
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        testInstrumentationRunnerArguments += mapOf(
-            "androidx.compose.ui.test.failure.isScreenshotCaptureEnabled" to "true",
-            "androidx.compose.ui.test.failure.isUiHierarchyCaptureEnabled" to "true"
-        )
+        val useCucumberTests = providers.gradleProperty("cucumberTests").orNull.equals("true", ignoreCase = true)
+        val cucumberTags = providers.gradleProperty("cucumberTags").orNull?.takeIf { it.isNotBlank() }
+        testInstrumentationRunner = if (useCucumberTests) {
+            "io.cucumber.android.runner.CucumberAndroidJUnitRunner"
+        } else {
+            "androidx.test.runner.AndroidJUnitRunner"
+        }
+        testInstrumentationRunnerArguments += buildMap {
+            put("androidx.compose.ui.test.failure.isScreenshotCaptureEnabled", "true")
+            put("androidx.compose.ui.test.failure.isUiHierarchyCaptureEnabled", "true")
+            if (useCucumberTests) {
+                put("optionsAnnotationPackage", "fyi.morsel.ui.cucumber")
+            }
+            if (cucumberTags != null) {
+                put("tags", cucumberTags)
+            }
+        }
     }
 
     val localProperties = Properties().apply {
@@ -206,6 +219,33 @@ dependencies {
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.room.testing)
     androidTestImplementation(libs.kotlinx.coroutines.test)
+    androidTestImplementation(libs.cucumber.android)
+    androidTestImplementation(libs.cucumber.picocontainer)
+}
+
+abstract class SyncCucumberFeaturesTask : DefaultTask() {
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val featuresSourceDir: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun sync() {
+        val targetDir = outputDir.dir("features").get().asFile
+        targetDir.deleteRecursively()
+        targetDir.mkdirs()
+        featuresSourceDir.get().asFile
+            .walkTopDown()
+            .filter { it.isFile && it.extension == "feature" }
+            .forEach { file ->
+                val rel = file.relativeTo(featuresSourceDir.get().asFile)
+                val dest = targetDir.resolve(rel)
+                dest.parentFile.mkdirs()
+                file.copyTo(dest, overwrite = true)
+            }
+    }
 }
 
 abstract class SyncLegalAssetsTask : DefaultTask() {
@@ -320,6 +360,15 @@ androidComponents {
             outputDir.set(layout.buildDirectory.dir("generated/legalAssets/${variant.name}"))
         }
         variant.sources.assets?.addGeneratedSourceDirectory(syncLegalAssets, SyncLegalAssetsTask::outputDir)
+
+        variant.androidTest?.let { androidTest ->
+            val syncFeaturesTaskName = "sync${variant.name.replaceFirstChar { it.uppercase() }}CucumberFeatures"
+            val syncFeatures = tasks.register<SyncCucumberFeaturesTask>(syncFeaturesTaskName) {
+                featuresSourceDir.set(monorepoRoot.dir("features"))
+                outputDir.set(layout.buildDirectory.dir("generated/cucumberFeatures/${variant.name}"))
+            }
+            androidTest.sources.assets?.addGeneratedSourceDirectory(syncFeatures, SyncCucumberFeaturesTask::outputDir)
+        }
     }
 
     onVariants(selector().withBuildType("release")) { variant ->

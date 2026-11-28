@@ -49,5 +49,6 @@ Before finishing a code change or refactor, run the relevant checks from [CONTRI
 ```sh
 (cd apps/android && ./gradlew spotlessApply)
 npm run format:check
+(cd apps/web && npm run check)
 (cd apps/android && ./gradlew spotlessCheck detektMain detektTest detektDebugAndroidTest verifyFileModularity lintDebug compileDebugAndroidTestKotlin testDebugUnitTest)
 ```

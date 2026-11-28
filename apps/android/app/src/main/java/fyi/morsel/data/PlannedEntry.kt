@@ -55,7 +55,14 @@ data class PlannedBatchResult(val batchId: String, val plannedEntryIds: List<Lon
 
 data class LogPlannedEntryResult(val entryId: Long, val plannedEntryId: Long, val loggedAsPlanned: Boolean)
 
-data class RecentMealSuggestion(val description: String, val type: ItemType, val inferredSlot: EntrySlot?)
+data class RecentMealSuggestion(
+    val description: String,
+    val type: ItemType,
+    val inferredSlot: EntrySlot?,
+    val displayTitle: String = description,
+    val isFavorite: Boolean = false,
+    val isSaved: Boolean = false
+)
 
 sealed interface PlannedScheduleSpec {
     data class SingleDay(val date: LocalDate) : PlannedScheduleSpec

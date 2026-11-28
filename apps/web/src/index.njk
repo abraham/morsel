@@ -1,0 +1,153 @@
+---
+layout: layouts/base.njk
+canonicalPath: /
+---
+<section class="hero">
+  <div class="container hero-grid">
+    <div class="hero-copy">
+      <p class="eyebrow">Android 14+ · Offline-first</p>
+      <h1>A calm, private notebook for everyday eating.</h1>
+      <p class="lead">
+        Morsel is a minimalist Material 3 Android app for logging meals and drinks, planning the week ahead, and
+        noticing your own rhythms—without accounts, cloud servers, calorie counts, or tracking.
+      </p>
+      <div class="hero-actions">
+        <a class="button button-primary" href="{{ site.download.href }}" rel="noopener">{{ site.download.label }}</a>
+        <a class="button button-tonal" href="#privacy">How privacy works</a>
+      </div>
+      <p class="hero-note">{{ site.download.note }}</p>
+    </div>
+
+    <div class="hero-preview" aria-hidden="true">
+      <div class="phone-frame">
+        <div class="phone-header">
+          <span class="phone-date">Today · Saturday</span>
+          <span class="phone-lock">Encrypted on device</span>
+        </div>
+        <div class="preview-card">
+          <div class="preview-card-top">
+            <span class="preview-slot">Lunch</span>
+            <span class="preview-time">12:35 PM</span>
+          </div>
+          <p class="preview-meal">Grilled salmon, brown rice, and steamed broccoli</p>
+          <div class="preview-pills">
+            <span class="pill pill-sage">Vegetables</span>
+            <span class="pill pill-sage">Whole grains</span>
+            <span class="pill pill-slate">Protein</span>
+          </div>
+        </div>
+        <div class="preview-card preview-card-drink">
+          <div class="preview-card-top">
+            <span class="preview-slot">Drink</span>
+            <span class="preview-time">9:10 AM</span>
+          </div>
+          <p class="preview-meal">Oat milk cortado</p>
+          <p class="preview-place">Neighborhood Coffee</p>
+        </div>
+        <div class="preview-card preview-card-planned">
+          <div class="preview-card-top">
+            <span class="preview-slot">Planned · Dinner</span>
+            <span class="preview-time">6:30 PM</span>
+          </div>
+          <p class="preview-meal">Roasted chickpea and farro salad</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="features" class="section">
+  <div class="container">
+    <div class="section-header">
+      <h2>Built for quiet daily logging</h2>
+      <p>Everything you need to remember what you ate, plan ahead, and notice patterns—nothing you don’t.</p>
+    </div>
+
+    <div class="feature-grid">
+      <article class="feature-card">
+        <h3>Fast photo &amp; text logging</h3>
+        <p>
+          Capture up to five EXIF-stripped photos or jot a quick note for food and drinks. Switch types, edit times,
+          and attach optional saved places in seconds.
+        </p>
+      </article>
+
+      <article class="feature-card">
+        <h3>Day, week &amp; month log</h3>
+        <p>
+          Browse meals in a clean reverse-chronological calendar with thumbnails, grouped meal slots, and quick swipe
+          actions with undo.
+        </p>
+      </article>
+
+      <article class="feature-card">
+        <h3>Meal planning &amp; shopping list</h3>
+        <p>
+          Plan a single meal or map out next week ahead of time, check planned meals into your log in one tap, and keep
+          an organized grocery list by aisle.
+        </p>
+      </article>
+
+      <article class="feature-card">
+        <h3>Gentle meal balance</h3>
+        <p>
+          Optional inline highlights inspired by the Healthy Eating Plate offer calm, visual awareness—with zero calorie
+          counting, streak pressure, or red warnings.
+        </p>
+      </article>
+
+      <article class="feature-card">
+        <h3>Optional on-device AI</h3>
+        <p>
+          On supported NPU hardware, opt in to local Gemma models to describe meal photos or parse meal plans directly
+          on your phone. Your meals never leave the device.
+        </p>
+      </article>
+
+      <article class="feature-card">
+        <h3>Encrypted device sync</h3>
+        <p>
+          Sync across your own Android devices via end-to-end encrypted WebDAV over HTTPS. Bring your own server—Morsel
+          runs zero sync infrastructure.
+        </p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section id="privacy" class="section">
+  <div class="container">
+    <div class="privacy-panel">
+      <div class="privacy-copy">
+        <p class="eyebrow">Privacy by construction</p>
+        <h2>Your food log stays yours.</h2>
+        <p>
+          Morsel works 100% offline out of the box. Every meal entry, draft, and photo is encrypted on-device with
+          hardware-backed Android Keystore keys—and fails closed rather than silently resetting if keys are damaged.
+        </p>
+      </div>
+      <ul class="privacy-list">
+        <li>
+          <strong>Encrypted database &amp; photos:</strong> Room + SQLCipher and Tink streaming AEAD protect local text
+          and EXIF-stripped photos in app-private storage.
+        </li>
+        <li>
+          <strong>Zero accounts or telemetry:</strong> No sign-up, no analytics, no crash reporters, no ad SDKs, and no
+          Google Play Services dependency.
+        </li>
+        <li>
+          <strong>Backups &amp; recents locked down:</strong> Cloud backups, device-to-device transfers, recents
+          screenshots, and keyboard learning are disabled by default.
+        </li>
+        <li>
+          <strong>Network only when you ask:</strong> Internet access is limited to explicit, opt-in actions—OpenStreetMap
+          place search, local AI model downloads, or your own WebDAV sync server.
+        </li>
+      </ul>
+      <div class="privacy-actions">
+        <a class="button button-primary" href="/privacy">Read the privacy policy</a>
+        <a class="button button-tonal" href="/terms">Terms of service</a>
+      </div>
+    </div>
+  </div>
+</section>

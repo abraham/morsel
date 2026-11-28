@@ -662,6 +662,7 @@ class SyncPuller(
 
     private fun projectionOrder(entityType: String): Int = when (SyncEntityType.fromWireName(entityType)) {
         SyncEntityType.SAVED_PLACE,
+        SyncEntityType.SAVED_MEAL,
         SyncEntityType.GOAL,
         SyncEntityType.PHRASE_PLATE_OVERRIDE -> 0
 

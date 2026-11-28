@@ -30,6 +30,7 @@ import fyi.morsel.navigation.LogHandoffViewModel
 import fyi.morsel.navigation.LogRoute
 import fyi.morsel.navigation.MealBalanceSettingsRoute
 import fyi.morsel.navigation.MealNotificationsRoute
+import fyi.morsel.navigation.MealsRoute
 import fyi.morsel.navigation.OnboardingRoute
 import fyi.morsel.navigation.PlanMealRoute
 import fyi.morsel.navigation.PlanNextWeekRoute
@@ -51,6 +52,7 @@ import fyi.morsel.ui.editor.EditorDestination
 import fyi.morsel.ui.goals.GoalEditorDestination
 import fyi.morsel.ui.goals.GoalsDestination
 import fyi.morsel.ui.log.LogDestination
+import fyi.morsel.ui.meals.MealsDestination
 import fyi.morsel.ui.onboarding.OnboardingDestination
 import fyi.morsel.ui.plan.PlanMealDestination
 import fyi.morsel.ui.plan.PlanNextWeekDestination
@@ -173,8 +175,15 @@ fun MorselApp(
                 onNavigateToEditor = { route -> navController.navigate(route) },
                 onNavigateToPlanMeal = { route -> navController.navigate(route) },
                 onNavigateToPlanNextWeek = { route -> navController.navigate(route) },
+                onNavigateToMeals = {
+                    navController.navigate(MealsRoute) {
+                        popUpTo<LogRoute> { inclusive = false }
+                        launchSingleTop = true
+                    }
+                },
                 onNavigateToShoppingList = {
                     navController.navigate(ShoppingListRoute) {
+                        popUpTo<LogRoute> { inclusive = false }
                         launchSingleTop = true
                     }
                 },
@@ -345,6 +354,31 @@ fun MorselApp(
             )
         }
 
+        composable<MealsRoute> {
+            MealsDestination(
+                dependencies = dependencies,
+                zoneId = zoneId,
+                handoffViewModel = handoffViewModel,
+                onNavigateToCapture = { route -> navController.navigate(route) },
+                onNavigateToEditor = { route -> navController.navigate(route) },
+                onNavigateToPlanMeal = { route -> navController.navigate(route) },
+                onNavigateToLog = {
+                    navController.popBackStack<LogRoute>(inclusive = false)
+                },
+                onNavigateToShoppingList = {
+                    navController.navigate(ShoppingListRoute) {
+                        popUpTo<LogRoute> { inclusive = false }
+                        launchSingleTop = true
+                    }
+                },
+                onNavigateToSettings = {
+                    navController.navigate(SettingsRoute) {
+                        launchSingleTop = true
+                    }
+                }
+            )
+        }
+
         composable<ShoppingListRoute> {
             ShoppingListDestination(
                 dependencies = dependencies,
@@ -352,7 +386,13 @@ fun MorselApp(
                 timeRevision = timeRevision,
                 onNavigateToPlanMeal = { navController.navigate(PlanMealRoute()) },
                 onNavigateToPlanNextWeek = { navController.navigate(PlanNextWeekRoute()) },
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateToMeals = {
+                    navController.navigate(MealsRoute) {
+                        popUpTo<LogRoute> { inclusive = false }
+                        launchSingleTop = true
+                    }
+                },
+                onNavigateBack = { navController.popBackStack<LogRoute>(inclusive = false) }
             )
         }
 

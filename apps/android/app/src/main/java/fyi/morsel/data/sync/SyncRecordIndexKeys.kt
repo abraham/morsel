@@ -35,6 +35,7 @@ object SyncRecordIndexKeys {
 
         SyncEntityType.ENTRY,
         SyncEntityType.SAVED_PLACE,
+        SyncEntityType.SAVED_MEAL,
         SyncEntityType.GOAL,
         SyncEntityType.PHRASE_PLATE_OVERRIDE,
         null -> null

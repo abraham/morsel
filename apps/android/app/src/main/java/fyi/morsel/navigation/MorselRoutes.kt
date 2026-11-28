@@ -32,6 +32,7 @@ data class EditorRoute(
     val initialItemType: ItemType = ItemType.FOOD,
     val initialSlot: EntrySlot? = null,
     val plannedEntryId: Long? = null,
+    val savedMealId: Long? = null,
     val initialPhotoFileNames: List<String> = emptyList(),
     val startWithNewItem: Boolean = false,
     val entrySource: SignalEntrySource = SignalEntrySource.TEXT_FIRST
@@ -41,7 +42,8 @@ data class EditorRoute(
 data class PlanMealRoute(
     val plannedEntryId: Long? = null,
     val initialDateIso: String? = null,
-    val initialSlot: EntrySlot? = null
+    val initialSlot: EntrySlot? = null,
+    val savedMealId: Long? = null
 )
 
 @Serializable
@@ -52,6 +54,9 @@ data object SettingsRoute
 
 @Serializable
 data object SignalsRoute
+
+@Serializable
+data object MealsRoute
 
 @Serializable
 data object ShoppingListRoute

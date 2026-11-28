@@ -51,6 +51,7 @@ import fyi.morsel.data.location.AndroidDeviceLocationProvider
 import fyi.morsel.data.location.DeviceLocationProvider
 import fyi.morsel.data.location.LocationPreferencesStore
 import fyi.morsel.data.location.SharedPreferencesLocationPreferencesStore
+import fyi.morsel.data.meals.SavedMealRepository
 import fyi.morsel.data.notifications.AndroidMealAlarmClient
 import fyi.morsel.data.notifications.MealReminderHandler
 import fyi.morsel.data.notifications.MealReminderNotifications
@@ -163,6 +164,9 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
 
     val savedPlaceRepository: SavedPlaceRepository
         get() = getOrCreateDatabaseGraph().savedPlaceRepository
+
+    val savedMealRepository: SavedMealRepository
+        get() = getOrCreateDatabaseGraph().savedMealRepository
 
     val plannedEntryRepository: PlannedEntryRepository
         get() = getOrCreateDatabaseGraph().plannedEntryRepository
@@ -474,6 +478,7 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             entryRepository = dbGraph.entryRepository,
             entryDraftRepository = dbGraph.entryDraftRepository,
             savedPlaceRepository = dbGraph.savedPlaceRepository,
+            savedMealRepository = dbGraph.savedMealRepository,
             plannedEntryRepository = dbGraph.plannedEntryRepository,
             signalEventRepository = dbGraph.signalEventRepository,
             shoppingListRepository = dbGraph.shoppingListRepository,

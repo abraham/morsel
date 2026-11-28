@@ -1,0 +1,96 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const siteDir = path.resolve(__dirname, '../_site');
+
+const requiredFiles = [
+  'index.html',
+  'privacy/index.html',
+  'terms/index.html',
+  '404.html',
+  'robots.txt',
+  'sitemap.xml',
+  'assets/styles.css',
+  'assets/favicon.svg',
+];
+
+const errors = [];
+
+for (const rel of requiredFiles) {
+  const full = path.join(siteDir, rel);
+  if (!fs.existsSync(full) || fs.statSync(full).size === 0) {
+    errors.push(`Missing or empty output file: ${rel}`);
+  }
+}
+
+function collectHtmlFiles(dir) {
+  const results = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...collectHtmlFiles(full));
+    } else if (entry.name.endsWith('.html')) {
+      results.push(full);
+    }
+  }
+  return results;
+}
+
+function resolvesInSite(urlPath) {
+  const clean = urlPath.split('#')[0].split('?')[0];
+  if (!clean || clean === '/') {
+    return fs.existsSync(path.join(siteDir, 'index.html'));
+  }
+  const trimmed = clean.replace(/^\/+/, '').replace(/\/+$/, '');
+  return (
+    fs.existsSync(path.join(siteDir, trimmed)) ||
+    fs.existsSync(path.join(siteDir, `${trimmed}.html`)) ||
+    fs.existsSync(path.join(siteDir, trimmed, 'index.html'))
+  );
+}
+
+if (errors.length === 0) {
+  const privacyHtml = fs.readFileSync(path.join(siteDir, 'privacy/index.html'), 'utf8');
+  if (!privacyHtml.includes('<h1>Privacy Policy</h1>')) {
+    errors.push('privacy/index.html is missing expected Privacy Policy heading from root PRIVACY.md');
+  }
+
+  const termsHtml = fs.readFileSync(path.join(siteDir, 'terms/index.html'), 'utf8');
+  if (!termsHtml.includes('<h1>Terms of Service</h1>')) {
+    errors.push('terms/index.html is missing expected Terms of Service heading from root TERMS.md');
+  }
+
+  const attrRe = /\b(?:href|src)="(\/[^"]*)"/g;
+  for (const htmlFile of collectHtmlFiles(siteDir)) {
+    const rel = path.relative(siteDir, htmlFile);
+    const html = fs.readFileSync(htmlFile, 'utf8');
+
+    const h1Matches = html.match(/<h1\b/gi) ?? [];
+    if (h1Matches.length !== 1) {
+      errors.push(`${rel}: expected exactly 1 <h1>, found ${h1Matches.length}`);
+    }
+
+    if (/<script\b/i.test(html)) {
+      errors.push(`${rel}: contains a <script> tag (site must remain zero-JS static HTML)`);
+    }
+
+    for (const match of html.matchAll(attrRe)) {
+      const target = match[1];
+      if (!resolvesInSite(target)) {
+        errors.push(`${rel}: broken internal target "${target}"`);
+      }
+    }
+  }
+}
+
+if (errors.length > 0) {
+  console.error('Site verification failed:');
+  for (const error of errors) {
+    console.error(`  - ${error}`);
+  }
+  process.exit(1);
+}
+
+console.log(`Verified ${requiredFiles.length} required outputs and all internal links in _site/.`);

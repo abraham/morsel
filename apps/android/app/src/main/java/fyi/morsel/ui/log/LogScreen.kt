@@ -92,6 +92,7 @@ data class LogCallbacks(
     val onPlanMeal: (() -> Unit)? = null,
     val onPlanNextWeek: (() -> Unit)? = null,
     val onPlanWeek: ((LocalDate) -> Unit)? = null,
+    val onOpenMeals: (() -> Unit)? = null,
     val onOpenShoppingList: (() -> Unit)? = null,
     val onOpenGoal: ((Long) -> Unit)? = null,
     val onPlanMealForDate: ((LocalDate) -> Unit)? = null,
@@ -502,13 +503,16 @@ fun LogScreen(
                 }
             }
 
+            val openMeals = callbacks.onOpenMeals
             val openShoppingList = callbacks.onOpenShoppingList
-            if (openShoppingList != null && !fabMenuExpanded) {
+            if ((openMeals != null || openShoppingList != null) && !fabMenuExpanded) {
                 MorselFloatingToolbar(
                     selectedTab = MorselFloatingTab.LOG,
                     onSelectLog = {},
+                    onSelectMeals = openMeals,
                     onSelectShopping = openShoppingList,
                     shoppingBadgeCount = uiState.activeShoppingListUncheckedCount,
+                    hasFabBeside = true,
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .navigationBarsPadding()

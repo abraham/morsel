@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" role="img" aria-label="Morsel">
+  <defs>
+    <clipPath id="badge">
+      <rect width="108" height="108" rx="28" />
+    </clipPath>
+  </defs>
+  <g clip-path="url(#badge)">
+    <rect width="108" height="108" fill="#2E5E4E" />
+    <path d="M0 58a54 50 0 0 0 108 0v50H0z" fill="#254E40" />
+    <path d="M31 54h46c0 12.7-10.3 23-23 23S31 66.7 31 54z" fill="#FBF9F5" />
+    <path d="M44 78h20c1.1 0 2 .9 2 2s-.9 2-2 2H44c-1.1 0-2-.9-2-2s.9-2 2-2z" fill="#CEE9DC" />
+    <circle cx="49.5" cy="42" r="4.5" fill="#B3F0D8" />
+    <circle cx="61.5" cy="36" r="3.5" fill="#FBF9F5" />
+  </g>
+</svg>
