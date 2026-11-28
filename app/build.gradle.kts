@@ -181,6 +181,7 @@ dependencies {
     implementation(libs.litert.npu.runtime.qualcomm)
     implementation(libs.litert.npu.runtime.mediatek)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.okhttp)
 
     ksp(libs.androidx.room.compiler)
 
@@ -189,6 +190,8 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.okhttp.tls)
 
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)

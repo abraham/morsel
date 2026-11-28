@@ -4,6 +4,7 @@ import android.app.KeyguardManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
+import android.os.Build
 import android.util.Log
 import coil3.ImageLoader
 import fyi.morsel.data.EncryptedStorage
@@ -83,6 +84,7 @@ import fyi.morsel.data.signals.SignalsPreferencesStore
 import fyi.morsel.data.sync.PersistentHlcClock
 import fyi.morsel.data.sync.SharedPreferencesSyncPreferencesStore
 import fyi.morsel.data.sync.SyncBlobTransferManager
+import fyi.morsel.data.sync.SyncEngine
 import fyi.morsel.data.sync.SyncGarbageCollector
 import fyi.morsel.data.sync.SyncKeyManager
 import fyi.morsel.data.sync.SyncPreferencesStore
@@ -91,6 +93,7 @@ import fyi.morsel.data.sync.SyncPublisher
 import fyi.morsel.data.sync.SyncPuller
 import fyi.morsel.data.sync.SyncRecordWriter
 import fyi.morsel.data.sync.SyncSeeder
+import fyi.morsel.data.sync.WebDavSyncStorage
 import java.time.Clock
 import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
@@ -110,6 +113,10 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
 
     private val databaseKeyProvider: DatabaseKeyProvider by lazy {
         DatabaseKeyProvider.create(appContext)
+    }
+
+    private val syncHttpClient by lazy {
+        WebDavSyncStorage.createDefaultHttpClient()
     }
 
     /**
@@ -133,7 +140,8 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
         val syncPublisher: SyncPublisher,
         val syncPuller: SyncPuller,
         val syncBlobTransferManager: SyncBlobTransferManager,
-        val syncGarbageCollector: SyncGarbageCollector
+        val syncGarbageCollector: SyncGarbageCollector,
+        val syncEngine: SyncEngine
     )
 
     private val databaseLock = Any()
@@ -229,6 +237,61 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
                         Log.w(TAG, "Failed to update meal reminders after sync projection", e)
                     }
                 }
+            }
+        )
+        val syncEngine = SyncEngine(
+            keyManager = syncKeyManager,
+            preferencesStore = syncPreferencesStore,
+            seeder = syncSeeder,
+            puller = syncPuller,
+            publisher = syncPublisher,
+            projector = syncProjector,
+            syncRecordDao = db.syncRecordDao(),
+            syncBucketStateDao = db.syncBucketStateDao(),
+            syncOwnSegmentDao = db.syncOwnSegmentDao(),
+            syncLocalStateDao = db.syncLocalStateDao(),
+            syncPeerDao = db.syncPeerDao(),
+            syncBlobQueueDao = db.syncBlobQueueDao(),
+            entryDao = db.entryDao(),
+            savedPlaceDao = db.savedPlaceDao(),
+            plannedEntryDao = db.plannedEntryDao(),
+            goalDao = db.goalDao(),
+            mealBalanceDao = db.mealBalanceDao(),
+            transactionRunner = transactionRunner,
+            storageFactory = { credentials -> WebDavSyncStorage.create(credentials, syncHttpClient) },
+            deviceDisplayNameProvider = {
+                Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
+            },
+            isStorageReady = { storage.status.value == StorageStatus.Ready },
+            isDeviceLocked = {
+                appContext.getSystemService(KeyguardManager::class.java)?.isDeviceLocked ?: false
+            },
+            photoBlobIdResolver = { fileName, keys -> syncBlobTransferManager.computeBlobId(fileName, keys) },
+            onPhotoFilesRemoved = { fileNames -> photoStore.deletePhotos(fileNames) },
+            onDataProjected = {
+                applicationScope.launch {
+                    try {
+                        mealReminderScheduler.rescheduleAll()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Failed to update meal reminders after sync projection", e)
+                    }
+                }
+            },
+            clock = clock,
+            postPullHook = { remoteStorage, keys, _ ->
+                syncBlobTransferManager.processQueue(remoteStorage, keys)
+            },
+            postPublishHook = { remoteStorage, keys, pullResult, _ ->
+                val selfId = syncKeyManager.withBundle { it.deviceId } ?: return@SyncEngine
+                syncGarbageCollector.collect(
+                    storage = remoteStorage,
+                    keys = keys,
+                    selfDeviceId = selfId,
+                    pullSucceededForAllPeers = pullResult.allActivePeersFullyMerged,
+                    readOnlyMode = pullResult.readOnlyRequired
+                )
             }
         )
         val entries = EntryRepository(
@@ -345,9 +408,13 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             syncPublisher = syncPublisher,
             syncPuller = syncPuller,
             syncBlobTransferManager = syncBlobTransferManager,
-            syncGarbageCollector = syncGarbageCollector
+            syncGarbageCollector = syncGarbageCollector,
+            syncEngine = syncEngine
         )
     }
+
+    val syncEngine: SyncEngine
+        get() = getOrCreateDatabaseGraph().syncEngine
 
     val database: MorselDatabase
         get() = getOrCreateDatabaseGraph().database
