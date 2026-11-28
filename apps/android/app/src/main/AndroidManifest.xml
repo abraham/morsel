@@ -31,9 +31,12 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <!-- Solely for Wi-Fi-only metered check before downloading Gemma models and syncing photos; see specs/on-device-ai.md and specs/device-sync.md. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- Morsel never calls WorkManager setForeground(); remove its merged foreground-service permission. -->
+    <!-- Morsel never runs foreground services (neither WorkManager setForeground() nor LiteRT Play AiPack downloads); strip merged foreground-service permissions. -->
     <uses-permission
         android:name="android.permission.FOREGROUND_SERVICE"
+        tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"
         tools:node="remove" />
 
     <application
