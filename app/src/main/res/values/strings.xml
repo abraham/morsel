@@ -1063,4 +1063,39 @@
     <string name="sync_hub_rekey_title">Reset &amp; re-key vault</string>
     <string name="sync_hub_turn_off_title">Turn off sync on this device</string>
     <string name="sync_hub_delete_remote_title">Delete remote sync data</string>
+
+    <!-- Device Sync QR Pairing (Phase 4.4) -->
+    <string name="sync_pair_show_title">Pair another device</string>
+    <string name="sync_pair_scan_title">Scan pairing QR code</string>
+    <string name="sync_pair_show_instructions">On your other device, open Settings → Device sync → Join existing vault and scan this code.</string>
+    <string name="sync_pair_qr_cd">Device sync pairing QR code</string>
+    <string name="sync_pair_countdown">Hides in %1$d s</string>
+    <string name="sync_pair_hidden_title">QR code hidden for your privacy</string>
+    <string name="sync_pair_hidden_body">The pairing QR code automatically clears after 120 seconds.</string>
+    <string name="sync_pair_show_new_qr">Show new QR code</string>
+    <string name="sync_pair_include_password_title">Include WebDAV password in QR</string>
+    <string name="sync_pair_include_password_summary">Leave off if you prefer entering a separate per-device app password on the other device</string>
+    <string name="sync_pair_use_phrase_instead">Use recovery phrase instead</string>
+    <string name="sync_pair_scan_instructions">Point your camera at the pairing QR code shown on your other device.</string>
+    <string name="sync_pair_no_camera_body">This device doesn’t have a camera. Use your 24-word recovery phrase instead.</string>
+    <string name="sync_pair_camera_permission_body">Camera permission is needed to scan a pairing QR code.</string>
+    <string name="sync_pair_camera_permission_action">Allow camera</string>
+    <string name="sync_pair_password_prompt_title">Enter WebDAV password</string>
+    <string name="sync_pair_password_prompt_body">Enter this device’s WebDAV password or app token for %1$s (%2$s).</string>
+    <string name="sync_pair_continue_action">Continue</string>
+    <string name="sync_pair_confirm_title">Confirm sync vault</string>
+    <string name="sync_pair_confirm_host">Server: %1$s</string>
+    <string name="sync_pair_confirm_vault_prefix">Vault ID: %1$s…</string>
+    <string name="sync_pair_join_existing_data_heading">You already have meals on this device</string>
+    <string name="sync_pair_join_merge_title">Merge with this vault</string>
+    <string name="sync_pair_join_merge_summary">Combine your local meals and saved places with the vault (recommended)</string>
+    <string name="sync_pair_join_replace_title">Replace local data with vault</string>
+    <string name="sync_pair_join_replace_summary">Delete local meals and photos on this device and download the vault</string>
+    <string name="sync_pair_join_action">Join vault</string>
+    <string name="sync_pair_joining">Joining vault…</string>
+    <string name="sync_pair_verifying">Verifying vault…</string>
+    <string name="sync_pair_error_invalid_qr">That QR code isn’t a valid Morsel pairing code</string>
+    <string name="sync_pair_error_wrong_key">Pairing key doesn’t match the vault on this server</string>
+    <string name="sync_pair_error_vault_not_found">No sync vault was found at this WebDAV folder</string>
+    <string name="sync_pair_error_join_failed">Could not join vault. Check your connection and try again.</string>
 </resources>

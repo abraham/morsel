@@ -36,6 +36,8 @@ import fyi.morsel.navigation.ReminderDestinationResolver
 import fyi.morsel.navigation.SettingsRoute
 import fyi.morsel.navigation.ShoppingListRoute
 import fyi.morsel.navigation.SignalsRoute
+import fyi.morsel.navigation.SyncPairDeviceRoute
+import fyi.morsel.navigation.SyncPairMode
 import fyi.morsel.navigation.SyncSettingsRoute
 import fyi.morsel.navigation.SyncSetupMode
 import fyi.morsel.navigation.SyncSetupRoute
@@ -54,6 +56,7 @@ import fyi.morsel.ui.settings.MealNotificationsDestination
 import fyi.morsel.ui.settings.SettingsDestination
 import fyi.morsel.ui.shopping.ShoppingListDestination
 import fyi.morsel.ui.signals.SignalsDestination
+import fyi.morsel.ui.sync.SyncPairDeviceDestination
 import fyi.morsel.ui.sync.SyncSettingsDestination
 import fyi.morsel.ui.sync.SyncSetupDestination
 import java.time.ZoneId
@@ -360,7 +363,11 @@ fun MorselApp(
                         launchSingleTop = true
                     }
                 },
-                onPairAnotherDevice = {},
+                onPairAnotherDevice = {
+                    navController.navigate(SyncPairDeviceRoute(SyncPairMode.SHOW_QR)) {
+                        launchSingleTop = true
+                    }
+                },
                 onOpenRecoveryPhrase = {},
                 onNavigateBack = { navController.popBackStack() }
             )
@@ -370,10 +377,30 @@ fun MorselApp(
             SyncSetupDestination(
                 dependencies = dependencies,
                 onBackupRecoveryPhrase = { navController.popBackStack() },
-                onPairAnotherDevice = { navController.popBackStack() },
+                onPairAnotherDevice = {
+                    navController.navigate(SyncPairDeviceRoute(SyncPairMode.SHOW_QR)) {
+                        launchSingleTop = true
+                    }
+                },
                 onJoinWithRecoveryPhrase = { navController.popBackStack() },
-                onJoinWithQrCode = { navController.popBackStack() },
+                onJoinWithQrCode = {
+                    navController.navigate(SyncPairDeviceRoute(SyncPairMode.SCAN_QR)) {
+                        launchSingleTop = true
+                    }
+                },
                 onDone = { navController.popBackStack() },
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable<SyncPairDeviceRoute> { backStackEntry ->
+            SyncPairDeviceDestination(
+                route = backStackEntry.toRoute(),
+                dependencies = dependencies,
+                onUseRecoveryPhraseInstead = { navController.popBackStack() },
+                onJoined = {
+                    navController.popBackStack<SyncSettingsRoute>(inclusive = false)
+                },
                 onNavigateBack = { navController.popBackStack() }
             )
         }

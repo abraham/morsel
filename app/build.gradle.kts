@@ -183,6 +183,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.okhttp)
     implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.zxing.core)
 
     ksp(libs.androidx.room.compiler)
 

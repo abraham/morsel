@@ -79,6 +79,13 @@ enum class SyncSetupMode {
     JOIN
 }
 
+@Keep
+@Serializable
+enum class SyncPairMode {
+    SHOW_QR,
+    SCAN_QR
+}
+
 @Serializable
 data object SyncSettingsRoute
 
@@ -86,7 +93,7 @@ data object SyncSettingsRoute
 data class SyncSetupRoute(val mode: SyncSetupMode = SyncSetupMode.CHOOSE)
 
 @Serializable
-data object SyncPairDeviceRoute
+data class SyncPairDeviceRoute(val mode: SyncPairMode = SyncPairMode.SHOW_QR)
 
 @Serializable
 data object SyncRecoveryPhraseRoute
