@@ -26,6 +26,9 @@ interface GoalDao {
     @Query("SELECT * FROM goals WHERE id = :goalId")
     suspend fun getGoal(goalId: Long): GoalEntity?
 
+    @Query("SELECT * FROM goals WHERE uuid = :uuid LIMIT 1")
+    suspend fun getGoalByUuid(uuid: String): GoalEntity?
+
     @Query("SELECT COUNT(*) FROM goals WHERE status = 'ACTIVE' AND pinned_to_home = 1")
     suspend fun countPinnedActiveGoals(): Int
 
@@ -45,4 +48,10 @@ interface GoalDao {
 
     @Query("DELETE FROM goals WHERE id = :goalId")
     suspend fun deleteGoalById(goalId: Long): Int
+
+    @Query("DELETE FROM goals WHERE uuid = :uuid")
+    suspend fun deleteGoalByUuid(uuid: String): Int
+
+    @Query("DELETE FROM goals")
+    suspend fun deleteAllGoals()
 }

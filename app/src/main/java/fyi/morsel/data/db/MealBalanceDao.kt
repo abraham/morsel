@@ -34,4 +34,7 @@ interface MealBalanceDao {
 
     @Query("DELETE FROM phrase_plate_overrides WHERE normalized_phrase = :normalizedPhrase")
     suspend fun deletePhraseOverride(normalizedPhrase: String): Int
+
+    @Query("DELETE FROM phrase_plate_overrides")
+    suspend fun deleteAllPhraseOverrides()
 }

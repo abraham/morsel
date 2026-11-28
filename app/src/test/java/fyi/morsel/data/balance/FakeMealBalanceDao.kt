@@ -61,4 +61,8 @@ class FakeMealBalanceDao : MealBalanceDao {
         phraseOverrides.value = phraseOverrides.value.filterNot { it.normalizedPhrase == normalizedPhrase }
         return before - phraseOverrides.value.size
     }
+
+    override suspend fun deleteAllPhraseOverrides() {
+        phraseOverrides.value = emptyList()
+    }
 }

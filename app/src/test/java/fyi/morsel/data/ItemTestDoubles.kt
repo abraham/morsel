@@ -290,6 +290,9 @@ class FakeSavedPlaceDao(private val entryDao: FakeEntryDao? = null) : SavedPlace
 
     override suspend fun getSavedPlace(placeId: Long): SavedPlaceEntity? = savedPlaces[placeId]
 
+    override suspend fun getSavedPlaceByUuid(uuid: String): SavedPlaceEntity? =
+        savedPlaces.values.firstOrNull { it.uuid == uuid }
+
     override suspend fun insertSavedPlace(place: SavedPlaceEntity): Long {
         val assignedId = if (place.id > 0) place.id else nextSavedPlaceId++
         if (assignedId >= nextSavedPlaceId) nextSavedPlaceId = assignedId + 1
@@ -314,6 +317,18 @@ class FakeSavedPlaceDao(private val entryDao: FakeEntryDao? = null) : SavedPlace
         savedPlaces.remove(placeId) ?: return 0
         state.value += 1
         return 1
+    }
+
+    override suspend fun deleteSavedPlaceByUuid(uuid: String): Int {
+        val existing = savedPlaces.values.firstOrNull { it.uuid == uuid } ?: return 0
+        savedPlaces.remove(existing.id)
+        state.value += 1
+        return 1
+    }
+
+    override suspend fun deleteAllSavedPlaces() {
+        savedPlaces.clear()
+        state.value += 1
     }
 }
 
