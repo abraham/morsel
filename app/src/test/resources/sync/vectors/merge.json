@@ -1,0 +1,157 @@
+{
+  "protocolVersion": 1,
+  "cases": [
+    {
+      "name": "concurrent-goal-definition-vs-state-pin",
+      "a": {
+        "entityType": "GOAL",
+        "entityKey": "22222222-3333-4444-8555-666666666666",
+        "groups": {
+          "lifecycle": {
+            "hlc": "000001a2191e561e.00000000.123e4567-e89b-42d3-a456-426614174000",
+            "value": {
+              "deleted": false
+            }
+          },
+          "definition": {
+            "hlc": "000001a2191e561f.00000000.123e4567-e89b-42d3-a456-426614174000",
+            "value": {
+              "title": "Updated title on A",
+              "targetCount": 4
+            }
+          },
+          "state": {
+            "hlc": "000001a2191e561e.00000000.123e4567-e89b-42d3-a456-426614174000",
+            "value": {
+              "status": "ACTIVE",
+              "pinnedToHome": false
+            }
+          }
+        }
+      },
+      "b": {
+        "entityType": "GOAL",
+        "entityKey": "22222222-3333-4444-8555-666666666666",
+        "groups": {
+          "lifecycle": {
+            "hlc": "000001a2191e561e.00000000.123e4567-e89b-42d3-a456-426614174000",
+            "value": {
+              "deleted": false
+            }
+          },
+          "definition": {
+            "hlc": "000001a2191e561e.00000000.123e4567-e89b-42d3-a456-426614174000",
+            "value": {
+              "title": "Original title",
+              "targetCount": 3
+            }
+          },
+          "state": {
+            "hlc": "000001a2191e561f.00000000.9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f",
+            "value": {
+              "status": "ACTIVE",
+              "pinnedToHome": true
+            }
+          }
+        }
+      },
+      "expectedCanonicalJson": "{\"entityKey\":\"22222222-3333-4444-8555-666666666666\",\"entityType\":\"GOAL\",\"groups\":{\"definition\":{\"hlc\":\"000001a2191e561f.00000000.123e4567-e89b-42d3-a456-426614174000\",\"value\":{\"targetCount\":4,\"title\":\"Updated title on A\"}},\"lifecycle\":{\"hlc\":\"000001a2191e561e.00000000.123e4567-e89b-42d3-a456-426614174000\",\"value\":{\"deleted\":false}},\"state\":{\"hlc\":\"000001a2191e561f.00000000.9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f\",\"value\":{\"pinnedToHome\":true,\"status\":\"ACTIVE\"}}}}",
+      "expectedSha256": "5a3ef41b47690fd13430e3004ea99234b17117bba77998b27b23a622ab3fffa8"
+    },
+    {
+      "name": "same-hlc-canonical-bytes-tiebreaker",
+      "a": {
+        "entityType": "SAVED_PLACE",
+        "entityKey": "123e4567-e89b-42d3-a456-426614174000",
+        "groups": {
+          "lifecycle": {
+            "hlc": "000001a2191e561e.00000000.123e4567-e89b-42d3-a456-426614174000",
+            "value": {
+              "deleted": false
+            }
+          },
+          "fields": {
+            "hlc": "000001a2191e561f.00000000.123e4567-e89b-42d3-a456-426614174000",
+            "value": {
+              "label": "Alpha Cafe",
+              "createdAt": 1000
+            }
+          }
+        }
+      },
+      "b": {
+        "entityType": "SAVED_PLACE",
+        "entityKey": "123e4567-e89b-42d3-a456-426614174000",
+        "groups": {
+          "lifecycle": {
+            "hlc": "000001a2191e561e.00000000.123e4567-e89b-42d3-a456-426614174000",
+            "value": {
+              "deleted": false
+            }
+          },
+          "fields": {
+            "hlc": "000001a2191e561f.00000000.123e4567-e89b-42d3-a456-426614174000",
+            "value": {
+              "label": "Zeta Cafe",
+              "createdAt": 1000
+            }
+          }
+        }
+      },
+      "expectedCanonicalJson": "{\"entityKey\":\"123e4567-e89b-42d3-a456-426614174000\",\"entityType\":\"SAVED_PLACE\",\"groups\":{\"fields\":{\"hlc\":\"000001a2191e561f.00000000.123e4567-e89b-42d3-a456-426614174000\",\"value\":{\"createdAt\":1000,\"label\":\"Zeta Cafe\"}},\"lifecycle\":{\"hlc\":\"000001a2191e561e.00000000.123e4567-e89b-42d3-a456-426614174000\",\"value\":{\"deleted\":false}}}}",
+      "expectedSha256": "4e0671a126c5b4e73e7f5521aca9b71a76a3f11686e2206e44827caabf1a8b92"
+    },
+    {
+      "name": "unknown-group-and-unknown-fields-preserved-verbatim",
+      "a": {
+        "entityType": "ENTRY",
+        "entityKey": "550e8400-e29b-41d4-a716-446655440000",
+        "groups": {
+          "lifecycle": {
+            "hlc": "000001a2191e561e.00000000.123e4567-e89b-42d3-a456-426614174000",
+            "value": {
+              "deleted": false
+            }
+          },
+          "header": {
+            "hlc": "000001a2191e561f.00000000.9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f",
+            "value": {
+              "consumedAt": 2000,
+              "localDate": "2026-11-27",
+              "createdAt": 1000,
+              "futureRating": 5
+            }
+          },
+          "futureNotes": {
+            "hlc": "000001a2191e561e.00000000.123e4567-e89b-42d3-a456-426614174000",
+            "value": {
+              "text": "from v2 client"
+            }
+          }
+        }
+      },
+      "b": {
+        "entityType": "ENTRY",
+        "entityKey": "550e8400-e29b-41d4-a716-446655440000",
+        "groups": {
+          "lifecycle": {
+            "hlc": "000001a2191e561f.00000000.123e4567-e89b-42d3-a456-426614174000",
+            "value": {
+              "deleted": true
+            }
+          },
+          "header": {
+            "hlc": "000001a2191e561e.00000000.123e4567-e89b-42d3-a456-426614174000",
+            "value": {
+              "consumedAt": 1000,
+              "localDate": "2026-11-27",
+              "createdAt": 1000
+            }
+          }
+        }
+      },
+      "expectedCanonicalJson": "{\"entityKey\":\"550e8400-e29b-41d4-a716-446655440000\",\"entityType\":\"ENTRY\",\"groups\":{\"futureNotes\":{\"hlc\":\"000001a2191e561e.00000000.123e4567-e89b-42d3-a456-426614174000\",\"value\":{\"text\":\"from v2 client\"}},\"header\":{\"hlc\":\"000001a2191e561f.00000000.9f8c2a1b-4d3e-4f6a-9b8c-1a2b3c4d5e6f\",\"value\":{\"consumedAt\":2000,\"createdAt\":1000,\"futureRating\":5,\"localDate\":\"2026-11-27\"}},\"lifecycle\":{\"hlc\":\"000001a2191e561f.00000000.123e4567-e89b-42d3-a456-426614174000\",\"value\":{\"deleted\":true}}}}",
+      "expectedSha256": "887782d493bf22d11f69f2bbb88af9667659cb4e5120bfc1cf8fba4433afca99"
+    }
+  ]
+}
