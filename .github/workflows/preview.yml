@@ -1,0 +1,43 @@
+name: Preview Website
+
+on:
+  pull_request:
+
+permissions: {}
+
+jobs:
+  preview:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    environment:
+      name: preview
+      url: ${{ steps.deploy.outputs.url }}
+    concurrency:
+      group: deploy-preview-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version-file: apps/web/package.json
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run check
+      - uses: abraham/firebase-wif@v0.3.1
+        with:
+          workload_identity_provider: ${{ vars.FIREBASE_WIF_PROVIDER }}
+          service_account: ${{ vars.FIREBASE_WIF_SERVICE_ACCOUNT }}
+          working_directory: apps/web
+      - id: deploy
+        run: |
+          npx firebase-tools hosting:channel:deploy "pr-${{ github.event.number }}" --expires 7d --non-interactive --json > deploy.json
+          echo "url=$(jq -r '.result[].url' deploy.json | head -n 1)" >> "$GITHUB_OUTPUT"

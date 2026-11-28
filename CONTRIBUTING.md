@@ -13,6 +13,17 @@ Install repo tooling once:
 
 ```sh
 npm ci
+(cd apps/web && npm ci)
+```
+
+## Running the website locally
+
+The marketing and legal website (`https://morsel.fyi`) lives in [`apps/web/`](apps/web/) and is built with Eleventy (see
+[`specs/marketing-website.md`](specs/marketing-website.md)):
+
+```sh
+(cd apps/web && npm run dev)     # live-reloading preview server
+(cd apps/web && npm run check)   # production build into _site/ + output/link verification
 ```
 
 ## Running the app locally
@@ -145,8 +156,9 @@ Run the same checks that [`.github/workflows/ci.yml`](.github/workflows/ci.yml) 
 (cd apps/android && ./gradlew spotlessApply)
 npm run format
 
-# Verify formatting, Detekt static analysis, file modularity limits, Android Lint (warnings are errors), unit tests, and privacy audit
+# Verify formatting, website build, Detekt static analysis, file modularity limits, Android Lint (warnings are errors), unit tests, and privacy audit
 npm run format:check
+(cd apps/web && npm run check)
 (cd apps/android && ./gradlew spotlessCheck detektMain detektTest detektDebugAndroidTest verifyFileModularity lintDebug testDebugUnitTest verifyReleaseManifestPrivacy)
 
 # Verify release build (R8 minification + resource shrinking)
