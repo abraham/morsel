@@ -25,6 +25,8 @@ import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -46,8 +48,10 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -56,10 +60,12 @@ import coil3.compose.AsyncImage
 import fyi.morsel.R
 import fyi.morsel.data.EntryRepository
 import fyi.morsel.data.ItemType
+import fyi.morsel.data.Preparation
 import fyi.morsel.data.photo.EncryptedPhotoRequest
 import fyi.morsel.ui.common.DarkSystemBarsEffect
 import fyi.morsel.ui.common.EditorPendingPhoto
 import fyi.morsel.ui.common.PendingPhotoUiStatus
+import fyi.morsel.ui.common.labelRes
 import fyi.morsel.ui.theme.tabularNumbers
 
 private sealed interface EditorCarouselItem {
@@ -355,36 +361,43 @@ internal fun EditorPhotoActions(
     canAddPhoto: Boolean,
     canAddFromCamera: Boolean,
     hasImportError: Boolean,
+    selectedPreparation: Preparation?,
+    preparationEnabled: Boolean,
     onAddFromCamera: () -> Unit,
     onAddFromGallery: () -> Unit,
+    onEditPreparation: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val preparationLabel = selectedPreparation?.let { stringResource(it.labelRes()) }
+        ?: stringResource(R.string.editor_preparation_label)
+    val preparationCd = stringResource(R.string.editor_preparation_picker_cd, preparationLabel)
+
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        if (canAddPhoto) {
-            FlexBox(
-                config = {
-                    wrap(FlexWrap.Wrap)
-                    rowGap(4.dp)
-                    columnGap(8.dp)
-                }
-            ) {
-                if (canAddFromCamera) {
-                    AssistChip(
-                        onClick = onAddFromCamera,
-                        label = { Text(text = stringResource(R.string.editor_add_camera)) },
-                        leadingIcon = {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_camera),
-                                contentDescription = null,
-                                modifier = Modifier.size(AssistChipDefaults.IconSize)
-                            )
-                        },
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                    )
-                }
+        FlexBox(
+            config = {
+                wrap(FlexWrap.Wrap)
+                rowGap(4.dp)
+                columnGap(8.dp)
+            }
+        ) {
+            if (canAddPhoto && canAddFromCamera) {
+                AssistChip(
+                    onClick = onAddFromCamera,
+                    label = { Text(text = stringResource(R.string.editor_add_camera)) },
+                    leadingIcon = {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_camera),
+                            contentDescription = null,
+                            modifier = Modifier.size(AssistChipDefaults.IconSize)
+                        )
+                    },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                )
+            }
+            if (canAddPhoto) {
                 AssistChip(
                     onClick = onAddFromGallery,
                     label = { Text(text = stringResource(R.string.editor_add_gallery)) },
@@ -398,6 +411,28 @@ internal fun EditorPhotoActions(
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                 )
             }
+            FilterChip(
+                selected = selectedPreparation != null,
+                onClick = onEditPreparation,
+                enabled = preparationEnabled,
+                label = {
+                    Text(
+                        text = preparationLabel,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_tune),
+                        contentDescription = null,
+                        modifier = Modifier.size(FilterChipDefaults.IconSize)
+                    )
+                },
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .semantics { contentDescription = preparationCd }
+            )
         }
 
         if (hasImportError) {

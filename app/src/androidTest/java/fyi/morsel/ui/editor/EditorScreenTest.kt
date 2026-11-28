@@ -11,8 +11,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -24,8 +26,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import fyi.morsel.data.EntryLocation
 import fyi.morsel.data.EntryRepository
 import fyi.morsel.data.ItemType
+import fyi.morsel.data.LocationSource
+import fyi.morsel.data.Preparation
 import fyi.morsel.data.RoomTransactionRunner
 import fyi.morsel.data.ai.AiPreferences
 import fyi.morsel.data.ai.InMemoryAiPreferencesStore
@@ -395,6 +400,170 @@ class EditorScreenTest {
         } finally {
             database.close()
         }
+    }
+
+    @Test
+    fun bottomActionBar_placesChipsLeftAndSaveRightAndOpensBottomSheets() {
+        val now = Instant.parse("2026-11-21T12:00:00Z")
+        var locationClicks = 0
+        var saveClicks = 0
+        var confirmedInstant: Instant? = null
+        var uiState by mutableStateOf(
+            EditorUiState(
+                isEditMode = false,
+                isLoading = false,
+                items = listOf(
+                    EditorItemUiState(localId = 0, itemType = ItemType.FOOD, description = "Lentil soup")
+                ),
+                consumedAt = now,
+                location = EntryLocation(label = "Home", source = LocationSource.MANUAL)
+            )
+        )
+
+        composeRule.setContent {
+            MorselTheme(dynamicColor = false) {
+                EditorScreen(
+                    uiState = uiState,
+                    clock = Clock.fixed(now, ZoneOffset.UTC),
+                    zoneId = ZoneOffset.UTC,
+                    imageLoader = null,
+                    canAddFromCamera = false,
+                    callbacks = EditorCallbacks(
+                        onPreparationChange = { idx, prep ->
+                            uiState = uiState.copy(
+                                items = uiState.items.mapIndexed { i, it ->
+                                    if (i == idx) it.copy(preparation = prep) else it
+                                }
+                            )
+                        },
+                        onSlotChange = { uiState = uiState.copy(slot = it) },
+                        onConsumedAtChange = {
+                            confirmedInstant = it
+                            uiState = uiState.copy(consumedAt = it)
+                        },
+                        onEditLocation = { locationClicks += 1 },
+                        onSave = { saveClicks += 1 }
+                    )
+                )
+            }
+        }
+
+        val slotBounds = composeRule.onNodeWithText("Entry slot").getUnclippedBoundsInRoot()
+        val saveBounds = composeRule.onNodeWithText("Save").getUnclippedBoundsInRoot()
+        assertEquals(true, saveBounds.left >= slotBounds.right)
+
+        // Item-level Preparation chip sits next to the photo buttons and opens the bottom sheet.
+        composeRule.onNodeWithText("Preparation").performScrollTo().performClick()
+        composeRule.onNodeWithText("Homemade").performClick()
+        assertEquals(Preparation.HOMEMADE, uiState.primaryItem.preparation)
+        composeRule.onNodeWithText("Homemade").performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithText("Homemade").performScrollTo().performClick()
+        composeRule.onNodeWithText("No preparation").performClick()
+        assertEquals(null, uiState.primaryItem.preparation)
+
+        // Time chip opens Date & time bottom sheet with Time/Date tabs and confirms.
+        composeRule.onNodeWithContentDescription("Change eaten time:", substring = true)
+            .performScrollTo()
+            .performClick()
+        composeRule.onNodeWithText("Date & time").assertIsDisplayed()
+        composeRule.onNodeWithText("Date").performClick()
+        composeRule.onNodeWithText("Time").performClick()
+        composeRule.onNodeWithText("OK").performClick()
+        assertEquals(now, confirmedInstant)
+
+        // Location chip shows current location and invokes location sheet callback.
+        composeRule.onNodeWithText("Home").performScrollTo().performClick()
+        assertEquals(1, locationClicks)
+
+        // Save button on the bottom row triggers save.
+        composeRule.onNodeWithText("Save").performClick()
+        assertEquals(1, saveClicks)
+    }
+
+    @Test
+    fun addingItem_collapsesPreviousItemToDisplayCardAndSwitchesOnTap() {
+        val now = Instant.parse("2026-11-21T12:00:00Z")
+        var nextLocalId = 1
+        var uiState by mutableStateOf(
+            EditorUiState(
+                isEditMode = false,
+                isLoading = false,
+                items = listOf(
+                    EditorItemUiState(
+                        localId = 0,
+                        itemType = ItemType.FOOD,
+                        preparation = Preparation.HOMEMADE,
+                        description = "Oats"
+                    )
+                ),
+                consumedAt = now
+            )
+        )
+
+        composeRule.setContent {
+            MorselTheme(dynamicColor = false) {
+                EditorScreen(
+                    uiState = uiState,
+                    clock = Clock.fixed(now, ZoneOffset.UTC),
+                    zoneId = ZoneOffset.UTC,
+                    imageLoader = null,
+                    canAddFromCamera = false,
+                    callbacks = EditorCallbacks(
+                        onItemTypeChange = { idx, type ->
+                            uiState = uiState.copy(
+                                items = uiState.items.mapIndexed { i, it ->
+                                    if (i == idx) it.copy(itemType = type) else it
+                                }
+                            )
+                        },
+                        onDescriptionChange = { idx, text ->
+                            uiState = uiState.copy(
+                                items = uiState.items.mapIndexed { i, it ->
+                                    if (i == idx) it.copy(description = text) else it
+                                }
+                            )
+                        },
+                        onPreparationChange = { idx, prep ->
+                            uiState = uiState.copy(
+                                items = uiState.items.mapIndexed { i, it ->
+                                    if (i == idx) it.copy(preparation = prep) else it
+                                }
+                            )
+                        },
+                        onAddItem = {
+                            uiState = uiState.copy(
+                                items = uiState.items + EditorItemUiState(localId = nextLocalId++)
+                            )
+                        }
+                    )
+                )
+            }
+        }
+
+        // Initially editing item 1; Preparation chip reflects item 1 ("Homemade").
+        composeRule.onNodeWithText("Homemade").assertIsDisplayed()
+
+        // Add item 2: item 1 collapses to display-only card, item 2 becomes active editor.
+        composeRule.onNodeWithText("Add another item").performScrollTo().performClick()
+        composeRule.onNodeWithText("Item 2").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Item 1").assertDoesNotExist()
+        composeRule.onNodeWithText("Oats").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Preparation").assertIsDisplayed()
+
+        // Edit item 2 and set its preparation via the item-level chip next to the photo buttons.
+        composeRule.onNodeWithText("Drink").performScrollTo().performClick()
+        composeRule.onNodeWithText("What did you drink?").performScrollTo().performTextInput("Latte")
+        composeRule.onNodeWithText("Preparation").performScrollTo().performClick()
+        composeRule.onNodeWithText("Takeout").performClick()
+        assertEquals(listOf(Preparation.HOMEMADE, Preparation.TAKEOUT), uiState.items.map { it.preparation })
+
+        // Tap collapsed item 1 to switch back to editing it; item 2 collapses to display-only card.
+        composeRule.onNodeWithText("Oats").performScrollTo().performClick()
+        composeRule.onNodeWithText("Item 1").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Item 2").assertDoesNotExist()
+        composeRule.onNodeWithText("Latte").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Select preparation: Homemade").performScrollTo().assertIsDisplayed()
     }
 }
 

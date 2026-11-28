@@ -10,14 +10,13 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -25,7 +24,6 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.ButtonGroupDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -38,11 +36,14 @@ import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -51,11 +52,13 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
+import coil3.compose.AsyncImage
 import fyi.morsel.R
 import fyi.morsel.data.ItemType
-import fyi.morsel.data.Preparation
 import fyi.morsel.data.autocomplete.FoodAutocompleteSuggestion
 import fyi.morsel.data.balance.ParsedItemBalance
+import fyi.morsel.data.photo.EncryptedPhotoRequest
+import fyi.morsel.ui.balance.HighlightedFoodText
 import fyi.morsel.ui.balance.rememberMealBalanceOutputTransformation
 import fyi.morsel.ui.common.FoodAutocompleteChipStrip
 import fyi.morsel.ui.common.FoodAutocompletePanel
@@ -63,7 +66,125 @@ import fyi.morsel.ui.common.IncognitoTextInput
 import fyi.morsel.ui.common.MorselCard
 import fyi.morsel.ui.common.labelRes
 import fyi.morsel.ui.common.rememberSyncedTextFieldState
+import fyi.morsel.ui.log.ItemTypeBadge
 import fyi.morsel.ui.log.isReducedMotionEnabled
+
+/**
+ * Compact display-only summary card for non-active items in a multi-item entry.
+ * Tapping switches editing to this item.
+ */
+@Composable
+internal fun EditorCollapsedItemCard(
+    item: EditorItemUiState,
+    itemIndex: Int,
+    canRemove: Boolean,
+    isSaving: Boolean,
+    imageLoader: ImageLoader?,
+    parsedBalance: ParsedItemBalance?,
+    onSelect: () -> Unit,
+    onRemoveItem: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val editActionLabel = stringResource(R.string.editor_edit_item_action)
+    val preparationLabel = item.preparation?.let { stringResource(it.labelRes()) }
+    val photoCount = item.photoFileNames.size + item.pendingPhotos.size
+    val photoCountLabel = if (photoCount > 0) {
+        pluralStringResource(R.plurals.editor_collapsed_photos_count, photoCount, photoCount)
+    } else {
+        null
+    }
+    val metadataText = listOfNotNull(preparationLabel, photoCountLabel).joinToString(separator = " · ")
+    val trimmedDescription = item.description.trim()
+
+    MorselCard(
+        modifier = modifier,
+        contentPadding = PaddingValues(
+            start = 14.dp,
+            top = 10.dp,
+            end = if (canRemove) 4.dp else 14.dp,
+            bottom = 10.dp
+        ),
+        verticalSpacing = 0.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
+                .clickable(
+                    enabled = !isSaving,
+                    role = Role.Button,
+                    onClickLabel = editActionLabel,
+                    onClick = onSelect
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            ItemTypeBadge(
+                itemType = item.itemType,
+                badgeSize = 32.dp,
+                iconSize = 18.dp
+            )
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                if (trimmedDescription.isNotEmpty()) {
+                    HighlightedFoodText(
+                        description = trimmedDescription,
+                        parsedItem = parsedBalance,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                } else {
+                    Text(
+                        text = stringResource(R.string.editor_collapsed_item_empty, itemIndex + 1),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (metadataText.isNotEmpty()) {
+                    Text(
+                        text = metadataText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            val firstPhoto = item.photoFileNames.firstOrNull()
+            if (firstPhoto != null && imageLoader != null) {
+                AsyncImage(
+                    model = EncryptedPhotoRequest(fileName = firstPhoto, thumbnail = true),
+                    imageLoader = imageLoader,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                )
+            }
+
+            if (canRemove) {
+                IconButton(
+                    onClick = onRemoveItem,
+                    enabled = !isSaving
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = stringResource(R.string.action_remove_item_cd)
+                    )
+                }
+            }
+        }
+    }
+}
 
 @Composable
 internal fun EditorItemComposer(
@@ -79,12 +200,12 @@ internal fun EditorItemComposer(
     descriptionFocusRequester: FocusRequester?,
     autocompleteSuggestions: List<FoodAutocompleteSuggestion>,
     onItemTypeChange: (ItemType) -> Unit,
-    onPreparationChange: (Preparation?) -> Unit,
     onDescriptionChange: (String) -> Unit,
     onFocusChanged: (Boolean) -> Unit,
     onSelectAutocomplete: (FoodAutocompleteSuggestion) -> Unit,
     onAddFromCamera: () -> Unit,
     onAddFromGallery: () -> Unit,
+    onEditPreparation: () -> Unit,
     onViewPhoto: (String) -> Unit,
     onRemovePhoto: (String) -> Unit,
     onRemoveItem: () -> Unit,
@@ -242,48 +363,16 @@ internal fun EditorItemComposer(
             }
         }
 
-        if (canAddPhoto || hasImportError) {
-            EditorPhotoActions(
-                canAddPhoto = canAddPhoto,
-                canAddFromCamera = canAddFromCamera,
-                hasImportError = hasImportError,
-                onAddFromCamera = onAddFromCamera,
-                onAddFromGallery = onAddFromGallery
-            )
-        }
-
-        PreparationSelector(
+        EditorPhotoActions(
+            canAddPhoto = canAddPhoto,
+            canAddFromCamera = canAddFromCamera,
+            hasImportError = hasImportError,
             selectedPreparation = item.preparation,
-            enabled = !isSaving,
-            onSelectPreparation = onPreparationChange
+            preparationEnabled = !isSaving,
+            onAddFromCamera = onAddFromCamera,
+            onAddFromGallery = onAddFromGallery,
+            onEditPreparation = onEditPreparation
         )
-    }
-}
-
-@Composable
-private fun PreparationSelector(
-    selectedPreparation: Preparation?,
-    enabled: Boolean,
-    onSelectPreparation: (Preparation?) -> Unit
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-            text = stringResource(R.string.editor_preparation_label),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(Preparation.entries, key = { it.name }) { preparation ->
-                val selected = selectedPreparation == preparation
-                FilterChip(
-                    selected = selected,
-                    onClick = { onSelectPreparation(if (selected) null else preparation) },
-                    enabled = enabled,
-                    label = { Text(text = stringResource(preparation.labelRes())) },
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                )
-            }
-        }
     }
 }
 

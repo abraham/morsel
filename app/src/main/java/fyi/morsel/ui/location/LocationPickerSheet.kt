@@ -82,7 +82,8 @@ fun LocationPickerSheet(
     onLocationPermissionDenied: (permanently: Boolean) -> Unit,
     onToggleSaved: (EntryLocation) -> Unit,
     onSelect: (EntryLocation) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onRemove: (() -> Unit)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
@@ -100,6 +101,14 @@ fun LocationPickerSheet(
             onSelect = { location ->
                 onSelect(location)
                 scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() }
+            },
+            onRemove = if (isChangingLocation && onRemove != null) {
+                {
+                    onRemove()
+                    scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() }
+                }
+            } else {
+                null
             }
         )
     }
@@ -124,7 +133,8 @@ private fun LocationPickerContent(
     onUseCurrentLocation: () -> Unit,
     onLocationPermissionDenied: (Boolean) -> Unit,
     onToggleSaved: (EntryLocation) -> Unit,
-    onSelect: (EntryLocation) -> Unit
+    onSelect: (EntryLocation) -> Unit,
+    onRemove: (() -> Unit)?
 ) {
     val typedName = uiState.query.trim()
     val manualLocation = if (typedName.isEmpty()) {
@@ -141,15 +151,32 @@ private fun LocationPickerContent(
             .fillMaxWidth()
             .imePadding()
     ) {
-        Text(
-            text = stringResource(
-                if (isChangingLocation) R.string.location_picker_title_change else R.string.location_picker_title_add
-            ),
-            style = MaterialTheme.typography.titleLarge,
+        Row(
             modifier = Modifier
-                .padding(horizontal = 24.dp)
-                .semantics { heading() }
-        )
+                .fillMaxWidth()
+                .padding(start = 24.dp, end = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = stringResource(
+                    if (isChangingLocation) {
+                        R.string.location_picker_title_change
+                    } else {
+                        R.string.location_picker_title_add
+                    }
+                ),
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { heading() }
+            )
+            if (onRemove != null) {
+                TextButton(onClick = onRemove) {
+                    Text(text = stringResource(R.string.editor_remove_location_cd))
+                }
+            }
+        }
         Spacer(modifier = Modifier.height(12.dp))
         val queryState = rememberSyncedTextFieldState(
             text = uiState.query,

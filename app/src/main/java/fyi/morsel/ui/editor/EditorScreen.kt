@@ -25,7 +25,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -40,6 +39,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -114,11 +114,40 @@ fun EditorScreen(
     val descriptionUpdatedMessage = stringResource(R.string.editor_ai_description_updated)
     val undoLabel = stringResource(R.string.action_undo)
     var showDiscardDialog by rememberSaveable { mutableStateOf(false) }
-    var showDatePicker by rememberSaveable { mutableStateOf(false) }
-    var pickedUtcDateMillis by rememberSaveable { mutableStateOf<Long?>(null) }
+    var showPreparationSheet by rememberSaveable { mutableStateOf(false) }
+    var showSlotSheet by rememberSaveable { mutableStateOf(false) }
+    var showDateTimeSheet by rememberSaveable { mutableStateOf(false) }
     var fullScreenPhotoFileName by rememberSaveable { mutableStateOf<String?>(null) }
     var fullScreenPhotoIsDrink by rememberSaveable { mutableStateOf(false) }
     var galleryTargetItemIndex by rememberSaveable { mutableIntStateOf(0) }
+    var activeItemLocalId by rememberSaveable { mutableStateOf<Int?>(null) }
+    var knownItemIds by remember { mutableStateOf<List<Int>>(emptyList()) }
+
+    val effectiveActiveLocalId = if (uiState.isLoading || uiState.items.isEmpty()) {
+        activeItemLocalId
+    } else {
+        resolveNextActiveItemLocalId(
+            currentActiveId = activeItemLocalId,
+            previousItemIds = knownItemIds,
+            items = uiState.items
+        )
+    }
+    val activeItemIndex = uiState.items
+        .indexOfFirst { it.localId == effectiveActiveLocalId }
+        .coerceAtLeast(0)
+    val activeItem = uiState.items.getOrNull(activeItemIndex)
+
+    SideEffect {
+        if (!uiState.isLoading && uiState.items.isNotEmpty()) {
+            if (activeItemLocalId != effectiveActiveLocalId) {
+                activeItemLocalId = effectiveActiveLocalId
+            }
+            val currentIds = uiState.items.map { it.localId }
+            if (knownItemIds != currentIds) {
+                knownItemIds = currentIds
+            }
+        }
+    }
 
     LaunchedEffect(uiState.pendingDescriptionUndo?.eventId) {
         val pending = uiState.pendingDescriptionUndo ?: return@LaunchedEffect
@@ -175,20 +204,36 @@ fun EditorScreen(
         showDiscardDialog = true
     }
 
-    // Focus the description once for a new single-item entry; not again after rotation, which would
-    // reopen a keyboard the user dismissed, and not when prefilled from a planned meal.
-    var hasAutoFocused by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(uiState.isEditMode, uiState.isLoading, uiState.plannedBanner) {
-        if (!hasAutoFocused && !uiState.isEditMode && !uiState.isLoading &&
-            uiState.isSingleItem && uiState.plannedBanner == null
+    // Focus the description once for a new single-item entry or a newly added blank item;
+    // not again after rotation, which would reopen a keyboard the user dismissed.
+    var lastAutoFocusedLocalId by rememberSaveable { mutableStateOf<Int?>(null) }
+    LaunchedEffect(uiState.isEditMode, uiState.isLoading, uiState.plannedBanner, effectiveActiveLocalId) {
+        val currentActive = uiState.items.firstOrNull { it.localId == effectiveActiveLocalId } ?: return@LaunchedEffect
+        val isNewBlankAddedItem = !uiState.isSingleItem &&
+            currentActive.existingItemId == null &&
+            currentActive.description.isBlank()
+        val isNewSingleItem = !uiState.isEditMode && uiState.isSingleItem && uiState.plannedBanner == null
+        if (!uiState.isLoading &&
+            lastAutoFocusedLocalId != currentActive.localId &&
+            (isNewSingleItem || isNewBlankAddedItem)
         ) {
             focusRequester.requestFocus()
-            hasAutoFocused = true
+            lastAutoFocusedLocalId = currentActive.localId
         }
     }
 
     val isSingleDrink = uiState.isSingleItem && uiState.primaryItem.itemType == ItemType.DRINK
     val isSingleEntry = uiState.isSingleItem
+    val today = clock.instant().atZone(zoneId).toLocalDate()
+    val consumedAtLabel = formatConsumedAtChipLabel(uiState.consumedAt, today, zoneId)
+    val consumedAtCd = stringResource(
+        when {
+            !isSingleEntry -> R.string.editor_time_cd
+            isSingleDrink -> R.string.editor_drunk_at_cd
+            else -> R.string.editor_eaten_at_cd
+        },
+        consumedAtLabel
+    )
 
     Scaffold(
         modifier = modifier
@@ -201,12 +246,26 @@ fun EditorScreen(
                 isSingleEntry = isSingleEntry,
                 isSingleDrink = isSingleDrink,
                 hasSlot = uiState.slot != null,
-                canSave = uiState.canSave,
                 canDelete = !uiState.isSaving && !uiState.isLoading,
                 onBack = handleBack,
-                onDelete = callbacks.onDelete,
-                onSave = callbacks.onSave
+                onDelete = callbacks.onDelete
             )
+        },
+        bottomBar = {
+            if (!uiState.isLoading) {
+                EditorBottomActionBar(
+                    selectedSlot = uiState.slot,
+                    consumedAtLabel = consumedAtLabel,
+                    consumedAtCd = consumedAtCd,
+                    location = uiState.location,
+                    enabled = !uiState.isSaving,
+                    canSave = uiState.canSave,
+                    onEditSlot = { showSlotSheet = true },
+                    onEditTime = { showDateTimeSheet = true },
+                    onEditLocation = callbacks.onEditLocation,
+                    onSave = callbacks.onSave
+                )
+            }
         },
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { innerPadding ->
@@ -217,17 +276,6 @@ fun EditorScreen(
                     .padding(innerPadding)
             )
         } else {
-            val today = clock.instant().atZone(zoneId).toLocalDate()
-            val consumedAtLabel = formatConsumedAtChipLabel(uiState.consumedAt, today, zoneId)
-            val consumedAtCd = stringResource(
-                when {
-                    !isSingleEntry -> R.string.editor_time_cd
-                    isSingleDrink -> R.string.editor_drunk_at_cd
-                    else -> R.string.editor_eaten_at_cd
-                },
-                consumedAtLabel
-            )
-
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -269,45 +317,61 @@ fun EditorScreen(
                     } else {
                         null
                     }
-                    EditorItemComposer(
-                        item = item,
-                        itemIndex = index,
-                        showHeader = !isSingleEntry,
-                        canRemove = !isSingleEntry && !uiState.isSaving,
-                        isSaving = uiState.isSaving,
-                        canAddPhoto = uiState.canAddPhotoFor(index),
-                        canAddFromCamera = canAddFromCamera,
-                        hasImportError = uiState.photoImportError && index == galleryTargetItemIndex,
-                        imageLoader = imageLoader,
-                        descriptionFocusRequester = if (index == 0) focusRequester else null,
-                        autocompleteSuggestions = if (uiState.autocompleteItemIndex == index) {
-                            uiState.autocompleteSuggestions
-                        } else {
-                            emptyList()
-                        },
-                        onItemTypeChange = { type -> callbacks.onItemTypeChange(index, type) },
-                        onPreparationChange = { preparation -> callbacks.onPreparationChange(index, preparation) },
-                        onDescriptionChange = { text -> callbacks.onDescriptionChange(index, text) },
-                        onFocusChanged = { focused -> callbacks.onItemFocusChanged(index, focused) },
-                        onSelectAutocomplete = { suggestion ->
-                            callbacks.onSelectAutocompleteSuggestion(index, suggestion)
-                        },
-                        onAddFromCamera = { callbacks.onAddFromCamera(index, item.remainingPhotoSlots) },
-                        onAddFromGallery = { launchGalleryForItem(index) },
-                        onViewPhoto = { fileName ->
-                            fullScreenPhotoIsDrink = item.itemType == ItemType.DRINK
-                            fullScreenPhotoFileName = fileName
-                        },
-                        onRemovePhoto = { fileName -> callbacks.onRemovePhoto(index, fileName) },
-                        onDownloadPendingPhoto = { uuid -> callbacks.onDownloadPendingPhoto(index, uuid) },
-                        onRemovePendingPhoto = { uuid -> callbacks.onRemovePendingPhoto(index, uuid) },
-                        onRemoveItem = { callbacks.onRemoveItem(index) },
-                        onDescribePhotos = { callbacks.onDescribePhotos(index) },
-                        onCancelPhotoAnalysis = { callbacks.onCancelPhotoAnalysis(index) },
-                        onAcceptSuggestedItemType = { callbacks.onAcceptSuggestedItemType(index) },
-                        onDismissSuggestedItemType = { callbacks.onDismissSuggestedItemType(index) },
-                        parsedBalance = parsedBalance
-                    )
+                    if (index == activeItemIndex) {
+                        EditorItemComposer(
+                            item = item,
+                            itemIndex = index,
+                            showHeader = !isSingleEntry,
+                            canRemove = !isSingleEntry && !uiState.isSaving,
+                            isSaving = uiState.isSaving,
+                            canAddPhoto = uiState.canAddPhotoFor(index),
+                            canAddFromCamera = canAddFromCamera,
+                            hasImportError = uiState.photoImportError && index == galleryTargetItemIndex,
+                            imageLoader = imageLoader,
+                            descriptionFocusRequester = focusRequester,
+                            autocompleteSuggestions = if (uiState.autocompleteItemIndex == index) {
+                                uiState.autocompleteSuggestions
+                            } else {
+                                emptyList()
+                            },
+                            onItemTypeChange = { type -> callbacks.onItemTypeChange(index, type) },
+                            onDescriptionChange = { text -> callbacks.onDescriptionChange(index, text) },
+                            onFocusChanged = { focused -> callbacks.onItemFocusChanged(index, focused) },
+                            onSelectAutocomplete = { suggestion ->
+                                callbacks.onSelectAutocompleteSuggestion(index, suggestion)
+                            },
+                            onAddFromCamera = { callbacks.onAddFromCamera(index, item.remainingPhotoSlots) },
+                            onAddFromGallery = { launchGalleryForItem(index) },
+                            onEditPreparation = { showPreparationSheet = true },
+                            onViewPhoto = { fileName ->
+                                fullScreenPhotoIsDrink = item.itemType == ItemType.DRINK
+                                fullScreenPhotoFileName = fileName
+                            },
+                            onRemovePhoto = { fileName -> callbacks.onRemovePhoto(index, fileName) },
+                            onDownloadPendingPhoto = { uuid -> callbacks.onDownloadPendingPhoto(index, uuid) },
+                            onRemovePendingPhoto = { uuid -> callbacks.onRemovePendingPhoto(index, uuid) },
+                            onRemoveItem = { callbacks.onRemoveItem(index) },
+                            onDescribePhotos = { callbacks.onDescribePhotos(index) },
+                            onCancelPhotoAnalysis = { callbacks.onCancelPhotoAnalysis(index) },
+                            onAcceptSuggestedItemType = { callbacks.onAcceptSuggestedItemType(index) },
+                            onDismissSuggestedItemType = { callbacks.onDismissSuggestedItemType(index) },
+                            parsedBalance = parsedBalance
+                        )
+                    } else {
+                        EditorCollapsedItemCard(
+                            item = item,
+                            itemIndex = index,
+                            canRemove = !isSingleEntry && !uiState.isSaving,
+                            isSaving = uiState.isSaving,
+                            imageLoader = imageLoader,
+                            parsedBalance = parsedBalance,
+                            onSelect = {
+                                callbacks.onItemFocusChanged(activeItemIndex, false)
+                                activeItemLocalId = item.localId
+                            },
+                            onRemoveItem = { callbacks.onRemoveItem(index) }
+                        )
+                    }
                 }
 
                 TextButton(
@@ -328,18 +392,6 @@ fun EditorScreen(
                 uiState.liveBalanceSummary?.let { summary ->
                     LiveMealBalancePreview(summary = summary)
                 }
-
-                EditorEntryDetailsBar(
-                    selectedSlot = uiState.slot,
-                    consumedAtLabel = consumedAtLabel,
-                    consumedAtCd = consumedAtCd,
-                    location = uiState.location,
-                    enabled = !uiState.isSaving,
-                    onSelectSlot = callbacks.onSlotChange,
-                    onEditTime = { showDatePicker = true },
-                    onEditLocation = callbacks.onEditLocation,
-                    onRemoveLocation = callbacks.onRemoveLocation
-                )
 
                 if (uiState.isEditMode && uiState.createdAt != null && uiState.updatedAt != null) {
                     Text(
@@ -367,22 +419,35 @@ fun EditorScreen(
         )
     }
 
-    EditorDateTimePickers(
-        consumedAt = uiState.consumedAt,
-        zoneId = zoneId,
-        showDatePicker = showDatePicker,
-        pickedUtcDateMillis = pickedUtcDateMillis,
-        onDatePicked = { millis ->
-            pickedUtcDateMillis = millis
-            showDatePicker = false
-        },
-        onDismissDatePicker = { showDatePicker = false },
-        onTimeConfirmed = { updated ->
-            callbacks.onConsumedAtChange(updated)
-            pickedUtcDateMillis = null
-        },
-        onDismissTimePicker = { pickedUtcDateMillis = null }
-    )
+    if (showPreparationSheet) {
+        EditorPreparationSheet(
+            selectedPreparation = activeItem?.preparation,
+            onSelectPreparation = { preparation ->
+                callbacks.onPreparationChange(activeItemIndex, preparation)
+            },
+            onDismiss = { showPreparationSheet = false }
+        )
+    }
+
+    if (showSlotSheet) {
+        EditorSlotSheet(
+            selectedSlot = uiState.slot,
+            onSelectSlot = callbacks.onSlotChange,
+            onDismiss = { showSlotSheet = false }
+        )
+    }
+
+    if (showDateTimeSheet) {
+        EditorDateTimeSheet(
+            consumedAt = uiState.consumedAt,
+            zoneId = zoneId,
+            onConfirm = { updated ->
+                callbacks.onConsumedAtChange(updated)
+                showDateTimeSheet = false
+            },
+            onDismiss = { showDateTimeSheet = false }
+        )
+    }
 
     val previewFileName = fullScreenPhotoFileName
     if (previewFileName != null && imageLoader != null) {
@@ -401,11 +466,9 @@ private fun EditorTopBar(
     isSingleEntry: Boolean,
     isSingleDrink: Boolean,
     hasSlot: Boolean,
-    canSave: Boolean,
     canDelete: Boolean,
     onBack: () -> Unit,
-    onDelete: () -> Unit,
-    onSave: () -> Unit
+    onDelete: () -> Unit
 ) {
     TopAppBar(
         title = {
@@ -445,16 +508,6 @@ private fun EditorTopBar(
                         )
                     )
                 }
-            }
-            FilledTonalButton(
-                onClick = onSave,
-                enabled = canSave,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
-                modifier = Modifier
-                    .padding(end = 8.dp)
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            ) {
-                Text(text = stringResource(R.string.action_save))
             }
         }
     )
