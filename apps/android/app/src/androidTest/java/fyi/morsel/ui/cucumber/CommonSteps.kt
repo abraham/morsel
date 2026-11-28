@@ -5,11 +5,13 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import fyi.morsel.data.EntrySlot
@@ -93,12 +95,15 @@ class CommonSteps(private val harness: CucumberComposeHarness) {
 
     @When("I tap {string}")
     fun iTap(label: String) {
-        val node = waitAndFindClickableByLabel(label)
+        val (node, matchedByText) = waitAndFindClickableByLabel(label)
         runCatching { node.performScrollTo() }
-        // Click the exact text node when available so tapping a card's meal title hits the title
-        // itself rather than an unrelated interactive hint row near the card's geometric center.
-        val unmergedTextNodes = harness.composeRule.onAllNodes(hasText(label), useUnmergedTree = true)
-            .fetchSemanticsNodes()
+        // Click the exact text node when the clickable target matched by visible text so tapping
+        // a card's meal title hits the title itself rather than a hint row near the card's center.
+        val unmergedTextNodes = if (matchedByText) {
+            harness.composeRule.onAllNodes(hasText(label), useUnmergedTree = true).fetchSemanticsNodes()
+        } else {
+            emptyList()
+        }
         if (unmergedTextNodes.size == 1) {
             harness.composeRule.onNode(hasText(label), useUnmergedTree = true).performClick()
         } else {
@@ -142,6 +147,13 @@ class CommonSteps(private val harness: CucumberComposeHarness) {
     fun iSee(label: String) {
         val textMatcher = hasText(label)
         val combinedMatcher = textMatcher or hasContentDescription(label)
+        if (harness.composeRule.onAllNodes(combinedMatcher).fetchSemanticsNodes().isEmpty()) {
+            // Scroll lazy lists if the target card sits below the current viewport.
+            runCatching {
+                harness.composeRule.onAllNodes(hasScrollToNodeAction()).onFirst()
+                    .performScrollToNode(combinedMatcher)
+            }
+        }
         harness.composeRule.waitUntil(WAIT_TIMEOUT_MS) {
             harness.composeRule.onAllNodes(combinedMatcher).fetchSemanticsNodes().isNotEmpty()
         }
@@ -151,7 +163,9 @@ class CommonSteps(private val harness: CucumberComposeHarness) {
             } else {
                 hasContentDescription(label)
             }
-        harness.composeRule.onAllNodes(targetMatcher).onFirst().assertIsDisplayed()
+        val firstNode = harness.composeRule.onAllNodes(targetMatcher).onFirst()
+        runCatching { firstNode.performScrollTo() }
+        firstNode.assertIsDisplayed()
     }
 
     @Then("I see {string} before {string}")
@@ -191,19 +205,27 @@ class CommonSteps(private val harness: CucumberComposeHarness) {
         return harness.composeRule.onNode(targetMatcher)
     }
 
-    private fun waitAndFindClickableByLabel(label: String): SemanticsNodeInteraction {
+    private fun waitAndFindClickableByLabel(label: String): Pair<SemanticsNodeInteraction, Boolean> {
         val textMatcher = hasText(label)
-        val combinedMatcher = textMatcher or hasContentDescription(label)
+        val cdMatcher = hasContentDescription(label)
+        val combinedMatcher = textMatcher or cdMatcher
         harness.composeRule.waitUntil(WAIT_TIMEOUT_MS) {
             harness.composeRule.onAllNodes(combinedMatcher).fetchSemanticsNodes().isNotEmpty()
         }
-        val textNodes = harness.composeRule.onAllNodes(textMatcher).fetchSemanticsNodes()
-        val targetMatcher: SemanticsMatcher = when {
-            textNodes.size == 1 -> textMatcher
-            textNodes.size > 1 -> textMatcher and hasClickAction()
-            else -> hasContentDescription(label)
+        val clickableText = textMatcher and hasClickAction()
+        val clickableCd = cdMatcher and hasClickAction()
+        return when {
+            harness.composeRule.onAllNodes(clickableText).fetchSemanticsNodes().isNotEmpty() ->
+                harness.composeRule.onNode(clickableText) to true
+
+            harness.composeRule.onAllNodes(clickableCd).fetchSemanticsNodes().isNotEmpty() ->
+                harness.composeRule.onNode(clickableCd) to false
+
+            harness.composeRule.onAllNodes(textMatcher).fetchSemanticsNodes().isNotEmpty() ->
+                harness.composeRule.onNode(textMatcher) to true
+
+            else -> harness.composeRule.onNode(cdMatcher) to false
         }
-        return harness.composeRule.onNode(targetMatcher)
     }
 
     private fun waitAndFindEditableByLabel(label: String): SemanticsNodeInteraction {
