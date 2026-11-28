@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -131,5 +132,74 @@ class SyncSettingsScreenTest {
         composeRule.onNodeWithText("Update Morsel to keep syncing").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Pair another device").assertIsNotEnabled()
         assertTrue(syncNowClicked == 1)
+    }
+
+    @Test
+    fun syncHub_doubleConfirmsRemoveDeviceRekeyAndDeleteRemote() {
+        var removedPeerId: String? = null
+        var rekeyed = false
+        var deletedRemote = false
+        val state = SyncSettingsUiState(
+            enabled = true,
+            hubStatus = SyncHubStatus.Synced(syncedEpochMs),
+            webDavHost = "files.example.com",
+            pairedDevices = listOf(
+                SyncPairedDeviceItem("self", "Pixel 10", isThisDevice = true, lastSyncedAtEpochMs = syncedEpochMs),
+                SyncPairedDeviceItem(
+                    "peer-1",
+                    "Pixel Tablet",
+                    isThisDevice = false,
+                    lastSyncedAtEpochMs = syncedEpochMs
+                )
+            )
+        )
+
+        composeRule.setContent {
+            MorselTheme(dynamicColor = false) {
+                SyncSettingsScreen(
+                    uiState = state,
+                    today = today,
+                    zoneId = ZoneOffset.UTC,
+                    onSetUpWebDav = {},
+                    onJoinExistingVault = {},
+                    onSyncNow = {},
+                    onPairAnotherDevice = {},
+                    onCadenceSelected = {},
+                    onWifiOnlyPhotosChanged = {},
+                    onOpenWebDavServer = {},
+                    onOpenRecoveryPhrase = {},
+                    onRekeyVault = { rekeyed = true },
+                    onTurnOffSync = {},
+                    onDeleteRemoteData = { deletedRemote = true },
+                    onRemoveDevice = { removedPeerId = it },
+                    onNavigateBack = {}
+                )
+            }
+        }
+
+        // Remove device via peer overflow menu (double-confirmed with app password reminder).
+        composeRule.onNodeWithContentDescription("Device options for Pixel Tablet").performScrollTo().performClick()
+        composeRule.onNodeWithText("Remove device").performClick()
+        composeRule.onNodeWithText("Remove Pixel Tablet?").assertIsDisplayed()
+        composeRule.onNodeWithText("Continue").performClick()
+        composeRule.onNodeWithText("Confirm removing Pixel Tablet").assertIsDisplayed()
+        composeRule.onNodeWithText("Remove device").performClick()
+        assertEquals("peer-1", removedPeerId)
+
+        // Reset & re-key vault double-confirmation.
+        composeRule.onNodeWithText("Reset & re-key vault").performScrollTo().performClick()
+        composeRule.onNodeWithText("Reset & re-key vault?").assertIsDisplayed()
+        composeRule.onNodeWithText("Continue").performClick()
+        composeRule.onNodeWithText("Confirm vault re-key").assertIsDisplayed()
+        composeRule.onNodeWithText("Re-key vault").performClick()
+        assertTrue(rekeyed)
+
+        // Delete remote sync data double-confirmation.
+        composeRule.onNodeWithText("Delete remote sync data").performScrollTo().performClick()
+        composeRule.onNodeWithText("Delete remote sync data?").assertIsDisplayed()
+        composeRule.onNodeWithText("Continue").performClick()
+        composeRule.onNodeWithText("Confirm deleting remote data").assertIsDisplayed()
+        composeRule.onNodeWithText("Delete remote data").performClick()
+        assertTrue(deletedRemote)
     }
 }

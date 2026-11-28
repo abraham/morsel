@@ -299,7 +299,14 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             },
             singlePhotoDownloader = { remoteStorage, keys, photoUuid ->
                 syncBlobTransferManager.downloadPhotoNow(remoteStorage, keys, photoUuid)
-            }
+            },
+            rekeyPhotoUploader = { remoteStorage, keys, photos ->
+                syncBlobTransferManager.uploadPhotosForRekey(remoteStorage, keys, photos)
+            },
+            forcePhotoDownloadRunner = { remoteStorage, keys ->
+                syncBlobTransferManager.processQueue(remoteStorage, keys, ignoreWifiOnly = true)
+            },
+            onSyncDisabled = { syncScheduler.cancelAll() }
         )
         val entries = EntryRepository(
             entryDao = db.entryDao(),

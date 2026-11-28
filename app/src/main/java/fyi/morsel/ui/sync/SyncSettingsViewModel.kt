@@ -9,6 +9,7 @@ import fyi.morsel.data.db.SyncBlobQueueDao
 import fyi.morsel.data.db.SyncLocalStateDao
 import fyi.morsel.data.db.SyncPeerDao
 import fyi.morsel.data.db.SyncPeerEntity
+import fyi.morsel.data.sync.RekeyVaultResult
 import fyi.morsel.data.sync.SyncCadence
 import fyi.morsel.data.sync.SyncEngine
 import fyi.morsel.data.sync.SyncEngineStatus
@@ -18,6 +19,9 @@ import fyi.morsel.data.sync.SyncPeerStatuses
 import fyi.morsel.data.sync.SyncPreferences
 import fyi.morsel.data.sync.SyncPreferencesStore
 import fyi.morsel.data.sync.SyncScheduler
+import fyi.morsel.data.sync.SyncWebDavCredentials
+import fyi.morsel.data.sync.UpdateCredentialsResult
+import fyi.morsel.ui.sync.SyncSetupViewModel.Companion.toSetupError
 import java.net.URI
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -25,6 +29,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 sealed interface SyncHubStatus {
@@ -43,6 +48,26 @@ data class SyncPairedDeviceItem(
     val lastSyncedAtEpochMs: Long?
 )
 
+sealed interface SyncManagementState {
+    data object Idle : SyncManagementState
+    data object Busy : SyncManagementState
+    data class RekeyPendingPhotos(val pendingCount: Int) : SyncManagementState
+    data object RekeySucceeded : SyncManagementState
+    data class Error(val message: String) : SyncManagementState
+}
+
+data class WebDavEditDialogState(
+    val visible: Boolean = false,
+    val baseUrl: String = "",
+    val username: String = "",
+    val passwordOrToken: String = "",
+    val passwordVisible: Boolean = false,
+    val isTesting: Boolean = false,
+    val setupError: SyncSetupError? = null,
+    val vaultMismatch: Boolean = false,
+    val genericFailure: Boolean = false
+)
+
 data class SyncSettingsUiState(
     val enabled: Boolean = false,
     val hubStatus: SyncHubStatus = SyncHubStatus.Off,
@@ -53,7 +78,9 @@ data class SyncSettingsUiState(
     val pendingPhotoCount: Int = 0,
     val checkDeviceClockWarning: Boolean = false,
     val peerClockAheadWarning: Boolean = false,
-    val pairedDevices: List<SyncPairedDeviceItem> = emptyList()
+    val pairedDevices: List<SyncPairedDeviceItem> = emptyList(),
+    val managementState: SyncManagementState = SyncManagementState.Idle,
+    val webDavDialog: WebDavEditDialogState = WebDavEditDialogState()
 )
 
 class SyncSettingsViewModel(
@@ -70,6 +97,8 @@ class SyncSettingsViewModel(
     private val fallbackEngineStatus = MutableStateFlow<SyncEngineStatus>(SyncEngineStatus.Idle)
     private val webDavHost = MutableStateFlow<String?>(null)
     private val selfDeviceId = MutableStateFlow("self")
+    private val managementState = MutableStateFlow<SyncManagementState>(SyncManagementState.Idle)
+    private val webDavDialogState = MutableStateFlow(WebDavEditDialogState())
 
     val uiState: StateFlow<SyncSettingsUiState> = combine(
         preferencesStore.preferences,
@@ -79,17 +108,23 @@ class SyncSettingsViewModel(
         combine(
             syncBlobQueueDao?.observePendingCount() ?: flowOf(0),
             webDavHost,
-            selfDeviceId
-        ) { pending, host, selfId -> Triple(pending, host, selfId) }
-    ) { prefs, engineStatus, peers, localState, (pendingPhotos, host, selfId) ->
+            selfDeviceId,
+            managementState,
+            webDavDialogState
+        ) { pending, host, selfId, mgmt, dialog ->
+            SettingsAuxState(pending, host, selfId, mgmt, dialog)
+        }
+    ) { prefs, engineStatus, peers, localState, aux ->
         buildUiState(
             prefs = prefs,
             engineStatus = engineStatus,
             peers = peers,
             lastSyncedAtMs = localState?.lastSyncedAt,
-            pendingPhotos = pendingPhotos,
-            host = host,
-            selfId = selfId
+            pendingPhotos = aux.pendingPhotos,
+            host = aux.host,
+            selfId = aux.selfId,
+            managementState = aux.managementState,
+            webDavDialog = aux.webDavDialog
         )
     }.stateIn(
         scope = viewModelScope,
@@ -136,6 +171,179 @@ class SyncSettingsViewModel(
         }
     }
 
+    fun onOpenWebDavDialog() {
+        val prefill = runCatching {
+            syncKeyManager?.withBundle { bundle ->
+                val userChars = bundle.webDav.usernameCopy()
+                try {
+                    bundle.webDav.baseUrl to String(userChars)
+                } finally {
+                    userChars.fill('\u0000')
+                }
+            }
+        }.getOrNull()
+        webDavDialogState.value = WebDavEditDialogState(
+            visible = true,
+            baseUrl = prefill?.first.orEmpty(),
+            username = prefill?.second.orEmpty(),
+            passwordOrToken = ""
+        )
+    }
+
+    fun onDismissWebDavDialog() {
+        webDavDialogState.value = WebDavEditDialogState()
+    }
+
+    fun onWebDavUrlChanged(value: String) {
+        webDavDialogState.update {
+            it.copy(baseUrl = value, setupError = null, vaultMismatch = false, genericFailure = false)
+        }
+    }
+
+    fun onWebDavUsernameChanged(value: String) {
+        webDavDialogState.update {
+            it.copy(username = value, setupError = null, vaultMismatch = false, genericFailure = false)
+        }
+    }
+
+    fun onWebDavPasswordChanged(value: String) {
+        webDavDialogState.update {
+            it.copy(passwordOrToken = value, setupError = null, vaultMismatch = false, genericFailure = false)
+        }
+    }
+
+    fun onToggleWebDavPasswordVisibility() {
+        webDavDialogState.update { it.copy(passwordVisible = !it.passwordVisible) }
+    }
+
+    fun onSaveWebDavCredentials() {
+        val dialog = webDavDialogState.value
+        if (dialog.isTesting) return
+        val engine = syncEngine ?: return
+
+        val urlErr = SyncSetupViewModel.validateUrlInput(dialog.baseUrl)
+        if (urlErr != null) {
+            webDavDialogState.update { it.copy(setupError = urlErr) }
+            return
+        }
+
+        webDavDialogState.update {
+            it.copy(isTesting = true, setupError = null, vaultMismatch = false, genericFailure = false)
+        }
+        viewModelScope.launch {
+            val creds = try {
+                SyncWebDavCredentials.fromStrings(dialog.baseUrl.trim(), dialog.username, dialog.passwordOrToken)
+            } catch (_: IllegalArgumentException) {
+                webDavDialogState.update { it.copy(isTesting = false, setupError = SyncSetupError.INVALID_URL) }
+                return@launch
+            }
+            creds.use { active ->
+                when (val result = engine.updateWebDavCredentials(active)) {
+                    UpdateCredentialsResult.Updated -> {
+                        webDavDialogState.value = WebDavEditDialogState()
+                        refreshHostMetadata()
+                    }
+
+                    is UpdateCredentialsResult.ProbeFailed -> {
+                        webDavDialogState.update {
+                            it.copy(isTesting = false, setupError = result.failure.reason.toSetupError())
+                        }
+                    }
+
+                    UpdateCredentialsResult.VaultMismatch -> {
+                        webDavDialogState.update { it.copy(isTesting = false, vaultMismatch = true) }
+                    }
+
+                    is UpdateCredentialsResult.Failed -> {
+                        webDavDialogState.update { it.copy(isTesting = false, genericFailure = true) }
+                    }
+                }
+            }
+        }
+    }
+
+    fun onRemoveDevice(peerDeviceId: String) {
+        val engine = syncEngine ?: return
+        managementState.value = SyncManagementState.Busy
+        viewModelScope.launch {
+            engine.removeDevice(peerDeviceId)
+            managementState.value = SyncManagementState.Idle
+        }
+    }
+
+    fun onRekeyVault() {
+        val engine = syncEngine ?: return
+        managementState.value = SyncManagementState.Busy
+        viewModelScope.launch {
+            when (val result = engine.rekeyVault()) {
+                is RekeyVaultResult.Rekeyed -> {
+                    refreshHostMetadata()
+                    managementState.value = SyncManagementState.RekeySucceeded
+                }
+
+                is RekeyVaultResult.PendingPhotosRemaining -> {
+                    managementState.value = SyncManagementState.RekeyPendingPhotos(result.pendingCount)
+                }
+
+                is RekeyVaultResult.Failed -> {
+                    managementState.value = SyncManagementState.Error(result.message)
+                }
+            }
+        }
+    }
+
+    fun onDownloadPendingPhotosThenRekey() {
+        val engine = syncEngine ?: return
+        managementState.value = SyncManagementState.Busy
+        viewModelScope.launch {
+            engine.downloadAllPendingPhotosIgnoringWifi()
+            when (val result = engine.rekeyVault()) {
+                is RekeyVaultResult.Rekeyed -> {
+                    refreshHostMetadata()
+                    managementState.value = SyncManagementState.RekeySucceeded
+                }
+
+                is RekeyVaultResult.PendingPhotosRemaining -> {
+                    managementState.value = SyncManagementState.RekeyPendingPhotos(result.pendingCount)
+                }
+
+                is RekeyVaultResult.Failed -> {
+                    managementState.value = SyncManagementState.Error(result.message)
+                }
+            }
+        }
+    }
+
+    fun onDismissManagementDialog() {
+        managementState.value = SyncManagementState.Idle
+    }
+
+    fun onTurnOffSync() {
+        val engine = syncEngine ?: return
+        managementState.value = SyncManagementState.Busy
+        viewModelScope.launch {
+            syncScheduler?.cancelAll()
+            engine.turnOffSync()
+            webDavHost.value = null
+            managementState.value = SyncManagementState.Idle
+        }
+    }
+
+    fun onDeleteRemoteSyncData() {
+        val engine = syncEngine ?: return
+        managementState.value = SyncManagementState.Busy
+        viewModelScope.launch {
+            syncScheduler?.cancelAll()
+            engine.deleteRemoteSyncData()
+            webDavHost.value = null
+            managementState.value = SyncManagementState.Idle
+        }
+    }
+
+    public override fun onCleared() {
+        webDavDialogState.value = WebDavEditDialogState()
+    }
+
     private fun refreshHostMetadata() {
         val km = syncKeyManager ?: return
         val metadata = runCatching {
@@ -159,14 +367,17 @@ class SyncSettingsViewModel(
         lastSyncedAtMs: Long?,
         pendingPhotos: Int,
         host: String?,
-        selfId: String
+        selfId: String,
+        managementState: SyncManagementState,
+        webDavDialog: WebDavEditDialogState
     ): SyncSettingsUiState {
         if (!prefs.enabled) {
             return SyncSettingsUiState(
                 enabled = false,
                 hubStatus = SyncHubStatus.Off,
                 cadence = prefs.cadence,
-                wifiOnlyPhotos = prefs.wifiOnlyPhotos
+                wifiOnlyPhotos = prefs.wifiOnlyPhotos,
+                managementState = managementState
             )
         }
 
@@ -236,9 +447,19 @@ class SyncSettingsViewModel(
             pendingPhotoCount = pendingPhotos,
             checkDeviceClockWarning = checkDeviceClock,
             peerClockAheadWarning = peerClockAhead,
-            pairedDevices = allDevices
+            pairedDevices = allDevices,
+            managementState = managementState,
+            webDavDialog = webDavDialog
         )
     }
+
+    private data class SettingsAuxState(
+        val pendingPhotos: Int,
+        val host: String?,
+        val selfId: String,
+        val managementState: SyncManagementState,
+        val webDavDialog: WebDavEditDialogState
+    )
 
     companion object {
         private const val STOP_TIMEOUT_MS = 5_000L

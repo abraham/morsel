@@ -1135,4 +1135,37 @@
         <item quantity="one">%1$d photo synced · remove one to add more</item>
         <item quantity="other">%1$d photos synced · remove one to add more</item>
     </plurals>
+
+    <!-- Device Sync Management Actions (Phase 4.7) -->
+    <string name="sync_manage_device_options_cd">Device options for %1$s</string>
+    <string name="sync_manage_remove_device_action">Remove device</string>
+    <string name="sync_manage_remove_step1_title">Remove %1$s?</string>
+    <string name="sync_manage_remove_step1_body">This device will pause sync if it reconnects and will need to pair again. Remember to also revoke its WebDAV app password on your server.</string>
+    <string name="sync_manage_remove_step2_title">Confirm removing %1$s</string>
+    <string name="sync_manage_remove_step2_body">Are you sure you want to remove %1$s from this vault? If this device was lost or stolen, revoke its WebDAV app password as well.</string>
+    <string name="sync_manage_continue_action">Continue</string>
+    <string name="sync_manage_update_server_title">WebDAV server</string>
+    <string name="sync_manage_update_server_save">Test &amp; save</string>
+    <string name="sync_manage_update_server_vault_mismatch">This WebDAV folder holds a different sync vault</string>
+    <string name="sync_manage_update_server_failed">Could not update server credentials</string>
+    <string name="sync_manage_rekey_step1_title">Reset &amp; re-key vault?</string>
+    <string name="sync_manage_rekey_step1_body">This generates a brand-new encryption key and recovery phrase, re-uploads your food log and photos, and disconnects all other paired devices until you re-pair them.</string>
+    <string name="sync_manage_rekey_step2_title">Confirm vault re-key</string>
+    <string name="sync_manage_rekey_step2_body">You will need to back up the new 24-word recovery phrase, revoke any shared WebDAV password, and re-pair your other devices. Continue?</string>
+    <string name="sync_manage_rekey_confirm_action">Re-key vault</string>
+    <plurals name="sync_manage_rekey_pending_photos_body">
+        <item quantity="one">%1$d synced photo must be downloaded to this device before re-keying so it can be re-encrypted under the new key.</item>
+        <item quantity="other">%1$d synced photos must be downloaded to this device before re-keying so they can be re-encrypted under the new key.</item>
+    </plurals>
+    <string name="sync_manage_rekey_download_photos_action">Download photos now</string>
+    <string name="sync_manage_rekey_success_title">Vault re-keyed</string>
+    <string name="sync_manage_rekey_success_body">Your vault now uses a new encryption key. Back up your new 24-word recovery phrase, revoke any shared WebDAV password, and re-pair your other devices.</string>
+    <string name="sync_manage_turn_off_title">Turn off sync on this device?</string>
+    <string name="sync_manage_turn_off_body">Your meals and photos stay on this device. You can turn sync back on later to merge with your vault.</string>
+    <string name="sync_manage_turn_off_confirm">Turn off sync</string>
+    <string name="sync_manage_delete_step1_title">Delete remote sync data?</string>
+    <string name="sync_manage_delete_step1_body">This deletes the encrypted vault and pointer from your WebDAV server and turns off sync on this device. Your local meals and photos stay intact.</string>
+    <string name="sync_manage_delete_step2_title">Confirm deleting remote data</string>
+    <string name="sync_manage_delete_step2_body">This permanently deletes all encrypted sync files from your WebDAV folder. Other paired devices will stop syncing. Continue?</string>
+    <string name="sync_manage_delete_confirm">Delete remote data</string>
 </resources>

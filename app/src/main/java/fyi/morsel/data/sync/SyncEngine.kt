@@ -99,6 +99,13 @@ sealed interface RekeyVaultResult {
     data class Failed(val message: String) : RekeyVaultResult
 }
 
+sealed interface UpdateCredentialsResult {
+    data object Updated : UpdateCredentialsResult
+    data class ProbeFailed(val failure: SyncProbeResult.Failure) : UpdateCredentialsResult
+    data object VaultMismatch : UpdateCredentialsResult
+    data class Failed(val message: String) : UpdateCredentialsResult
+}
+
 sealed interface SyncEngineStatus {
     data object Idle : SyncEngineStatus
     data object Syncing : SyncEngineStatus
@@ -154,7 +161,11 @@ class SyncEngine(
     private val postPublishHook: suspend (SyncStorage, SyncVaultKeys, SyncPullResult, SyncPublishResult?) -> Unit =
         { _, _, _, _ -> },
     private val singlePhotoDownloader: (suspend (SyncStorage, SyncVaultKeys, String) -> SinglePhotoDownloadResult)? =
-        null
+        null,
+    private val rekeyPhotoUploader: suspend (SyncStorage, SyncVaultKeys, List<ItemPhotoEntity>) -> Unit =
+        { _, _, _ -> },
+    private val forcePhotoDownloadRunner: (suspend (SyncStorage, SyncVaultKeys) -> SyncBlobBatchResult)? = null,
+    private val onSyncDisabled: () -> Unit = {}
 ) {
     private val cycleMutex = Mutex()
     private val _status = MutableStateFlow<SyncEngineStatus>(SyncEngineStatus.Idle)
@@ -509,6 +520,7 @@ class SyncEngine(
         keyManager.destroy()
         transactionRunner.runInTransaction { clearSyncTablesLocked() }
         preferencesStore.setEnabled(false)
+        onSyncDisabled()
         _status.value = SyncEngineStatus.Idle
     }
 
@@ -528,7 +540,81 @@ class SyncEngine(
         keyManager.destroy()
         transactionRunner.runInTransaction { clearSyncTablesLocked() }
         preferencesStore.setEnabled(false)
+        onSyncDisabled()
         _status.value = SyncEngineStatus.Idle
+    }
+
+    /**
+     * Tests and updates WebDAV URL, username, or password/token inside `morsel_sync.key` without re-pairing
+     * (Section 8.2). Fails closed if probe fails or if the target folder already holds a different vault.
+     */
+    suspend fun updateWebDavCredentials(newCredentials: SyncWebDavCredentials): UpdateCredentialsResult =
+        cycleMutex.withLock {
+            val existingBundle = try {
+                keyManager.read()
+            } catch (_: UnrecoverableKeyException) {
+                return@withLock UpdateCredentialsResult.Failed("Sync key unavailable")
+            } ?: return@withLock UpdateCredentialsResult.Failed("Sync is not configured")
+
+            existingBundle.use { current ->
+                val storage = storageFactory(newCredentials)
+                when (val probe = storage.probe()) {
+                    is SyncProbeResult.Failure -> return@withLock UpdateCredentialsResult.ProbeFailed(probe)
+                    is SyncProbeResult.Success -> Unit
+                }
+                val pointerBytes = try {
+                    storage.get(SyncStoragePaths.VAULT_POINTER_PATH)
+                } catch (e: IOException) {
+                    return@withLock UpdateCredentialsResult.Failed(e.message ?: "Could not verify vault pointer")
+                }
+                if (pointerBytes != null) {
+                    val pointer = parsePointerOrNull(pointerBytes)
+                    val matches = current.deriveVaultKeys().use { keys ->
+                        pointer != null && pointer.vaultId == keys.vaultId && keys.verifyVaultPointerMac(pointer.mac)
+                    }
+                    if (!matches) {
+                        return@withLock UpdateCredentialsResult.VaultMismatch
+                    }
+                }
+                val keyCopy = current.vaultKeyCopy()
+                try {
+                    SyncSecretBundle(
+                        vaultId = current.vaultId,
+                        vaultKey = keyCopy,
+                        deviceId = current.deviceId,
+                        webDav = newCredentials
+                    ).use { updated ->
+                        keyManager.write(updated)
+                    }
+                } finally {
+                    keyCopy.fill(0)
+                }
+                UpdateCredentialsResult.Updated
+            }
+        }
+
+    /**
+     * One-time download of all pending photo blobs overriding Wi-Fi-only (used before re-keying, Section 2.3 step 3).
+     */
+    suspend fun downloadAllPendingPhotosIgnoringWifi(): Boolean = cycleMutex.withLock {
+        val runner = forcePhotoDownloadRunner ?: return@withLock false
+        val bundle = try {
+            keyManager.read()
+        } catch (_: UnrecoverableKeyException) {
+            return@withLock false
+        } ?: return@withLock false
+
+        try {
+            bundle.use { active ->
+                val storage = storageFactory(active.webDav)
+                active.deriveVaultKeys().use { keys ->
+                    runner(storage, keys)
+                    entryDao.getAllPhotos().none { it.fileName == null }
+                }
+            }
+        } catch (_: IOException) {
+            false
+        }
     }
 
     /**
@@ -538,7 +624,7 @@ class SyncEngine(
      */
     suspend fun rekeyVault(
         displayName: String = deviceDisplayNameProvider(),
-        uploadLocalPhotos: suspend (SyncStorage, SyncVaultKeys, List<ItemPhotoEntity>) -> Unit = { _, _, _ -> }
+        uploadLocalPhotos: suspend (SyncStorage, SyncVaultKeys, List<ItemPhotoEntity>) -> Unit = rekeyPhotoUploader
     ): RekeyVaultResult = cycleMutex.withLock {
         val pendingCount = entryDao.getAllPhotos().count { it.fileName == null }
         if (pendingCount > 0) {
