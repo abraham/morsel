@@ -27,10 +27,10 @@ To boot an Android emulator (or reuse a running one), install the debug APK, lau
 ./scripts/run-emulator.sh Pixel_10 # target a specific AVD name
 ```
 
-Or build and install directly on any connected device/emulator:
+Or build and install directly on any connected device/emulator (open `apps/android/` when working in Android Studio, and place machine-local SDK/signing settings in `apps/android/local.properties`):
 
 ```sh
-./gradlew installDebug
+(cd apps/android && ./gradlew installDebug)
 ```
 
 To build the signed production release APK (`fyi.morsel`), run `verifyReleaseManifestPrivacy`, install it onto a
@@ -44,11 +44,12 @@ connected physical Android phone via `adb` (preserving existing encrypted data),
 
 ## Project architecture
 
-Morsel is a single-module Android app (`:app`) built with Jetpack Compose, Material 3, Room + SQLCipher, Tink, CameraX,
-Coil 3, and LiteRT-LM, using manual dependency injection.
+Morsel uses a monorepo layout (see [`specs/monorepo-layout.md`](specs/monorepo-layout.md)) with the Android Gradle
+project in [`apps/android/`](apps/android/). The Android app is a single-module project (`:app`) built with Jetpack
+Compose, Material 3, Room + SQLCipher, Tink, CameraX, Coil 3, and LiteRT-LM, using manual dependency injection.
 
 ```text
-app/src/main/java/fyi/morsel/
+apps/android/app/src/main/java/fyi/morsel/
 ├── MorselApplication.kt       # Process startup, StrictMode (debug), memory trim, MealReminderEntryPoint
 ├── MainActivity.kt            # Edge-to-edge, recents/autofill hardening, storage recovery gate
 ├── AppContainer.kt            # Manual DI graph (with resettable DatabaseGraph for storage wipes)
@@ -84,14 +85,14 @@ app/src/main/java/fyi/morsel/
 
 ### Architectural conventions
 
-- **Keep `MorselApp` thin.** Register new destinations in [`navigation/MorselRoutes.kt`](app/src/main/java/fyi/morsel/navigation/MorselRoutes.kt) and add a per-feature `<Feature>Destination.kt` composable under `ui/<feature>/` that takes `AppDependencies` and handles ViewModel creation and event collection.
-- **Keep screens stateless.** Screens take immutable UI state plus a grouped `@Immutable` `*Callbacks` holder (like `LogCallbacks`, `EditorCallbacks`, `PlanMealCallbacks`) rather than long lists of individual lambdas. Add new immutable UI/domain models to [`app/compose-stability.conf`](app/compose-stability.conf) when Compose cannot infer stability automatically.
+- **Keep `MorselApp` thin.** Register new destinations in [`navigation/MorselRoutes.kt`](apps/android/app/src/main/java/fyi/morsel/navigation/MorselRoutes.kt) and add a per-feature `<Feature>Destination.kt` composable under `ui/<feature>/` that takes `AppDependencies` and handles ViewModel creation and event collection.
+- **Keep screens stateless.** Screens take immutable UI state plus a grouped `@Immutable` `*Callbacks` holder (like `LogCallbacks`, `EditorCallbacks`, `PlanMealCallbacks`) rather than long lists of individual lambdas. Add new immutable UI/domain models to [`apps/android/app/compose-stability.conf`](apps/android/app/compose-stability.conf) when Compose cannot infer stability automatically.
 - **Standardize ViewModel factories.** Expose `companion object { fun factory(...): ViewModelProvider.Factory = viewModelFactory { initializer { ... } } }` on ViewModels. Extract pure state calculators (like `CalendarProjector` or `PlannedEntryScheduleCalculator`) and complex collaborators (like `EditorDraftController` and `EditorPhotoAnalysisCoordinator`) so logic stays small and JVM-testable.
-- **Respect dependency boundaries.** Data packages must not import app-level DI classes (`MorselApplication`, `AppContainer`). For Android entry points such as `BroadcastReceiver`s, depend on a narrow entry-point interface (see [`MealReminderEntryPoint`](app/src/main/java/fyi/morsel/data/notifications/MealReminderHandler.kt)) and put orchestration in a plain Kotlin handler class.
+- **Respect dependency boundaries.** Data packages must not import app-level DI classes (`MorselApplication`, `AppContainer`). For Android entry points such as `BroadcastReceiver`s, depend on a narrow entry-point interface (see [`MealReminderEntryPoint`](apps/android/app/src/main/java/fyi/morsel/data/notifications/MealReminderHandler.kt)) and put orchestration in a plain Kotlin handler class.
 - **Keep data sources main-safe.** Repositories and stores own their I/O dispatchers (Room DAOs and transactions already run off the main thread; SharedPreferences and file stores switch to an injected `ioDispatcher`). ViewModels and composables should not wrap repository calls in `withContext(Dispatchers.IO)`.
 - **Inject `Clock` and `ZoneId`.** Never read `Instant.now()` or `LocalDate.now()` directly in logic that needs deterministic tests.
-- **Use locale-aware date/time formatting.** Always format dates and times through [`DateTimeFormatting`](app/src/main/java/fyi/morsel/ui/common/DateTimeFormatting.kt); hard-coded `DateTimeFormatter.ofPattern` and `SimpleDateFormat` calls are blocked by Detekt.
-- **Keep DB-scoped dependencies resettable.** Any new DAO or repository backed by `MorselDatabase` must be wired inside [`DatabaseGraphFactory.kt`](app/src/main/java/fyi/morsel/DatabaseGraphFactory.kt) (`DatabaseGraph`) so a user-confirmed storage wipe closes and recreates it cleanly.
+- **Use locale-aware date/time formatting.** Always format dates and times through [`DateTimeFormatting`](apps/android/app/src/main/java/fyi/morsel/ui/common/DateTimeFormatting.kt); hard-coded `DateTimeFormatter.ofPattern` and `SimpleDateFormat` calls are blocked by Detekt.
+- **Keep DB-scoped dependencies resettable.** Any new DAO or repository backed by `MorselDatabase` must be wired inside [`DatabaseGraphFactory.kt`](apps/android/app/src/main/java/fyi/morsel/DatabaseGraphFactory.kt) (`DatabaseGraph`) so a user-confirmed storage wipe closes and recreates it cleanly.
 - **Keep files focused and modular.** Aim to keep Kotlin files under ~500–600 lines by separating Compose sections/sheets/dialogs, ViewModel `*UiState.kt` models and pure calculators/coordinators, domain-grouped mappers/projectors, and `values/strings_<feature>.xml` resource files. See [`AGENTS.md`](AGENTS.md) for detailed file-complexity conventions.
 
 ## Privacy and security invariants
@@ -102,37 +103,37 @@ Morsel is privacy-first by design (see [`specs/on-device-encryption.md`](specs/o
 - **In-memory encrypted photos & AI buffers:** Photos and thumbnails are processed strictly in memory (downscaled and stripped of EXIF/GPS metadata), encrypted with Tink streaming AEAD (`AES256_GCM_HKDF_4KB`, bound to file name and role) into app-private storage with a Keystore-wrapped photo keyset in `noBackupFilesDir`, and decoded into Coil's memory cache only (disk cache disabled, cleared on `TRIM_MEMORY_UI_HIDDEN`). On-device AI image buffers must be zeroed in `finally` blocks immediately after inference.
 - **No plaintext in IPC bundles:** Never place meal descriptions, locations, timestamps, or entry models into `SavedStateHandle` or navigation arguments. Keep unsaved editor content in encrypted drafts (`EntryDraftRepository`) and cross-screen undo handoffs in memory (`LogHandoffViewModel`).
 - **Fail-closed recovery:** Missing or damaged keys must never silently regenerate keys or wipe data; `EncryptedStorage` fails closed into `StorageRecoveryScreen` and resets only after explicit user confirmation.
-- **Permissions, backups, and network policy:** `CAMERA` and foreground location are optional runtime permissions requested only when used; background location and external storage permissions are forbidden. `INTERNET` is used only for user-initiated HTTPS OpenStreetMap lookups (no response cache or cookies, blockable via offline-only mode) and opt-in on-device AI model downloads. Cloud backup and device transfer are disabled (`allowBackup="false"`, all domains excluded). `./gradlew verifyReleaseManifestPrivacy` audits the merged release manifest, `data_extraction_rules.xml`, and `network_security_config.xml`, and release builds strip all `android.util.Log` calls via [`app/proguard-rules.pro`](app/proguard-rules.pro).
+- **Permissions, backups, and network policy:** `CAMERA` and foreground location are optional runtime permissions requested only when used; background location and external storage permissions are forbidden. `INTERNET` is used only for user-initiated HTTPS OpenStreetMap lookups (no response cache or cookies, blockable via offline-only mode) and opt-in on-device AI model downloads. Cloud backup and device transfer are disabled (`allowBackup="false"`, all domains excluded). `(cd apps/android && ./gradlew verifyReleaseManifestPrivacy)` audits the merged release manifest, `data_extraction_rules.xml`, and `network_security_config.xml`, and release builds strip all `android.util.Log` calls via [`apps/android/app/proguard-rules.pro`](apps/android/app/proguard-rules.pro).
 - **StrictMode in debug builds:** `MorselApplication` crashes debug builds on main-thread disk I/O originating in `fyi.morsel.*`, catching regressions before release.
-- **Text input & recents hardening:** Wrap meal/place text inputs in [`IncognitoTextInput`](app/src/main/java/fyi/morsel/ui/common/IncognitoTextInput.kt) to opt out of personalized keyboard learning; `MainActivity` disables Recents screenshots and autofill.
+- **Text input & recents hardening:** Wrap meal/place text inputs in [`IncognitoTextInput`](apps/android/app/src/main/java/fyi/morsel/ui/common/IncognitoTextInput.kt) to opt out of personalized keyboard learning; `MainActivity` disables Recents screenshots and autofill.
 
 ## Database migrations
 
 When modifying Room entities or adding tables:
 
-1. Increment the `version` in [`MorselDatabase.kt`](app/src/main/java/fyi/morsel/data/db/MorselDatabase.kt).
-2. Add a `Migration` to [`MorselDatabaseMigrations.kt`](app/src/main/java/fyi/morsel/data/db/MorselDatabaseMigrations.kt) and include it in `MorselDatabaseMigrations.ALL`.
-3. Commit the newly exported schema JSON under `app/schemas/fyi.morsel.data.db.MorselDatabase/`.
-4. Add a migration verification test using `MigrationTestHelper` in [`MorselDatabaseMigrationTest.kt`](app/src/androidTest/java/fyi/morsel/data/db/MorselDatabaseMigrationTest.kt).
+1. Increment the `version` in [`MorselDatabase.kt`](apps/android/app/src/main/java/fyi/morsel/data/db/MorselDatabase.kt).
+2. Add a `Migration` to [`MorselDatabaseMigrations.kt`](apps/android/app/src/main/java/fyi/morsel/data/db/MorselDatabaseMigrations.kt) and include it in `MorselDatabaseMigrations.ALL`.
+3. Commit the newly exported schema JSON under `apps/android/app/schemas/fyi.morsel.data.db.MorselDatabase/`.
+4. Add a migration verification test using `MigrationTestHelper` in [`MorselDatabaseMigrationTest.kt`](apps/android/app/src/androidTest/java/fyi/morsel/data/db/MorselDatabaseMigrationTest.kt).
 
 ## Testing
 
-Prefer fast JVM unit tests under `app/src/test/` using the existing in-memory fakes ([`ItemTestDoubles.kt`](app/src/test/java/fyi/morsel/data/ItemTestDoubles.kt), `MutableClock`, `MainDispatcherRule`) over mocks. Add instrumented tests under `app/src/androidTest/` for Room/SQLCipher, Keystore/Tink crypto, CameraX/photo processing, and end-to-end Compose UI flows.
+Prefer fast JVM unit tests under `apps/android/app/src/test/` using the existing in-memory fakes ([`ItemTestDoubles.kt`](apps/android/app/src/test/java/fyi/morsel/data/ItemTestDoubles.kt), `MutableClock`, `MainDispatcherRule`) over mocks. Add instrumented tests under `apps/android/app/src/androidTest/` for Room/SQLCipher, Keystore/Tink crypto, CameraX/photo processing, and end-to-end Compose UI flows.
 
 Compose UI tests enable Google's Accessibility Test Framework (`composeRule.enableAccessibilityChecks()`), so interactive elements must maintain proper touch targets, content descriptions, and contrast.
 
 ```sh
 # Fast JVM unit tests (all)
-./gradlew testDebugUnitTest
+(cd apps/android && ./gradlew testDebugUnitTest)
 
 # Focused JVM unit test class
-./gradlew testDebugUnitTest --tests "fyi.morsel.ui.editor.EditorViewModelTest"
+(cd apps/android && ./gradlew testDebugUnitTest --tests "fyi.morsel.ui.editor.EditorViewModelTest")
 
 # Compile instrumented tests without a device
-./gradlew compileDebugAndroidTestKotlin
+(cd apps/android && ./gradlew compileDebugAndroidTestKotlin)
 
 # Run instrumented tests on a connected device or emulator
-./gradlew connectedDebugAndroidTest
+(cd apps/android && ./gradlew connectedDebugAndroidTest)
 ```
 
 ## Code quality and CI checks
@@ -141,18 +142,18 @@ Run the same checks that [`.github/workflows/ci.yml`](.github/workflows/ci.yml) 
 
 ```sh
 # Format Kotlin and non-Kotlin files
-./gradlew spotlessApply
+(cd apps/android && ./gradlew spotlessApply)
 npm run format
 
 # Verify formatting, Detekt static analysis, file modularity limits, Android Lint (warnings are errors), unit tests, and privacy audit
 npm run format:check
-./gradlew spotlessCheck detektMain detektTest detektDebugAndroidTest verifyFileModularity lintDebug testDebugUnitTest verifyReleaseManifestPrivacy
+(cd apps/android && ./gradlew spotlessCheck detektMain detektTest detektDebugAndroidTest verifyFileModularity lintDebug testDebugUnitTest verifyReleaseManifestPrivacy)
 
 # Verify release build (R8 minification + resource shrinking)
-./gradlew assembleRelease
+(cd apps/android && ./gradlew assembleRelease)
 ```
 
-[`config/detekt.yml`](config/detekt.yml) enforces targeted correctness rules (preventing swallowed `CancellationException`, catching `Throwable`, and non-locale-aware date patterns) as well as file complexity and layer-isolation rules (`LargeClass`, `TooManyFunctions`, `NestedBlockDepth`, and `ForbiddenImport`), alongside the `verifyFileModularity` Gradle task for file line ceilings.
+[`apps/android/config/detekt.yml`](apps/android/config/detekt.yml) enforces targeted correctness rules (preventing swallowed `CancellationException`, catching `Throwable`, and non-locale-aware date patterns) as well as file complexity and layer-isolation rules (`LargeClass`, `TooManyFunctions`, `NestedBlockDepth`, and `ForbiddenImport`), alongside the `verifyFileModularity` Gradle task for file line ceilings.
 
 If you modify `.github/workflows/`, update and verify the Actions lockfile:
 

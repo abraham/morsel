@@ -1,10 +1,12 @@
 # Gradle
 .gradle/
+**/.gradle/
 build/
-*/build/
+**/build/
 
 # Kotlin compiler session data
 .kotlin/
+**/.kotlin/
 
 # Node (commit message tooling)
 node_modules/

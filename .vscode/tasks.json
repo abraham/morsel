@@ -15,6 +15,9 @@
       "label": "Gradle: Install Debug",
       "type": "shell",
       "command": "./gradlew installDebug",
+      "options": {
+        "cwd": "${workspaceFolder}/apps/android"
+      },
       "problemMatcher": []
     }
   ]

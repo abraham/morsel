@@ -1,6 +1,6 @@
 package-lock.json
 skills-lock.json
 # Generated and committed by Room's schema export.
-app/schemas/
+apps/android/app/schemas/
 # Installed upstream agent skills managed by `npx skills`.
 .agents/skills/

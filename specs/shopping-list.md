@@ -25,7 +25,7 @@ The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHOULD**, **SHO
 
 ### 2.1 Entry Points (`LogScreen` & Floating Toolbar)
 
-1. **Floating Toolbar (`MorselFloatingToolbar`):** Both [`LogScreen`](../app/src/main/java/fyi/morsel/ui/log/LogScreen.kt) and `ShoppingListScreen` display a Material 3 Expressive `HorizontalFloatingToolbar` with two primary items:
+1. **Floating Toolbar (`MorselFloatingToolbar`):** Both [`LogScreen`](../apps/android/app/src/main/java/fyi/morsel/ui/log/LogScreen.kt) and `ShoppingListScreen` display a Material 3 Expressive `HorizontalFloatingToolbar` with two primary items:
    - **Log** — active on `LogScreen`; tapping from `ShoppingListScreen` returns to `LogRoute`.
    - **Shopping** — navigates to `ShoppingListRoute` (`launchSingleTop = true`) and displays a compact unchecked-item count badge whenever an active shopping list has unchecked items (e.g., `"Shopping, 8 items left"` for TalkBack), giving 1-tap return mid-shop after closing and reopening the app.
 2. **FAB Menu stays focused on logging & planning:** `LogScreen`'s `FloatingActionButtonMenu` stays dedicated to **Plan meal**, **Log drink**, and **Log food** (positioned next to the floating toolbar, which hides while the FAB menu is expanded).

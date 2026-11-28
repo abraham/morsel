@@ -15,10 +15,10 @@ The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHOULD**, **SHO
 1. **Calm, Fast & Respectfully Skippable:** The entire onboarding flow MUST take under 30 seconds to complete (4 focused steps), with a clear **Skip** action available on every step and full **Back** navigation. Skipping immediately lands on `LogRoute` with safe privacy-first defaults.
 2. **Zero Account, Zero Cloud, Zero Diet-App Friction:** Morsel MUST NOT ask for an account, email, name, weight, height, age, gender, calorie target, or dietary restriction during onboarding. Copy stays warm, factual, and judgment-free per [`ui-style.md`](./ui-style.md).
 3. **Upgrade-Safe (Never Interrupt Existing Users):** Users upgrading from an earlier version of Morsel who already have any logged entry, planned entry, goal, or enabled reminder MUST automatically bypass onboarding without ever seeing it.
-4. **Show, Don't Just Tell:** Rather than generic marketing slides, onboarding uses Morsel's real, live Compose components (e.g., an interactive sample meal rendered with [`HighlightedFoodText`](../app/src/main/java/fyi/morsel/ui/balance/MealBalanceComponents.kt) and [`MiniPlateIndicator`](../app/src/main/java/fyi/morsel/ui/balance/MealBalanceComponents.kt)) so the user immediately understands the app's visual language.
+4. **Show, Don't Just Tell:** Rather than generic marketing slides, onboarding uses Morsel's real, live Compose components (e.g., an interactive sample meal rendered with [`HighlightedFoodText`](../apps/android/app/src/main/java/fyi/morsel/ui/balance/MealBalanceComponents.kt) and [`MiniPlateIndicator`](../apps/android/app/src/main/java/fyi/morsel/ui/balance/MealBalanceComponents.kt)) so the user immediately understands the app's visual language.
 5. **Strictly Contextual Permissions — Zero Cold Prompts:** Onboarding MUST NOT trigger `CAMERA`, `ACCESS_COARSE_LOCATION`, `POST_NOTIFICATIONS`, or `SCHEDULE_EXACT_ALARM` permission dialogs automatically on launch. `POST_NOTIFICATIONS` is requested ONLY if the user actively toggles a meal reminder on during Step 3. On-device AI model downloads (`~2.6 GB`) MUST NEVER start during onboarding.
-6. **Zero Flicker & Fail-Closed Storage Gate:** Onboarding sits strictly behind `StorageStatus.Ready` in [`MainActivity`](../app/src/main/java/fyi/morsel/MainActivity.kt). Onboarding completion state MUST resolve off the main thread before `NavHost` chooses its initial destination so `LogScreen` never flashes behind onboarding on a fresh install.
-7. **Zero Plaintext Leakage & Revisit Anytime:** Onboarding stores ONLY non-sensitive completion metadata (schema version + timestamp) in `SharedPreferences`, cleared cleanly on `EncryptedStorage.reset()`. Users MAY revisit the guide anytime from [`SettingsScreen`](../app/src/main/java/fyi/morsel/ui/settings/SettingsScreen.kt).
+6. **Zero Flicker & Fail-Closed Storage Gate:** Onboarding sits strictly behind `StorageStatus.Ready` in [`MainActivity`](../apps/android/app/src/main/java/fyi/morsel/MainActivity.kt). Onboarding completion state MUST resolve off the main thread before `NavHost` chooses its initial destination so `LogScreen` never flashes behind onboarding on a fresh install.
+7. **Zero Plaintext Leakage & Revisit Anytime:** Onboarding stores ONLY non-sensitive completion metadata (schema version + timestamp) in `SharedPreferences`, cleared cleanly on `EncryptedStorage.reset()`. Users MAY revisit the guide anytime from [`SettingsScreen`](../apps/android/app/src/main/java/fyi/morsel/ui/settings/SettingsScreen.kt).
 
 ---
 
@@ -39,11 +39,11 @@ Onboarding MUST be shown automatically ONLY when **all** of the following hold:
 
 ### 2.2 Storage Reset Behavior
 
-When the user resets encrypted storage via [`StorageRecoveryScreen`](../app/src/main/java/fyi/morsel/ui/recovery/StorageRecoveryScreen.kt) (`EncryptedStorage.reset()`), `AppContainer`'s `wipe` block MUST call `onboardingPreferencesStore.clear()`. After the fresh encrypted database initializes, the user naturally sees the first-time onboarding flow again.
+When the user resets encrypted storage via [`StorageRecoveryScreen`](../apps/android/app/src/main/java/fyi/morsel/ui/recovery/StorageRecoveryScreen.kt) (`EncryptedStorage.reset()`), `AppContainer`'s `wipe` block MUST call `onboardingPreferencesStore.clear()`. After the fresh encrypted database initializes, the user naturally sees the first-time onboarding flow again.
 
 ### 2.3 Route Definition & Back-Stack Semantics
 
-Add one type-safe route to [`MorselRoutes.kt`](../app/src/main/java/fyi/morsel/navigation/MorselRoutes.kt):
+Add one type-safe route to [`MorselRoutes.kt`](../apps/android/app/src/main/java/fyi/morsel/navigation/MorselRoutes.kt):
 
 ```kotlin
 @Serializable
@@ -58,7 +58,7 @@ data class OnboardingRoute(val isReplay: Boolean = false)
     - **Log first meal:** Navigate to `LogRoute` (`popUpTo<OnboardingRoute> { inclusive = true }`), then push `CaptureRoute(itemType = ItemType.FOOD, maxPhotos = EntryRepository.MAX_PHOTOS_PER_ITEM, returnToEditor = false)` (or `EditorRoute(entryId = null, initialItemType = ItemType.FOOD)` on devices without a camera or photo store), so pressing Back from the editor lands cleanly on `LogRoute`.
     - **Plan meals for the week:** Navigate to `LogRoute` (`popUpTo<OnboardingRoute> { inclusive = true }`), then push `PlanMealRoute()`, so pressing Back lands cleanly on `LogRoute`.
 - **Replay from Settings (`isReplay = true`):**
-  - Accessible from [`SettingsScreen`](../app/src/main/java/fyi/morsel/ui/settings/SettingsScreen.kt) via a **Welcome guide** row (`"Review how Morsel works"`).
+  - Accessible from [`SettingsScreen`](../apps/android/app/src/main/java/fyi/morsel/ui/settings/SettingsScreen.kt) via a **Welcome guide** row (`"Review how Morsel works"`).
   - Opens `OnboardingRoute(isReplay = true)` on top of `SettingsRoute`.
   - Displays a top-bar **Close** (`×`) / **Done** button instead of Skip, preserves all current user settings (never resets reminders or balance toggles), and exits cleanly via `navController.popBackStack()` back to `SettingsRoute`.
 
@@ -168,9 +168,9 @@ Onboarding consists of **4 focused, swipeable steps** rendered inside a full-scr
 ```
 
 - **Interactive preview behavior:**
-  - The sample meal card (`"Grilled salmon, brown rice, and steamed broccoli"` parsed live or pre-parsed via `ItemTextPipeline` / `MealBalanceParser`) renders using the real [`HighlightedFoodText`](../app/src/main/java/fyi/morsel/ui/balance/MealBalanceComponents.kt) and [`MiniPlateIndicator`](../app/src/main/java/fyi/morsel/ui/balance/MealBalanceComponents.kt) components.
+  - The sample meal card (`"Grilled salmon, brown rice, and steamed broccoli"` parsed live or pre-parsed via `ItemTextPipeline` / `MealBalanceParser`) renders using the real [`HighlightedFoodText`](../apps/android/app/src/main/java/fyi/morsel/ui/balance/MealBalanceComponents.kt) and [`MiniPlateIndicator`](../apps/android/app/src/main/java/fyi/morsel/ui/balance/MealBalanceComponents.kt) components.
   - Toggling **Show meal balance highlights** immediately updates `MealBalancePreferencesStore.setHighlightsEnabled(enabled)` AND toggles the sample card between highlighted and plain-text states so the user sees the exact effect instantaneously!
-  - Tapping **About the Healthy Eating Plate** opens the existing [`HealthyEatingPlateAboutSheet`](../app/src/main/java/fyi/morsel/ui/balance/MealBalanceSheets.kt) with full Harvard T.H. Chan School of Public Health attribution.
+  - Tapping **About the Healthy Eating Plate** opens the existing [`HealthyEatingPlateAboutSheet`](../apps/android/app/src/main/java/fyi/morsel/ui/balance/MealBalanceSheets.kt) with full Harvard T.H. Chan School of Public Health attribution.
   - Default state on fresh install: `highlightsEnabled = true` (matching `MealBalancePreferences`). In replay mode (`isReplay = true`), reflects the user's current persisted preference.
 
 ### Step 3 — Gentle Meal Reminders (Optional)
@@ -264,7 +264,7 @@ Onboarding consists of **4 focused, swipeable steps** rendered inside a full-scr
 
 ### 4.1 `OnboardingPreferences` & `OnboardingPreferencesStore`
 
-Create `app/src/main/java/fyi/morsel/data/onboarding/OnboardingPreferencesStore.kt`, mirroring [`MealBalancePreferencesStore.kt`](../app/src/main/java/fyi/morsel/data/balance/MealBalancePreferencesStore.kt):
+Create `app/src/main/java/fyi/morsel/data/onboarding/OnboardingPreferencesStore.kt`, mirroring [`MealBalancePreferencesStore.kt`](../apps/android/app/src/main/java/fyi/morsel/data/balance/MealBalancePreferencesStore.kt):
 
 ```kotlin
 data class OnboardingPreferences(
@@ -325,7 +325,7 @@ enum class OnboardingGateState {
 
 Create `app/src/main/java/fyi/morsel/ui/onboarding/`:
 
-- `OnboardingUiState` (immutable, registered in [`compose-stability.conf`](../app/compose-stability.conf)):
+- `OnboardingUiState` (immutable, registered in [`compose-stability.conf`](../apps/android/app/compose-stability.conf)):
   ```kotlin
   data class OnboardingUiState(
       val isReplay: Boolean = false,
@@ -339,7 +339,7 @@ Create `app/src/main/java/fyi/morsel/ui/onboarding/`:
   )
   ```
 - `OnboardingViewModel`:
-  - Initializes `sampleSlotSummary` on `Dispatchers.Default` using the shared [`MealBalanceParser`](../app/src/main/java/fyi/morsel/data/balance/MealBalanceParser.kt) / [`MealBalanceCalculator`](../app/src/main/java/fyi/morsel/data/balance/MealBalanceCalculator.kt) on the localized sample meal (`"Grilled salmon, brown rice, and steamed broccoli"`).
+  - Initializes `sampleSlotSummary` on `Dispatchers.Default` using the shared [`MealBalanceParser`](../apps/android/app/src/main/java/fyi/morsel/data/balance/MealBalanceParser.kt) / [`MealBalanceCalculator`](../apps/android/app/src/main/java/fyi/morsel/data/balance/MealBalanceCalculator.kt) on the localized sample meal (`"Grilled salmon, brown rice, and steamed broccoli"`).
   - Observes `mealBalancePreferencesStore.preferences` and `mealReminderStore.schedule`.
   - Runs `npuCapabilityDetector?.detect()` once on `Dispatchers.Default` to set `supportsOnDeviceAi`.
   - Exposes actions:
@@ -442,9 +442,9 @@ Create `app/src/main/java/fyi/morsel/ui/onboarding/`:
 2. **Phase 2 — Onboarding Screen, ViewModel & Interactive Steps:**
    - Add `OnboardingRoute` in `MorselRoutes.kt`, `OnboardingViewModel`, `OnboardingDestination`, and `OnboardingScreen` (4 steps: Welcome & Privacy, Interactive Meal Balance preview, Optional Meal Reminders with contextual `POST_NOTIFICATIONS` + time picker, Ready to Begin launchpad).
    - Add all strings in `strings.xml` following `ui-style.md` sentence-case and typographic rules.
-   - Register `fyi.morsel.data.onboarding.*` and `fyi.morsel.ui.onboarding.*` models in [`compose-stability.conf`](../app/compose-stability.conf).
+   - Register `fyi.morsel.data.onboarding.*` and `fyi.morsel.ui.onboarding.*` models in [`compose-stability.conf`](../apps/android/app/compose-stability.conf).
    - Add `OnboardingViewModelTest` and `OnboardingScreenTest` (with ATF accessibility checks).
 3. **Phase 3 — Settings Replay & Spec/Routing Polish:**
-   - Add the **Welcome guide** row to [`SettingsScreen`](../app/src/main/java/fyi/morsel/ui/settings/SettingsScreen.kt) launching `OnboardingRoute(isReplay = true)`.
+   - Add the **Welcome guide** row to [`SettingsScreen`](../apps/android/app/src/main/java/fyi/morsel/ui/settings/SettingsScreen.kt) launching `OnboardingRoute(isReplay = true)`.
    - Update [`specs/routing.md`](./routing.md) route diagram and route table to include `OnboardingRoute`.
    - Run full test, lint, detekt, privacy manifest, and release build verification.

@@ -11,12 +11,12 @@ plugins {
 spotless {
     kotlin {
         target("**/*.kt")
-        targetExclude("**/build/**/*.kt", ".agents/**/*.kt")
+        targetExclude("**/build/**/*.kt")
         ktlint(libs.versions.ktlint.get())
     }
     kotlinGradle {
         target("**/*.kts")
-        targetExclude("**/build/**/*.kts", ".agents/**/*.kts")
+        targetExclude("**/build/**/*.kts")
         ktlint(libs.versions.ktlint.get())
     }
 }

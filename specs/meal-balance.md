@@ -412,7 +412,7 @@ Inside `DayEntryCards` (logged `LogEntry` cards and `PlannedEntry` cards) and li
 
 ### 6.4 Settings Toggle (`SettingsScreen`)
 
-- Adds a clean toggle row in [`SettingsScreen`](../app/src/main/java/fyi/morsel/ui/settings/SettingsScreen.kt) (or a compact **Meal balance** preference sub-screen if personal phrase overrides management is included):
+- Adds a clean toggle row in [`SettingsScreen`](../apps/android/app/src/main/java/fyi/morsel/ui/settings/SettingsScreen.kt) (or a compact **Meal balance** preference sub-screen if personal phrase overrides management is included):
   - **Show meal balance highlights** (`Switch`, default `ON`) — controls inline highlighting and plate indicators on `LogScreen`, `EditorScreen`, and `PlanMealScreen`.
   - **Personal phrase overrides** (`N saved`, shown only when `>= 1` saved) — lets the user review or delete any custom phrase rules they saved (with Undo snackbar).
 - Preference stored in `SharedPreferencesMealBalancePreferencesStore` (`morsel_meal_balance_prefs.xml`) containing **only** the boolean display toggle (NEVER personal phrases!).

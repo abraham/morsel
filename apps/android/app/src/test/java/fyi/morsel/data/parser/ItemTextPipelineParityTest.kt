@@ -42,7 +42,8 @@ class ItemTextPipelineParityTest {
     private val catalogIndex: UnifiedFoodCatalogIndex by lazy {
         val candidates = listOf(
             File("src/main/assets/food_catalog_v1.tsv"),
-            File("app/src/main/assets/food_catalog_v1.tsv")
+            File("app/src/main/assets/food_catalog_v1.tsv"),
+            File("apps/android/app/src/main/assets/food_catalog_v1.tsv")
         )
         val tsv = candidates.firstOrNull { it.isFile }
             ?: error("Could not locate food_catalog_v1.tsv from ${File(".").absolutePath}")

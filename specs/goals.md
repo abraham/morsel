@@ -24,7 +24,7 @@ The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHOULD**, **SHO
 
 ### 2.1 Settings Screen Entry Point (`SettingsScreen`)
 
-[`SettingsScreen`](../app/src/main/java/fyi/morsel/ui/settings/SettingsScreen.kt) MUST add a **Goals** navigation row linking to `GoalsRoute` (`launchSingleTop = true`):
+[`SettingsScreen`](../apps/android/app/src/main/java/fyi/morsel/ui/settings/SettingsScreen.kt) MUST add a **Goals** navigation row linking to `GoalsRoute` (`launchSingleTop = true`):
 
 ```text
 +--------------------------------------------------+
@@ -206,7 +206,7 @@ Executes locally on `Dispatchers.Default` in `< 5 ms` on every device:
 
 ### 4.2 Tier 2: Optional On-Device Gemma Fallback (NPU Devices with Model Ready)
 
-When [`GemmaModelDownloader`](../app/src/main/java/fyi/morsel/data/ai/GemmaModelDownloader.kt) reports `Ready` and Tier 1 returns `ParseConfidence.LOW` or `PARTIAL`:
+When [`GemmaModelDownloader`](../apps/android/app/src/main/java/fyi/morsel/data/ai/GemmaModelDownloader.kt) reports `Ready` and Tier 1 returns `ParseConfidence.LOW` or `PARTIAL`:
 
 - Offers `"Parse with Gemma"` using the existing single-owner LiteRT-LM `Engine` (`ThinkingConfig(enableThinking = false)`, `maxOutputToken = 160`, `temperature = 0.1`, text-only ephemeral `Conversation` closed in `finally`).
 - Outputs a strict JSON object mapping onto the structured SMART fields, ALWAYS populating `GoalEditorScreen` for user review before saving—never auto-saving and never writing prompts to disk.

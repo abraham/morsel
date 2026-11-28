@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ANDROID_DIR="$REPO_ROOT/apps/android"
+
 if [[ -z "${ANDROID_HOME:-}" ]]; then
     if [[ -n "${ANDROID_SDK_ROOT:-}" ]]; then
         export ANDROID_HOME="$ANDROID_SDK_ROOT"
@@ -81,7 +84,7 @@ until [[ "$("$ADB" -s "$SERIAL" shell getprop sys.boot_completed 2>/dev/null | t
 done
 
 echo "Building and installing debug APK on $SERIAL..."
-ANDROID_SERIAL="$SERIAL" ./gradlew installDebug
+(cd "$ANDROID_DIR" && ANDROID_SERIAL="$SERIAL" ./gradlew installDebug)
 
 echo "Launching $MAIN_ACTIVITY on $SERIAL..."
 "$ADB" -s "$SERIAL" shell am start -W -n "$MAIN_ACTIVITY"

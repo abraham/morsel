@@ -4,7 +4,7 @@
 
 This specification is the canonical **Glossary & Terminology** reference for **Morsel** (`fyi.morsel`), an offline-first, hardware-encrypted Material 3 Android food-and-drink journaling application.
 
-It defines every product, UI, domain, parser, privacy, notification, planning, shopping, balance, analytics, and AI term used across Morsel's specifications, UI copy ([`strings.xml`](../app/src/main/res/values/strings.xml)), and Kotlin codebase—and establishes strict disambiguation rules so concepts like **Entry**, **Item**, **Meal**, **Slot**, **Preparation**, **Location**, **Signals**, and **Goals** never drift or collide.
+It defines every product, UI, domain, parser, privacy, notification, planning, shopping, balance, analytics, and AI term used across Morsel's specifications, UI copy ([`strings.xml`](../apps/android/app/src/main/res/values/strings.xml)), and Kotlin codebase—and establishes strict disambiguation rules so concepts like **Entry**, **Item**, **Meal**, **Slot**, **Preparation**, **Location**, **Signals**, and **Goals** never drift or collide.
 
 The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHOULD**, **SHOULD NOT**, and **MAY** in this document are to be interpreted as described in RFC 2119.
 

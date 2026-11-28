@@ -63,7 +63,7 @@ Let `sourceDate = targetDate.minusWeeks(sourceWeeksBack)` (default `sourceWeeksB
 
 ### 3.1 Route Definition & Entry Points
 
-Add one type-safe route to [`MorselRoutes.kt`](../app/src/main/java/fyi/morsel/navigation/MorselRoutes.kt):
+Add one type-safe route to [`MorselRoutes.kt`](../apps/android/app/src/main/java/fyi/morsel/navigation/MorselRoutes.kt):
 
 ```kotlin
 @Serializable
@@ -200,11 +200,11 @@ data class WeekPlanSaveResult(
 )
 ```
 
-All immutable UI/domain models (`WeekSlotSeedSource`, `WeekSlotDraft`, `WeekDayDraft`, `WeekPlanDraft`, `PlanNextWeekUiState`) MUST be registered in [`compose-stability.conf`](../app/compose-stability.conf).
+All immutable UI/domain models (`WeekSlotSeedSource`, `WeekSlotDraft`, `WeekDayDraft`, `WeekPlanDraft`, `PlanNextWeekUiState`) MUST be registered in [`compose-stability.conf`](../apps/android/app/compose-stability.conf).
 
 ### 4.2 Repository API (`PlannedEntryRepository`)
 
-Add two atomic transactional methods to [`PlannedEntryRepository`](../app/src/main/java/fyi/morsel/data/PlannedEntryRepository.kt):
+Add two atomic transactional methods to [`PlannedEntryRepository`](../apps/android/app/src/main/java/fyi/morsel/data/PlannedEntryRepository.kt):
 
 1. `suspend fun replaceWeekPlan(startDate: LocalDate, endDate: LocalDate, entries: List<WeekSlotDraft>, batchId: String = UUID.randomUUID().toString()): WeekPlanSaveResult`
    - Validates `startDate <= endDate`, `(endDate - startDate) <= 6 days`, non-empty validated items on every entry, and distinct `(date, slot)` pairs.

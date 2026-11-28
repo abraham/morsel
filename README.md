@@ -1,6 +1,6 @@
 # Morsel
 
-A minimalist, privacy-focused, offline-first Material 3 Android app (`fyi.morsel`) for logging food and drinks.
+Morsel is a monorepo containing the minimalist, privacy-focused, offline-first Material 3 Android app (`fyi.morsel`) for logging food and drinks (under [`apps/android/`](apps/android/)), structured per [`specs/monorepo-layout.md`](specs/monorepo-layout.md).
 
 ## Features
 

@@ -251,11 +251,11 @@ abstract class VerifyFileModularityTask : DefaultTask() {
     abstract val allowlistedRelativePaths: SetProperty<String>
 
     @get:Internal
-    abstract val repoRootDir: DirectoryProperty
+    abstract val androidRootDir: DirectoryProperty
 
     @TaskAction
     fun verify() {
-        val rootPath = repoRootDir.get().asFile.toPath()
+        val rootPath = androidRootDir.get().asFile.toPath()
         val allowlist = allowlistedRelativePaths.get()
         val violations = mutableListOf<String>()
 
@@ -302,15 +302,17 @@ tasks.register<VerifyFileModularityTask>("verifyFileModularity") {
     maxStringResourceLines.set(300)
     // Chronological Room migrations stay in one file for linear auditing (see AGENTS.md).
     allowlistedRelativePaths.set(setOf("app/src/main/java/fyi/morsel/data/db/MorselDatabaseMigrations.kt"))
-    repoRootDir.set(rootProject.layout.projectDirectory)
+    androidRootDir.set(rootProject.layout.projectDirectory)
 }
 
 androidComponents {
+    val monorepoRoot = rootProject.layout.projectDirectory.dir("../..")
+
     onVariants { variant ->
         val taskName = "sync${variant.name.replaceFirstChar { it.uppercase() }}LegalAssets"
         val syncLegalAssets = tasks.register<SyncLegalAssetsTask>(taskName) {
-            privacyPolicyFile.set(rootProject.layout.projectDirectory.file("PRIVACY.md"))
-            termsOfServiceFile.set(rootProject.layout.projectDirectory.file("TERMS.md"))
+            privacyPolicyFile.set(monorepoRoot.file("PRIVACY.md"))
+            termsOfServiceFile.set(monorepoRoot.file("TERMS.md"))
             outputDir.set(layout.buildDirectory.dir("generated/legalAssets/${variant.name}"))
         }
         variant.sources.assets?.addGeneratedSourceDirectory(syncLegalAssets, SyncLegalAssetsTask::outputDir)

@@ -46,7 +46,7 @@ Morsel defines five fixed daily reminder slots in chronological meal order:
 
 ### 3.1 Settings Screen Entry Point (`SettingsScreen`)
 
-From the home screen's top-right Settings icon button (`SettingsRoute`), [`SettingsScreen`](../app/src/main/java/fyi/morsel/ui/settings/SettingsScreen.kt) MUST present a navigation row linking to the Meal Notifications screen (`MealNotificationsRoute`):
+From the home screen's top-right Settings icon button (`SettingsRoute`), [`SettingsScreen`](../apps/android/app/src/main/java/fyi/morsel/ui/settings/SettingsScreen.kt) MUST present a navigation row linking to the Meal Notifications screen (`MealNotificationsRoute`):
 
 ```text
 +--------------------------------------------------+
@@ -106,7 +106,7 @@ Each of the five slots renders as a Material 3 list row with two distinct intera
 
 1. **Row body (label + formatted time):**
    - Displays the slot's display name (`titleMedium` / `bodyLarge`) and its formatted local time (`bodyMedium`, `onSurfaceVariant` when disabled, `primary` or `onSurface` when enabled).
-   - Tapping the row body opens a Material 3 `TimePickerDialog` (using `TimePicker` / `TimeInput` matching [`EditorScreen`](../app/src/main/java/fyi/morsel/ui/editor/EditorScreen.kt)) pre-populated with that slot's current `hour` and `minute` and `is24Hour = DateFormat.is24HourFormat(context)`.
+   - Tapping the row body opens a Material 3 `TimePickerDialog` (using `TimePicker` / `TimeInput` matching [`EditorScreen`](../apps/android/app/src/main/java/fyi/morsel/ui/editor/EditorScreen.kt)) pre-populated with that slot's current `hour` and `minute` and `is24Hour = DateFormat.is24HourFormat(context)`.
    - Confirming a new time persists the updated `LocalTime`:
      - If the slot is currently **enabled**, immediately reschedules that slot's alarm for the next valid occurrence.
      - If the slot is currently **disabled**, persists the new time without enabling the slot or requesting notification permission.
