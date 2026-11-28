@@ -38,7 +38,12 @@
     <string name="editor_date_time_sheet_title">Date &amp; time</string>
     <string name="editor_date_tab_label">Date</string>
     <string name="editor_time_tab_label">Time</string>
-    <string name="editor_sheet_done">Done</string>
+    <string name="editor_collapsed_item_empty">Item %1$d (empty)</string>
+    <string name="editor_edit_item_action">Edit item</string>
+    <plurals name="editor_collapsed_photos_count">
+        <item quantity="one">%1$d photo</item>
+        <item quantity="other">%1$d photos</item>
+    </plurals>
     <string name="editor_metadata_created_edited">Created %1$s · Edited %2$s</string>
     <string name="editor_discard_title">Discard changes?</string>
     <string name="editor_discard_message">Your unsaved changes will be lost.</string>
@@ -184,7 +189,6 @@
     <string name="editor_slot_picker_cd">Select entry slot: %1$s</string>
     <string name="editor_preparation_label">Preparation</string>
     <string name="editor_preparation_clear">No preparation</string>
-    <string name="editor_preparation_mixed">Mixed</string>
     <string name="editor_preparation_picker_cd">Select preparation: %1$s</string>
     <string name="editor_time_cd">Change consumed time: %1$s</string>
     <string name="editor_title_new_entry">Log entry</string>

@@ -39,6 +39,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -119,6 +120,34 @@ fun EditorScreen(
     var fullScreenPhotoFileName by rememberSaveable { mutableStateOf<String?>(null) }
     var fullScreenPhotoIsDrink by rememberSaveable { mutableStateOf(false) }
     var galleryTargetItemIndex by rememberSaveable { mutableIntStateOf(0) }
+    var activeItemLocalId by rememberSaveable { mutableStateOf<Int?>(null) }
+    var knownItemIds by remember { mutableStateOf<List<Int>>(emptyList()) }
+
+    val effectiveActiveLocalId = if (uiState.isLoading || uiState.items.isEmpty()) {
+        activeItemLocalId
+    } else {
+        resolveNextActiveItemLocalId(
+            currentActiveId = activeItemLocalId,
+            previousItemIds = knownItemIds,
+            items = uiState.items
+        )
+    }
+    val activeItemIndex = uiState.items
+        .indexOfFirst { it.localId == effectiveActiveLocalId }
+        .coerceAtLeast(0)
+    val activeItem = uiState.items.getOrNull(activeItemIndex)
+
+    SideEffect {
+        if (!uiState.isLoading && uiState.items.isNotEmpty()) {
+            if (activeItemLocalId != effectiveActiveLocalId) {
+                activeItemLocalId = effectiveActiveLocalId
+            }
+            val currentIds = uiState.items.map { it.localId }
+            if (knownItemIds != currentIds) {
+                knownItemIds = currentIds
+            }
+        }
+    }
 
     LaunchedEffect(uiState.pendingDescriptionUndo?.eventId) {
         val pending = uiState.pendingDescriptionUndo ?: return@LaunchedEffect
@@ -175,15 +204,21 @@ fun EditorScreen(
         showDiscardDialog = true
     }
 
-    // Focus the description once for a new single-item entry; not again after rotation, which would
-    // reopen a keyboard the user dismissed, and not when prefilled from a planned meal.
-    var hasAutoFocused by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(uiState.isEditMode, uiState.isLoading, uiState.plannedBanner) {
-        if (!hasAutoFocused && !uiState.isEditMode && !uiState.isLoading &&
-            uiState.isSingleItem && uiState.plannedBanner == null
+    // Focus the description once for a new single-item entry or a newly added blank item;
+    // not again after rotation, which would reopen a keyboard the user dismissed.
+    var lastAutoFocusedLocalId by rememberSaveable { mutableStateOf<Int?>(null) }
+    LaunchedEffect(uiState.isEditMode, uiState.isLoading, uiState.plannedBanner, effectiveActiveLocalId) {
+        val currentActive = uiState.items.firstOrNull { it.localId == effectiveActiveLocalId } ?: return@LaunchedEffect
+        val isNewBlankAddedItem = !uiState.isSingleItem &&
+            currentActive.existingItemId == null &&
+            currentActive.description.isBlank()
+        val isNewSingleItem = !uiState.isEditMode && uiState.isSingleItem && uiState.plannedBanner == null
+        if (!uiState.isLoading &&
+            lastAutoFocusedLocalId != currentActive.localId &&
+            (isNewSingleItem || isNewBlankAddedItem)
         ) {
             focusRequester.requestFocus()
-            hasAutoFocused = true
+            lastAutoFocusedLocalId = currentActive.localId
         }
     }
 
@@ -219,7 +254,7 @@ fun EditorScreen(
         bottomBar = {
             if (!uiState.isLoading) {
                 EditorBottomActionBar(
-                    items = uiState.items,
+                    selectedPreparation = activeItem?.preparation,
                     selectedSlot = uiState.slot,
                     consumedAtLabel = consumedAtLabel,
                     consumedAtCd = consumedAtCd,
@@ -284,44 +319,60 @@ fun EditorScreen(
                     } else {
                         null
                     }
-                    EditorItemComposer(
-                        item = item,
-                        itemIndex = index,
-                        showHeader = !isSingleEntry,
-                        canRemove = !isSingleEntry && !uiState.isSaving,
-                        isSaving = uiState.isSaving,
-                        canAddPhoto = uiState.canAddPhotoFor(index),
-                        canAddFromCamera = canAddFromCamera,
-                        hasImportError = uiState.photoImportError && index == galleryTargetItemIndex,
-                        imageLoader = imageLoader,
-                        descriptionFocusRequester = if (index == 0) focusRequester else null,
-                        autocompleteSuggestions = if (uiState.autocompleteItemIndex == index) {
-                            uiState.autocompleteSuggestions
-                        } else {
-                            emptyList()
-                        },
-                        onItemTypeChange = { type -> callbacks.onItemTypeChange(index, type) },
-                        onDescriptionChange = { text -> callbacks.onDescriptionChange(index, text) },
-                        onFocusChanged = { focused -> callbacks.onItemFocusChanged(index, focused) },
-                        onSelectAutocomplete = { suggestion ->
-                            callbacks.onSelectAutocompleteSuggestion(index, suggestion)
-                        },
-                        onAddFromCamera = { callbacks.onAddFromCamera(index, item.remainingPhotoSlots) },
-                        onAddFromGallery = { launchGalleryForItem(index) },
-                        onViewPhoto = { fileName ->
-                            fullScreenPhotoIsDrink = item.itemType == ItemType.DRINK
-                            fullScreenPhotoFileName = fileName
-                        },
-                        onRemovePhoto = { fileName -> callbacks.onRemovePhoto(index, fileName) },
-                        onDownloadPendingPhoto = { uuid -> callbacks.onDownloadPendingPhoto(index, uuid) },
-                        onRemovePendingPhoto = { uuid -> callbacks.onRemovePendingPhoto(index, uuid) },
-                        onRemoveItem = { callbacks.onRemoveItem(index) },
-                        onDescribePhotos = { callbacks.onDescribePhotos(index) },
-                        onCancelPhotoAnalysis = { callbacks.onCancelPhotoAnalysis(index) },
-                        onAcceptSuggestedItemType = { callbacks.onAcceptSuggestedItemType(index) },
-                        onDismissSuggestedItemType = { callbacks.onDismissSuggestedItemType(index) },
-                        parsedBalance = parsedBalance
-                    )
+                    if (index == activeItemIndex) {
+                        EditorItemComposer(
+                            item = item,
+                            itemIndex = index,
+                            showHeader = !isSingleEntry,
+                            canRemove = !isSingleEntry && !uiState.isSaving,
+                            isSaving = uiState.isSaving,
+                            canAddPhoto = uiState.canAddPhotoFor(index),
+                            canAddFromCamera = canAddFromCamera,
+                            hasImportError = uiState.photoImportError && index == galleryTargetItemIndex,
+                            imageLoader = imageLoader,
+                            descriptionFocusRequester = focusRequester,
+                            autocompleteSuggestions = if (uiState.autocompleteItemIndex == index) {
+                                uiState.autocompleteSuggestions
+                            } else {
+                                emptyList()
+                            },
+                            onItemTypeChange = { type -> callbacks.onItemTypeChange(index, type) },
+                            onDescriptionChange = { text -> callbacks.onDescriptionChange(index, text) },
+                            onFocusChanged = { focused -> callbacks.onItemFocusChanged(index, focused) },
+                            onSelectAutocomplete = { suggestion ->
+                                callbacks.onSelectAutocompleteSuggestion(index, suggestion)
+                            },
+                            onAddFromCamera = { callbacks.onAddFromCamera(index, item.remainingPhotoSlots) },
+                            onAddFromGallery = { launchGalleryForItem(index) },
+                            onViewPhoto = { fileName ->
+                                fullScreenPhotoIsDrink = item.itemType == ItemType.DRINK
+                                fullScreenPhotoFileName = fileName
+                            },
+                            onRemovePhoto = { fileName -> callbacks.onRemovePhoto(index, fileName) },
+                            onDownloadPendingPhoto = { uuid -> callbacks.onDownloadPendingPhoto(index, uuid) },
+                            onRemovePendingPhoto = { uuid -> callbacks.onRemovePendingPhoto(index, uuid) },
+                            onRemoveItem = { callbacks.onRemoveItem(index) },
+                            onDescribePhotos = { callbacks.onDescribePhotos(index) },
+                            onCancelPhotoAnalysis = { callbacks.onCancelPhotoAnalysis(index) },
+                            onAcceptSuggestedItemType = { callbacks.onAcceptSuggestedItemType(index) },
+                            onDismissSuggestedItemType = { callbacks.onDismissSuggestedItemType(index) },
+                            parsedBalance = parsedBalance
+                        )
+                    } else {
+                        EditorCollapsedItemCard(
+                            item = item,
+                            itemIndex = index,
+                            canRemove = !isSingleEntry && !uiState.isSaving,
+                            isSaving = uiState.isSaving,
+                            imageLoader = imageLoader,
+                            parsedBalance = parsedBalance,
+                            onSelect = {
+                                callbacks.onItemFocusChanged(activeItemIndex, false)
+                                activeItemLocalId = item.localId
+                            },
+                            onRemoveItem = { callbacks.onRemoveItem(index) }
+                        )
+                    }
                 }
 
                 TextButton(
@@ -371,8 +422,10 @@ fun EditorScreen(
 
     if (showPreparationSheet) {
         EditorPreparationSheet(
-            items = uiState.items,
-            onSelectPreparation = callbacks.onPreparationChange,
+            selectedPreparation = activeItem?.preparation,
+            onSelectPreparation = { preparation ->
+                callbacks.onPreparationChange(activeItemIndex, preparation)
+            },
             onDismiss = { showPreparationSheet = false }
         )
     }

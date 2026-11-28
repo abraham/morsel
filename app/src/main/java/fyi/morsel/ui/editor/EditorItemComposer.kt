@@ -10,6 +10,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -35,11 +36,14 @@ import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -48,17 +52,139 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
+import coil3.compose.AsyncImage
 import fyi.morsel.R
 import fyi.morsel.data.ItemType
 import fyi.morsel.data.autocomplete.FoodAutocompleteSuggestion
 import fyi.morsel.data.balance.ParsedItemBalance
+import fyi.morsel.data.photo.EncryptedPhotoRequest
+import fyi.morsel.ui.balance.HighlightedFoodText
 import fyi.morsel.ui.balance.rememberMealBalanceOutputTransformation
 import fyi.morsel.ui.common.FoodAutocompleteChipStrip
 import fyi.morsel.ui.common.FoodAutocompletePanel
 import fyi.morsel.ui.common.IncognitoTextInput
 import fyi.morsel.ui.common.MorselCard
+import fyi.morsel.ui.common.labelRes
 import fyi.morsel.ui.common.rememberSyncedTextFieldState
+import fyi.morsel.ui.log.ItemTypeBadge
 import fyi.morsel.ui.log.isReducedMotionEnabled
+
+/**
+ * Compact display-only summary card for non-active items in a multi-item entry.
+ * Tapping switches editing to this item.
+ */
+@Composable
+internal fun EditorCollapsedItemCard(
+    item: EditorItemUiState,
+    itemIndex: Int,
+    canRemove: Boolean,
+    isSaving: Boolean,
+    imageLoader: ImageLoader?,
+    parsedBalance: ParsedItemBalance?,
+    onSelect: () -> Unit,
+    onRemoveItem: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val editActionLabel = stringResource(R.string.editor_edit_item_action)
+    val preparationLabel = item.preparation?.let { stringResource(it.labelRes()) }
+    val photoCount = item.photoFileNames.size + item.pendingPhotos.size
+    val photoCountLabel = if (photoCount > 0) {
+        pluralStringResource(R.plurals.editor_collapsed_photos_count, photoCount, photoCount)
+    } else {
+        null
+    }
+    val metadataText = listOfNotNull(preparationLabel, photoCountLabel).joinToString(separator = " · ")
+    val trimmedDescription = item.description.trim()
+
+    MorselCard(
+        modifier = modifier,
+        contentPadding = PaddingValues(
+            start = 14.dp,
+            top = 10.dp,
+            end = if (canRemove) 4.dp else 14.dp,
+            bottom = 10.dp
+        ),
+        verticalSpacing = 0.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
+                .clickable(
+                    enabled = !isSaving,
+                    role = Role.Button,
+                    onClickLabel = editActionLabel,
+                    onClick = onSelect
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            ItemTypeBadge(
+                itemType = item.itemType,
+                badgeSize = 32.dp,
+                iconSize = 18.dp
+            )
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                if (trimmedDescription.isNotEmpty()) {
+                    HighlightedFoodText(
+                        description = trimmedDescription,
+                        parsedItem = parsedBalance,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                } else {
+                    Text(
+                        text = stringResource(R.string.editor_collapsed_item_empty, itemIndex + 1),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (metadataText.isNotEmpty()) {
+                    Text(
+                        text = metadataText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            val firstPhoto = item.photoFileNames.firstOrNull()
+            if (firstPhoto != null && imageLoader != null) {
+                AsyncImage(
+                    model = EncryptedPhotoRequest(fileName = firstPhoto, thumbnail = true),
+                    imageLoader = imageLoader,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                )
+            }
+
+            if (canRemove) {
+                IconButton(
+                    onClick = onRemoveItem,
+                    enabled = !isSaving
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = stringResource(R.string.action_remove_item_cd)
+                    )
+                }
+            }
+        }
+    }
+}
 
 @Composable
 internal fun EditorItemComposer(

@@ -482,8 +482,9 @@ class EditorScreenTest {
     }
 
     @Test
-    fun multiItemPreparationSheet_displaysMixedLabelAndEditsEachItem() {
+    fun addingItem_collapsesPreviousItemToDisplayCardAndSwitchesOnTap() {
         val now = Instant.parse("2026-11-21T12:00:00Z")
+        var nextLocalId = 1
         var uiState by mutableStateOf(
             EditorUiState(
                 isEditMode = false,
@@ -494,11 +495,6 @@ class EditorScreenTest {
                         itemType = ItemType.FOOD,
                         preparation = Preparation.HOMEMADE,
                         description = "Oats"
-                    ),
-                    EditorItemUiState(
-                        localId = 1,
-                        itemType = ItemType.DRINK,
-                        description = "Latte"
                     )
                 ),
                 consumedAt = now
@@ -514,11 +510,30 @@ class EditorScreenTest {
                     imageLoader = null,
                     canAddFromCamera = false,
                     callbacks = EditorCallbacks(
+                        onItemTypeChange = { idx, type ->
+                            uiState = uiState.copy(
+                                items = uiState.items.mapIndexed { i, it ->
+                                    if (i == idx) it.copy(itemType = type) else it
+                                }
+                            )
+                        },
+                        onDescriptionChange = { idx, text ->
+                            uiState = uiState.copy(
+                                items = uiState.items.mapIndexed { i, it ->
+                                    if (i == idx) it.copy(description = text) else it
+                                }
+                            )
+                        },
                         onPreparationChange = { idx, prep ->
                             uiState = uiState.copy(
                                 items = uiState.items.mapIndexed { i, it ->
                                     if (i == idx) it.copy(preparation = prep) else it
                                 }
+                            )
+                        },
+                        onAddItem = {
+                            uiState = uiState.copy(
+                                items = uiState.items + EditorItemUiState(localId = nextLocalId++)
                             )
                         }
                     )
@@ -526,10 +541,29 @@ class EditorScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("Mixed").performClick()
-        composeRule.onAllNodesWithText("Takeout")[1].performClick()
-        composeRule.onNodeWithText("Done").performClick()
+        // Initially editing item 1; Preparation chip reflects item 1 ("Homemade").
+        composeRule.onNodeWithText("Homemade").assertIsDisplayed()
+
+        // Add item 2: item 1 collapses to display-only card, item 2 becomes active editor.
+        composeRule.onNodeWithText("Add another item").performScrollTo().performClick()
+        composeRule.onNodeWithText("Item 2").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Item 1").assertDoesNotExist()
+        composeRule.onNodeWithText("Oats").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Preparation").assertIsDisplayed()
+
+        // Edit item 2 and set its preparation via the bottom chip.
+        composeRule.onNodeWithText("Drink").performScrollTo().performClick()
+        composeRule.onNodeWithText("What did you drink?").performScrollTo().performTextInput("Latte")
+        composeRule.onNodeWithText("Preparation").performClick()
+        composeRule.onNodeWithText("Takeout").performClick()
         assertEquals(listOf(Preparation.HOMEMADE, Preparation.TAKEOUT), uiState.items.map { it.preparation })
+
+        // Tap collapsed item 1 to switch back to editing it; item 2 collapses to display-only card.
+        composeRule.onNodeWithText("Oats").performScrollTo().performClick()
+        composeRule.onNodeWithText("Item 1").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Item 2").assertDoesNotExist()
+        composeRule.onNodeWithText("Latte").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Select preparation: Homemade").assertIsDisplayed()
     }
 }
 

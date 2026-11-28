@@ -339,13 +339,10 @@ class MealLoggingUiTest {
         // Tap "Add item" on the Breakfast card to append a takeout drink into the same entry.
         composeRule.onNodeWithText("Add item").performClick()
         composeRule.onNodeWithText("Item 2").performScrollTo().assertIsDisplayed()
-        composeRule.onAllNodesWithText("Drink")[1].performScrollTo().performClick()
+        composeRule.onNodeWithText("Drink").performScrollTo().performClick()
         composeRule.onNodeWithText("What did you drink?").performScrollTo().performTextInput("Cold brew")
-        composeRule.onNodeWithContentDescription("Select preparation:", substring = true)
-            .performScrollTo()
-            .performClick()
-        composeRule.onAllNodesWithText("Takeout")[1].performClick()
-        composeRule.onNodeWithText("Done").performClick()
+        composeRule.onNodeWithText("Preparation").performScrollTo().performClick()
+        composeRule.onNodeWithText("Takeout").performClick()
         composeRule.onNodeWithText("Save").performClick()
 
         awaitGone("Item 2")

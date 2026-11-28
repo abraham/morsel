@@ -5,8 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlexBox
-import androidx.compose.foundation.layout.FlexWrap
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -64,8 +62,8 @@ import java.time.ZoneId
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun EditorPreparationSheet(
-    items: List<EditorItemUiState>,
-    onSelectPreparation: (itemIndex: Int, preparation: Preparation?) -> Unit,
+    selectedPreparation: Preparation?,
+    onSelectPreparation: (Preparation?) -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberBottomSheetState(
@@ -80,90 +78,38 @@ internal fun EditorPreparationSheet(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
                 text = stringResource(R.string.editor_preparation_label),
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.semantics { heading() }
+                modifier = Modifier
+                    .padding(bottom = 4.dp)
+                    .semantics { heading() }
             )
 
-            if (items.size <= 1) {
-                val current = items.firstOrNull()?.preparation
-                Preparation.entries.forEach { preparation ->
-                    SheetOptionRow(
-                        label = stringResource(preparation.labelRes()),
-                        selected = current == preparation,
-                        onClick = {
-                            onSelectPreparation(0, preparation)
-                            onDismiss()
-                        }
-                    )
-                }
-                if (current != null) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SheetOptionRow(
-                        label = stringResource(R.string.editor_preparation_clear),
-                        selected = false,
-                        onClick = {
-                            onSelectPreparation(0, null)
-                            onDismiss()
-                        }
-                    )
-                }
-            } else {
-                items.forEachIndexed { index, item ->
-                    val headingText = item.description.trim().takeIf { it.isNotEmpty() }?.let { desc ->
-                        "${stringResource(R.string.editor_item_header, index + 1)} · $desc"
-                    } ?: stringResource(R.string.editor_item_header, index + 1)
+            Preparation.entries.forEach { preparation ->
+                SheetOptionRow(
+                    label = stringResource(preparation.labelRes()),
+                    selected = selectedPreparation == preparation,
+                    onClick = {
+                        onSelectPreparation(preparation)
+                        onDismiss()
+                    }
+                )
+            }
 
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = headingText,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        FlexBox(
-                            config = {
-                                wrap(FlexWrap.Wrap)
-                                rowGap(4.dp)
-                                columnGap(8.dp)
-                            }
-                        ) {
-                            Preparation.entries.forEach { preparation ->
-                                val selected = item.preparation == preparation
-                                FilterChip(
-                                    selected = selected,
-                                    onClick = {
-                                        onSelectPreparation(index, if (selected) null else preparation)
-                                    },
-                                    label = { Text(text = stringResource(preparation.labelRes())) },
-                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                                )
-                            }
-                        }
+            if (selectedPreparation != null) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                SheetOptionRow(
+                    label = stringResource(R.string.editor_preparation_clear),
+                    selected = false,
+                    onClick = {
+                        onSelectPreparation(null)
+                        onDismiss()
                     }
-                    if (index < items.lastIndex) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    FilledTonalButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    ) {
-                        Text(text = stringResource(R.string.editor_sheet_done))
-                    }
-                }
+                )
             }
 
             Spacer(modifier = Modifier.height(12.dp))

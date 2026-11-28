@@ -47,19 +47,38 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
-internal sealed interface PreparationChipSummary {
-    data object Unset : PreparationChipSummary
-    data class Single(val preparation: Preparation) : PreparationChipSummary
-    data object Mixed : PreparationChipSummary
-}
-
-internal fun resolvePreparationChipSummary(items: List<EditorItemUiState>): PreparationChipSummary {
-    val distinctNonNull = items.mapNotNull { it.preparation }.distinct()
-    if (distinctNonNull.isEmpty()) return PreparationChipSummary.Unset
-    if (distinctNonNull.size == 1 && items.all { it.preparation == distinctNonNull.single() }) {
-        return PreparationChipSummary.Single(distinctNonNull.single())
+/**
+ * Resolves which item's `localId` should currently be expanded for editing so only one item is
+ * edited at a time:
+ * - On initial hydration, expands a newly appended blank item (e.g., "Add item" from the log card),
+ *   otherwise the first item.
+ * - When the user adds a new item, immediately switches editing to the newly added item.
+ * - When the active item is removed, falls back to the nearest surviving item.
+ */
+internal fun resolveNextActiveItemLocalId(
+    currentActiveId: Int?,
+    previousItemIds: List<Int>,
+    items: List<EditorItemUiState>
+): Int? {
+    if (items.isEmpty()) return null
+    if (previousItemIds.isEmpty()) {
+        val last = items.last()
+        return if (items.size > 1 && last.existingItemId == null && last.description.isBlank()) {
+            last.localId
+        } else {
+            items.first().localId
+        }
     }
-    return PreparationChipSummary.Mixed
+    val previousSet = previousItemIds.toSet()
+    val newlyAdded = items.lastOrNull { it.localId !in previousSet }
+    if (newlyAdded != null) {
+        return newlyAdded.localId
+    }
+    if (currentActiveId != null && items.any { it.localId == currentActiveId }) {
+        return currentActiveId
+    }
+    val previousIndex = previousItemIds.indexOf(currentActiveId).coerceAtLeast(0)
+    return items[previousIndex.coerceAtMost(items.lastIndex)].localId
 }
 
 /**
@@ -68,7 +87,7 @@ internal fun resolvePreparationChipSummary(items: List<EditorItemUiState>): Prep
  */
 @Composable
 internal fun EditorBottomActionBar(
-    items: List<EditorItemUiState>,
+    selectedPreparation: Preparation?,
     selectedSlot: EntrySlot?,
     consumedAtLabel: String,
     consumedAtCd: String,
@@ -82,13 +101,9 @@ internal fun EditorBottomActionBar(
     onSave: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val preparationSummary = resolvePreparationChipSummary(items)
-    val preparationLabel = when (preparationSummary) {
-        PreparationChipSummary.Unset -> stringResource(R.string.editor_preparation_label)
-        is PreparationChipSummary.Single -> stringResource(preparationSummary.preparation.labelRes())
-        PreparationChipSummary.Mixed -> stringResource(R.string.editor_preparation_mixed)
-    }
-    val preparationSelected = preparationSummary != PreparationChipSummary.Unset
+    val preparationLabel = selectedPreparation?.let { stringResource(it.labelRes()) }
+        ?: stringResource(R.string.editor_preparation_label)
+    val preparationSelected = selectedPreparation != null
     val preparationCd = stringResource(R.string.editor_preparation_picker_cd, preparationLabel)
 
     val slotLabel = selectedSlot?.let { stringResource(it.labelRes()) }
