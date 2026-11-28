@@ -77,7 +77,6 @@
         <item quantity="one">Drink photo, plus %1$d more</item>
         <item quantity="other">Drink photo, plus %1$d more</item>
     </plurals>
-    <string name="meal_photo_extra_badge">+%1$d</string>
     <string name="photo_import_error">Could not save photo. Please try again.</string>
     <string name="editor_save_error">Could not save meal. Please try again.</string>
     <string name="editor_save_error_drink">Could not save drink. Please try again.</string>

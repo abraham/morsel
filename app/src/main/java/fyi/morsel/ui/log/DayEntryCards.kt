@@ -14,15 +14,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Place
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -33,6 +36,8 @@ import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
+import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -44,6 +49,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -504,10 +510,7 @@ private fun LoggedEntryCardContent(
         if (singleItem != null) {
             SingleItemBody(
                 item = singleItem,
-                parsedItem = parsedByItemId[singleItem.id] ?: slotBalance?.parsedItems?.firstOrNull(),
-                imageLoader = imageLoader,
-                pendingPhotoStates = pendingPhotoStates,
-                onDownloadPendingPhoto = onDownloadPendingPhoto
+                parsedItem = parsedByItemId[singleItem.id] ?: slotBalance?.parsedItems?.firstOrNull()
             )
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -520,13 +523,43 @@ private fun LoggedEntryCardContent(
                     }
                     MultiItemChildRow(
                         item = item,
-                        parsedItem = parsedByItemId[item.id] ?: slotBalance?.parsedItems?.getOrNull(index),
-                        imageLoader = imageLoader,
-                        pendingPhotoStates = pendingPhotoStates,
-                        onDownloadPendingPhoto = onDownloadPendingPhoto
+                        parsedItem = parsedByItemId[item.id] ?: slotBalance?.parsedItems?.getOrNull(index)
                     )
                 }
             }
+        }
+
+        val entryCarouselPhotos = buildList {
+            entry.items.forEach { item ->
+                item.photos.forEach { photo ->
+                    add(LogCarouselPhoto.Local(itemType = item.type, fileName = photo.fileName))
+                }
+                item.pendingPhotos.forEach { pending ->
+                    add(
+                        LogCarouselPhoto.Pending(
+                            status = pendingPhotoStates[pending.uuid] ?: PendingPhotoUiStatus.PENDING
+                        )
+                    )
+                }
+            }
+        }
+        if (entryCarouselPhotos.isNotEmpty()) {
+            MealPhotoCarousel(
+                photos = entryCarouselPhotos,
+                imageLoader = imageLoader,
+                preferredItemWidth = 220.dp,
+                itemHeight = 160.dp,
+                itemShape = MaterialTheme.shapes.large
+            )
+        }
+
+        val firstPending = entry.items.firstNotNullOfOrNull { it.pendingPhotos.firstOrNull() }
+        if (firstPending != null && onDownloadPendingPhoto != null) {
+            PendingPhotoDownloadActionRow(
+                pendingPhoto = firstPending,
+                status = pendingPhotoStates[firstPending.uuid] ?: PendingPhotoUiStatus.PENDING,
+                onDownload = { onDownloadPendingPhoto(firstPending.uuid) }
+            )
         }
 
         if (slotBalance != null) {
@@ -645,139 +678,58 @@ private fun EntryTopRail(
 }
 
 @Composable
-private fun SingleItemBody(
-    item: LogItem,
-    parsedItem: ParsedItemBalance?,
-    imageLoader: ImageLoader?,
-    pendingPhotoStates: Map<String, PendingPhotoUiStatus>,
-    onDownloadPendingPhoto: ((String) -> Unit)?
-) {
+private fun SingleItemBody(item: LogItem, parsedItem: ParsedItemBalance?) {
     val preparationLabel = item.preparation?.let { stringResource(it.labelRes()) }
-    val firstPhoto = item.photos.firstOrNull()
-    val firstPending = item.pendingPhotos.firstOrNull()
-    val totalPhotos = item.photos.size + item.pendingPhotos.size
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.Top
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                HighlightedFoodText(
-                    description = item.description,
-                    parsedItem = parsedItem,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (preparationLabel != null) {
-                    PreparationPill(label = preparationLabel)
-                }
-            }
-
-            if (firstPhoto != null) {
-                ItemRowThumbnail(
-                    itemType = item.type,
-                    fileName = firstPhoto.fileName,
-                    extraPhotoCount = (totalPhotos - 1).coerceAtLeast(0),
-                    imageLoader = imageLoader,
-                    thumbnailSize = 72.dp,
-                    cornerRadius = 14.dp
-                )
-            } else if (firstPending != null) {
-                PendingItemRowThumbnail(
-                    status = pendingPhotoStates[firstPending.uuid] ?: PendingPhotoUiStatus.PENDING,
-                    extraPhotoCount = (totalPhotos - 1).coerceAtLeast(0),
-                    thumbnailSize = 72.dp,
-                    cornerRadius = 14.dp
-                )
-            }
-        }
-
-        if (firstPending != null && onDownloadPendingPhoto != null) {
-            PendingPhotoDownloadActionRow(
-                pendingPhoto = firstPending,
-                status = pendingPhotoStates[firstPending.uuid] ?: PendingPhotoUiStatus.PENDING,
-                onDownload = { onDownloadPendingPhoto(firstPending.uuid) }
-            )
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        HighlightedFoodText(
+            description = item.description,
+            parsedItem = parsedItem,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (preparationLabel != null) {
+            PreparationPill(label = preparationLabel)
         }
     }
 }
 
 @Composable
-private fun MultiItemChildRow(
-    item: LogItem,
-    parsedItem: ParsedItemBalance?,
-    imageLoader: ImageLoader?,
-    pendingPhotoStates: Map<String, PendingPhotoUiStatus>,
-    onDownloadPendingPhoto: ((String) -> Unit)?
-) {
+private fun MultiItemChildRow(item: LogItem, parsedItem: ParsedItemBalance?) {
     val preparationLabel = item.preparation?.let { stringResource(it.labelRes()) }
-    val firstPhoto = item.photos.firstOrNull()
-    val firstPending = item.pendingPhotos.firstOrNull()
-    val totalPhotos = item.photos.size + item.pendingPhotos.size
 
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.Top
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        ItemTypeBadge(
+            itemType = item.type,
+            badgeSize = 24.dp,
+            iconSize = 14.dp,
+            modifier = Modifier.padding(top = 1.dp)
+        )
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            ItemTypeBadge(
-                itemType = item.type,
-                badgeSize = 24.dp,
-                iconSize = 14.dp,
-                modifier = Modifier.padding(top = 1.dp)
+            HighlightedFoodText(
+                description = item.description,
+                parsedItem = parsedItem,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
             )
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                HighlightedFoodText(
-                    description = item.description,
-                    parsedItem = parsedItem,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (preparationLabel != null) {
-                    PreparationPill(label = preparationLabel)
-                }
+            if (preparationLabel != null) {
+                PreparationPill(label = preparationLabel)
             }
-
-            if (firstPhoto != null) {
-                ItemRowThumbnail(
-                    itemType = item.type,
-                    fileName = firstPhoto.fileName,
-                    extraPhotoCount = (totalPhotos - 1).coerceAtLeast(0),
-                    imageLoader = imageLoader,
-                    thumbnailSize = 56.dp,
-                    cornerRadius = 12.dp
-                )
-            } else if (firstPending != null) {
-                PendingItemRowThumbnail(
-                    status = pendingPhotoStates[firstPending.uuid] ?: PendingPhotoUiStatus.PENDING,
-                    extraPhotoCount = (totalPhotos - 1).coerceAtLeast(0),
-                    thumbnailSize = 56.dp,
-                    cornerRadius = 12.dp
-                )
-            }
-        }
-
-        if (firstPending != null && onDownloadPendingPhoto != null) {
-            PendingPhotoDownloadActionRow(
-                pendingPhoto = firstPending,
-                status = pendingPhotoStates[firstPending.uuid] ?: PendingPhotoUiStatus.PENDING,
-                onDownload = { onDownloadPendingPhoto(firstPending.uuid) },
-                modifier = Modifier.padding(start = 34.dp)
-            )
         }
     }
 }
@@ -888,117 +840,98 @@ private fun PreparationPill(label: String, modifier: Modifier = Modifier) {
     }
 }
 
-@Composable
-private fun ItemRowThumbnail(
-    itemType: ItemType,
-    fileName: String,
-    extraPhotoCount: Int,
-    imageLoader: ImageLoader?,
-    thumbnailSize: Dp,
-    cornerRadius: Dp
-) {
-    val photoDescription = if (extraPhotoCount > 0) {
-        val pluralRes = when (itemType) {
-            ItemType.FOOD -> R.plurals.meal_photo_with_extra_cd
-            ItemType.DRINK -> R.plurals.drink_photo_with_extra_cd
-        }
-        pluralStringResource(pluralRes, extraPhotoCount, extraPhotoCount)
-    } else {
-        stringResource(
-            when (itemType) {
-                ItemType.FOOD -> R.string.meal_photo_cd
-                ItemType.DRINK -> R.string.drink_photo_cd
-            }
-        )
-    }
-    val shape = RoundedCornerShape(cornerRadius)
-    Box(
-        modifier = Modifier
-            .size(thumbnailSize)
-            .clearAndSetSemantics { contentDescription = photoDescription }
-    ) {
-        if (imageLoader != null) {
-            AsyncImage(
-                model = EncryptedPhotoRequest(fileName = fileName, thumbnail = true),
-                imageLoader = imageLoader,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(shape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(shape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            )
-        }
-
-        if (extraPhotoCount > 0) {
-            Surface(
-                shape = MaterialTheme.shapes.extraSmall,
-                color = Color.Black.copy(alpha = 0.72f),
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(4.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.meal_photo_extra_badge, extraPhotoCount),
-                    style = MaterialTheme.typography.labelSmall.tabularNumbers(),
-                    color = Color.White,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                )
-            }
-        }
-    }
+private sealed interface LogCarouselPhoto {
+    data class Local(val itemType: ItemType, val fileName: String) : LogCarouselPhoto
+    data class Pending(val status: PendingPhotoUiStatus) : LogCarouselPhoto
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PendingItemRowThumbnail(
-    status: PendingPhotoUiStatus,
-    extraPhotoCount: Int,
-    thumbnailSize: Dp,
-    cornerRadius: Dp
+private fun MealPhotoCarousel(
+    photos: List<LogCarouselPhoto>,
+    imageLoader: ImageLoader?,
+    preferredItemWidth: Dp,
+    itemHeight: Dp,
+    itemShape: Shape,
+    modifier: Modifier = Modifier
 ) {
-    val cd = stringResource(
-        if (status == PendingPhotoUiStatus.UNAVAILABLE) {
-            R.string.sync_photo_unavailable_cd
-        } else {
-            R.string.sync_photo_pending_cd
-        }
-    )
-    val shape = RoundedCornerShape(cornerRadius)
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .size(thumbnailSize)
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .clearAndSetSemantics { contentDescription = cd }
-    ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_cloud_download),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(24.dp)
-        )
-        if (extraPhotoCount > 0) {
-            Surface(
-                shape = MaterialTheme.shapes.extraSmall,
-                color = Color.Black.copy(alpha = 0.72f),
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(4.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.meal_photo_extra_badge, extraPhotoCount),
-                    style = MaterialTheme.typography.labelSmall.tabularNumbers(),
-                    color = Color.White,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+    val totalPhotos = photos.size
+    if (totalPhotos == 0) return
+
+    val extraPhotoCount = (totalPhotos - 1).coerceAtLeast(0)
+    val carouselState = rememberCarouselState { totalPhotos }
+
+    HorizontalMultiBrowseCarousel(
+        state = carouselState,
+        preferredItemWidth = preferredItemWidth,
+        itemSpacing = 8.dp,
+        minSmallItemWidth = 52.dp,
+        maxSmallItemWidth = 72.dp,
+        userScrollEnabled = totalPhotos > 1,
+        modifier = modifier
+            .fillMaxWidth()
+            .wrapContentHeight()
+    ) { index ->
+        when (val photo = photos.getOrNull(index) ?: return@HorizontalMultiBrowseCarousel) {
+            is LogCarouselPhoto.Local -> {
+                val photoDescription = if (index == 0 && extraPhotoCount > 0) {
+                    val pluralRes = when (photo.itemType) {
+                        ItemType.FOOD -> R.plurals.meal_photo_with_extra_cd
+                        ItemType.DRINK -> R.plurals.drink_photo_with_extra_cd
+                    }
+                    pluralStringResource(pluralRes, extraPhotoCount, extraPhotoCount)
+                } else {
+                    stringResource(
+                        when (photo.itemType) {
+                            ItemType.FOOD -> R.string.meal_photo_cd
+                            ItemType.DRINK -> R.string.drink_photo_cd
+                        }
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(itemHeight)
+                        .maskClip(itemShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .clearAndSetSemantics { contentDescription = photoDescription }
+                ) {
+                    if (imageLoader != null) {
+                        AsyncImage(
+                            model = EncryptedPhotoRequest(fileName = photo.fileName, thumbnail = false),
+                            imageLoader = imageLoader,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+            }
+
+            is LogCarouselPhoto.Pending -> {
+                val cd = stringResource(
+                    if (photo.status == PendingPhotoUiStatus.UNAVAILABLE) {
+                        R.string.sync_photo_unavailable_cd
+                    } else {
+                        R.string.sync_photo_pending_cd
+                    }
                 )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(itemHeight)
+                        .maskClip(itemShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .clearAndSetSemantics { contentDescription = cd }
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_cloud_download),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
             }
         }
     }

@@ -35,14 +35,14 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -51,6 +51,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.carousel.HorizontalUncontainedCarousel
+import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -356,18 +358,11 @@ fun CaptureScreen(
             }
 
             if (uiState.photoFileNames.isNotEmpty()) {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    items(uiState.photoFileNames, key = { it }) { fileName ->
-                        CaptureThumbnailItem(
-                            fileName = fileName,
-                            imageLoader = imageLoader,
-                            onRemove = { onRemovePhoto(fileName) }
-                        )
-                    }
-                }
+                CapturePhotoCarousel(
+                    photoFileNames = uiState.photoFileNames,
+                    imageLoader = imageLoader,
+                    onRemovePhoto = onRemovePhoto
+                )
             }
 
             Row(
@@ -576,30 +571,64 @@ private fun CameraPermissionFallback(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CaptureThumbnailItem(fileName: String, imageLoader: ImageLoader?, onRemove: () -> Unit) {
-    Box(modifier = Modifier.size(64.dp)) {
+private fun CapturePhotoCarousel(
+    photoFileNames: List<String>,
+    imageLoader: ImageLoader?,
+    onRemovePhoto: (String) -> Unit
+) {
+    val carouselState = rememberCarouselState { photoFileNames.size }
+    val itemShape = MaterialTheme.shapes.small
+
+    LaunchedEffect(photoFileNames.size) {
+        if (photoFileNames.isNotEmpty()) {
+            carouselState.animateScrollToItem(photoFileNames.lastIndex)
+        }
+    }
+
+    HorizontalUncontainedCarousel(
+        state = carouselState,
+        itemWidth = 76.dp,
+        itemSpacing = 8.dp,
+        userScrollEnabled = photoFileNames.size > 1,
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .wrapContentHeight()
+    ) { index ->
+        val fileName = photoFileNames.getOrNull(index) ?: return@HorizontalUncontainedCarousel
+        CaptureThumbnailItem(
+            fileName = fileName,
+            imageLoader = imageLoader,
+            onRemove = { onRemovePhoto(fileName) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(76.dp)
+                .maskClip(itemShape)
+        )
+    }
+}
+
+@Composable
+private fun CaptureThumbnailItem(
+    fileName: String,
+    imageLoader: ImageLoader?,
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(modifier = modifier.background(Color.DarkGray)) {
         if (imageLoader != null) {
             AsyncImage(
                 model = EncryptedPhotoRequest(fileName = fileName, thumbnail = true),
                 imageLoader = imageLoader,
                 contentDescription = stringResource(R.string.meal_photo_cd),
                 contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color.DarkGray)
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color.DarkGray)
+                modifier = Modifier.fillMaxSize()
             )
         }
 
-        // Full 48dp accessible hit area wrapping a compact 24dp visual badge.
+        // Full 48dp accessible hit area wrapping a compact 22dp visual badge.
         Box(
             contentAlignment = Alignment.TopEnd,
             modifier = Modifier
@@ -610,7 +639,7 @@ private fun CaptureThumbnailItem(fileName: String, imageLoader: ImageLoader?, on
                     onClickLabel = stringResource(R.string.capture_remove_photo_cd),
                     onClick = onRemove
                 )
-                .padding(2.dp)
+                .padding(4.dp)
         ) {
             Box(
                 contentAlignment = Alignment.Center,
