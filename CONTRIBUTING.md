@@ -145,6 +145,9 @@ Compose UI tests enable Google's Accessibility Test Framework (`composeRule.enab
 
 # Run instrumented tests on a connected device or emulator
 (cd apps/android && ./gradlew connectedDebugAndroidTest)
+
+# Run shared Cucumber UI feature tests (from repo-root features/)
+(cd apps/android && ./gradlew connectedDebugAndroidTest -PcucumberTests=true)
 ```
 
 ## Code quality and CI checks
