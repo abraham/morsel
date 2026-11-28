@@ -155,13 +155,15 @@ class InMemorySyncStorage(
         objects[relativePath]?.bytes?.copyOf()
     }
 
+    /** Seeds raw server bytes directly (bypassing client path validation so tests can plant `.DS_Store` etc.). */
     fun putRaw(relativePath: String, content: ByteArray, lastModifiedEpochMs: Long? = null): String {
-        val valid = SyncStoragePaths.validateObjectPath(relativePath)
+        val normalized = relativePath.trim('/')
+        require(normalized.isNotEmpty()) { "relativePath must not be empty" }
         synchronized(lock) {
-            ensureParentCollectionsLocked(valid)
+            ensureParentCollectionsLocked(normalized)
             val etag = nextEtagLocked()
             val timestamp = lastModifiedEpochMs ?: clock.millis()
-            objects[valid] = StoredObject(
+            objects[normalized] = StoredObject(
                 bytes = content.copyOf(),
                 etag = etag,
                 lastModifiedEpochMs = timestamp

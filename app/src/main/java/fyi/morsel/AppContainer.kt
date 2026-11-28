@@ -85,6 +85,7 @@ import fyi.morsel.data.sync.SyncKeyManager
 import fyi.morsel.data.sync.SyncPreferencesStore
 import fyi.morsel.data.sync.SyncProjector
 import fyi.morsel.data.sync.SyncPublisher
+import fyi.morsel.data.sync.SyncPuller
 import fyi.morsel.data.sync.SyncRecordWriter
 import fyi.morsel.data.sync.SyncSeeder
 import java.time.Clock
@@ -126,7 +127,8 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
         val syncRecordWriter: SyncRecordWriter,
         val syncProjector: SyncProjector,
         val syncSeeder: SyncSeeder,
-        val syncPublisher: SyncPublisher
+        val syncPublisher: SyncPublisher,
+        val syncPuller: SyncPuller
     )
 
     private val databaseLock = Any()
@@ -180,6 +182,28 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             syncPeerDao = db.syncPeerDao(),
             transactionRunner = transactionRunner,
             clock = clock
+        )
+        val syncPuller = SyncPuller(
+            syncRecordDao = db.syncRecordDao(),
+            syncBucketStateDao = db.syncBucketStateDao(),
+            syncPeerDao = db.syncPeerDao(),
+            syncBlobQueueDao = db.syncBlobQueueDao(),
+            hlcClock = syncHlcClock,
+            projector = syncProjector,
+            transactionRunner = transactionRunner,
+            clock = clock,
+            onPhotoFilesRemoved = { fileNames -> photoStore.deletePhotos(fileNames) },
+            onDataProjected = {
+                applicationScope.launch {
+                    try {
+                        mealReminderScheduler.rescheduleAll()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Failed to update meal reminders after sync projection", e)
+                    }
+                }
+            }
         )
         val entries = EntryRepository(
             entryDao = db.entryDao(),
@@ -288,7 +312,8 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             syncRecordWriter = syncRecordWriter,
             syncProjector = syncProjector,
             syncSeeder = syncSeeder,
-            syncPublisher = syncPublisher
+            syncPublisher = syncPublisher,
+            syncPuller = syncPuller
         )
     }
 
