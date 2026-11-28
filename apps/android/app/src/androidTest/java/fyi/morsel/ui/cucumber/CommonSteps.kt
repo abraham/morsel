@@ -3,9 +3,11 @@ package fyi.morsel.ui.cucumber
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -17,7 +19,9 @@ import fyi.morsel.data.onboarding.OnboardingPreferences
 import io.cucumber.java.en.Given
 import io.cucumber.java.en.Then
 import io.cucumber.java.en.When
+import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertTrue
 
 /**
  * Generic, reusable Cucumber step definitions for app lifecycle, seeding, UI interaction, and
@@ -51,6 +55,20 @@ class CommonSteps(private val harness: CucumberComposeHarness) {
         }
     }
 
+    @Given("I have logged food {string} {int} times")
+    fun iHaveLoggedFoodTimes(description: String, count: Int) {
+        runBlocking {
+            for (dayOffset in 1..count) {
+                harness.entryRepository.createEntry(
+                    slot = EntrySlot.LUNCH,
+                    consumedAt = harness.clock.instant().minus(dayOffset.toLong(), ChronoUnit.DAYS),
+                    items = listOf(NewItemInput(type = ItemType.FOOD, description = description)),
+                    zoneId = harness.zoneId
+                )
+            }
+        }
+    }
+
     @When("I open Morsel")
     fun iOpenMorsel() {
         harness.launchApp()
@@ -63,7 +81,7 @@ class CommonSteps(private val harness: CucumberComposeHarness) {
 
     @When("I tap {string}")
     fun iTap(label: String) {
-        val node = waitAndFindByLabel(label)
+        val node = waitAndFindClickableByLabel(label)
         runCatching { node.performScrollTo() }
         // Click the exact text node when available so tapping a card's meal title hits the title
         // itself rather than an unrelated interactive hint row near the card's geometric center.
@@ -95,7 +113,29 @@ class CommonSteps(private val harness: CucumberComposeHarness) {
 
     @Then("I see {string}")
     fun iSee(label: String) {
-        waitAndFindByLabel(label).assertIsDisplayed()
+        val textMatcher = hasText(label)
+        val combinedMatcher = textMatcher or hasContentDescription(label)
+        harness.composeRule.waitUntil(WAIT_TIMEOUT_MS) {
+            harness.composeRule.onAllNodes(combinedMatcher).fetchSemanticsNodes().isNotEmpty()
+        }
+        val targetMatcher: SemanticsMatcher =
+            if (harness.composeRule.onAllNodes(textMatcher).fetchSemanticsNodes().isNotEmpty()) {
+                textMatcher
+            } else {
+                hasContentDescription(label)
+            }
+        harness.composeRule.onAllNodes(targetMatcher).onFirst().assertIsDisplayed()
+    }
+
+    @Then("I see {string} before {string}")
+    fun iSeeBefore(firstLabel: String, secondLabel: String) {
+        val firstNode = waitAndFindByLabel(firstLabel).assertIsDisplayed().fetchSemanticsNode()
+        val secondNode = waitAndFindByLabel(secondLabel).assertIsDisplayed().fetchSemanticsNode()
+        assertTrue(
+            "Expected '$firstLabel' (top=${firstNode.boundsInRoot.top}) to appear before " +
+                "'$secondLabel' (top=${secondNode.boundsInRoot.top})",
+            firstNode.boundsInRoot.top < secondNode.boundsInRoot.top
+        )
     }
 
     @Then("I do not see {string}")
@@ -121,6 +161,21 @@ class CommonSteps(private val harness: CucumberComposeHarness) {
             } else {
                 hasContentDescription(label)
             }
+        return harness.composeRule.onNode(targetMatcher)
+    }
+
+    private fun waitAndFindClickableByLabel(label: String): SemanticsNodeInteraction {
+        val textMatcher = hasText(label)
+        val combinedMatcher = textMatcher or hasContentDescription(label)
+        harness.composeRule.waitUntil(WAIT_TIMEOUT_MS) {
+            harness.composeRule.onAllNodes(combinedMatcher).fetchSemanticsNodes().isNotEmpty()
+        }
+        val textNodes = harness.composeRule.onAllNodes(textMatcher).fetchSemanticsNodes()
+        val targetMatcher: SemanticsMatcher = when {
+            textNodes.size == 1 -> textMatcher
+            textNodes.size > 1 -> textMatcher and hasClickAction()
+            else -> hasContentDescription(label)
+        }
         return harness.composeRule.onNode(targetMatcher)
     }
 
