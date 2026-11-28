@@ -2,6 +2,7 @@ package fyi.morsel
 
 import android.app.KeyguardManager
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.os.Bundle
 import android.view.View
 import androidx.activity.ComponentActivity
@@ -28,6 +29,7 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private var logFoodReminderTrigger by mutableIntStateOf(0)
     private var logFoodReminderSlot by mutableStateOf<EntrySlot?>(null)
+    private var openSyncRestoreTrigger by mutableIntStateOf(0)
     private var autoRetriedTransientFailure = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -80,12 +82,17 @@ class MainActivity : ComponentActivity() {
                             MorselApp(
                                 dependencies = dependencies,
                                 showOnboarding = onboardingState == OnboardingGateState.SHOW_ONBOARDING &&
-                                    logFoodReminderTrigger == 0,
+                                    logFoodReminderTrigger == 0 &&
+                                    openSyncRestoreTrigger == 0,
                                 logFoodTrigger = logFoodReminderTrigger,
                                 logFoodSlot = logFoodReminderSlot,
                                 onLogFoodTriggerConsumed = {
                                     logFoodReminderTrigger = 0
                                     logFoodReminderSlot = null
+                                },
+                                openSyncRestoreTrigger = openSyncRestoreTrigger,
+                                onOpenSyncRestoreConsumed = {
+                                    openSyncRestoreTrigger = 0
                                 }
                             )
                         }
@@ -97,11 +104,22 @@ class MainActivity : ComponentActivity() {
                             logFoodReminderTrigger = 0
                             logFoodReminderSlot = null
                         }
+                        val showDeviceSync = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
                         StorageRecoveryScreen(
                             unrecoverable = current.unrecoverable,
                             // Runs on the app scope so a rotation mid-reset can't cancel it.
                             onRetry = { container.applicationScope.launch { container.storage.check() } },
-                            onReset = { container.applicationScope.launch { container.storage.reset() } }
+                            onReset = { container.applicationScope.launch { container.storage.reset() } },
+                            onResetAndRestoreFromSync = if (showDeviceSync) {
+                                {
+                                    container.applicationScope.launch {
+                                        container.storage.reset()
+                                        openSyncRestoreTrigger += 1
+                                    }
+                                }
+                            } else {
+                                null
+                            }
                         )
                     }
                 }

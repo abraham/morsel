@@ -86,6 +86,13 @@ enum class SyncPairMode {
     SCAN_QR
 }
 
+@Keep
+@Serializable
+enum class SyncRecoveryPhraseMode {
+    VIEW_BACKUP,
+    JOIN_OR_RESTORE
+}
+
 @Serializable
 data object SyncSettingsRoute
 
@@ -96,7 +103,7 @@ data class SyncSetupRoute(val mode: SyncSetupMode = SyncSetupMode.CHOOSE)
 data class SyncPairDeviceRoute(val mode: SyncPairMode = SyncPairMode.SHOW_QR)
 
 @Serializable
-data object SyncRecoveryPhraseRoute
+data class SyncRecoveryPhraseRoute(val mode: SyncRecoveryPhraseMode = SyncRecoveryPhraseMode.VIEW_BACKUP)
 
 /**
  * Typed wrapper around the [SavedStateHandle] keys used to pass opaque captured photo file names

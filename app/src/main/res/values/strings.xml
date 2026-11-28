@@ -1098,4 +1098,30 @@
     <string name="sync_pair_error_wrong_key">Pairing key doesn’t match the vault on this server</string>
     <string name="sync_pair_error_vault_not_found">No sync vault was found at this WebDAV folder</string>
     <string name="sync_pair_error_join_failed">Could not join vault. Check your connection and try again.</string>
+
+    <!-- Device Sync Recovery Phrase (Phase 4.5) -->
+    <string name="sync_phrase_view_title">Recovery phrase</string>
+    <string name="sync_phrase_restore_title">Join or restore with recovery phrase</string>
+    <string name="sync_phrase_warning">Anyone with these 24 words and access to your WebDAV folder can read your synced food log.</string>
+    <string name="sync_phrase_verify_3_words_action">Verify 3 words</string>
+    <string name="sync_phrase_verify_instructions">Enter the 3 requested words from your backup to confirm you saved them accurately.</string>
+    <string name="sync_phrase_word_number_label">Word #%1$d</string>
+    <string name="sync_phrase_confirm_backup_action">Confirm backup</string>
+    <string name="sync_phrase_back_to_words_action">View all 24 words</string>
+    <string name="sync_phrase_verified_title">Recovery phrase verified</string>
+    <string name="sync_phrase_verified_body">Your 24-word recovery phrase is marked as backed up. Keep it offline in a safe place.</string>
+    <string name="sync_phrase_error_quiz_mismatch">One or more words didn’t match. Double-check your backup and try again.</string>
+    <string name="sync_phrase_restore_server_intro">Enter the WebDAV folder URL and credentials for the sync vault you want to join or restore.</string>
+    <string name="sync_phrase_enter_24_words_label">24-word recovery phrase</string>
+    <string name="sync_phrase_enter_24_words_placeholder">Enter all 24 words separated by spaces</string>
+    <string name="sync_phrase_word_count_progress">%1$d of 24 words</string>
+    <string name="sync_phrase_checksum_valid">24 words · Checksum valid</string>
+    <string name="sync_phrase_error_invalid_word_count">Enter all 24 words of your recovery phrase</string>
+    <string name="sync_phrase_error_unknown_word">One or more words aren’t in the BIP-39 word list</string>
+    <string name="sync_phrase_error_invalid_checksum">Recovery phrase checksum is invalid — check for typos</string>
+    <string name="sync_phrase_error_wrong_phrase">Recovery phrase doesn’t match this vault</string>
+    <string name="sync_phrase_verify_phrase_action">Verify phrase</string>
+    <string name="action_reset_and_restore_sync">Reset &amp; restore from sync</string>
+    <string name="storage_reset_restore_title">Reset local storage and restore from sync?</string>
+    <string name="storage_reset_restore_message">This clears the unreadable local database on this device, then opens recovery phrase restore so you can download your synced vault.</string>
 </resources>

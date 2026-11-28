@@ -41,9 +41,11 @@ fun StorageRecoveryScreen(
     unrecoverable: Boolean,
     onRetry: () -> Unit,
     onReset: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onResetAndRestoreFromSync: (() -> Unit)? = null
 ) {
     var showResetDialog by rememberSaveable { mutableStateOf(false) }
+    var showRestoreDialog by rememberSaveable { mutableStateOf(false) }
 
     Surface(modifier = modifier.fillMaxSize()) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.safeDrawingPadding()) {
@@ -70,6 +72,14 @@ fun StorageRecoveryScreen(
                     Text(text = stringResource(R.string.action_retry))
                 }
                 if (unrecoverable) {
+                    if (onResetAndRestoreFromSync != null) {
+                        OutlinedButton(
+                            onClick = { showRestoreDialog = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(text = stringResource(R.string.action_reset_and_restore_sync))
+                        }
+                    }
                     OutlinedButton(onClick = { showResetDialog = true }, modifier = Modifier.fillMaxWidth()) {
                         Text(text = stringResource(R.string.action_reset_storage))
                     }
@@ -95,6 +105,29 @@ fun StorageRecoveryScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showResetDialog = false }) {
+                    Text(text = stringResource(R.string.action_cancel))
+                }
+            }
+        )
+    }
+
+    if (showRestoreDialog && onResetAndRestoreFromSync != null) {
+        AlertDialog(
+            onDismissRequest = { showRestoreDialog = false },
+            title = { Text(text = stringResource(R.string.storage_reset_restore_title)) },
+            text = { Text(text = stringResource(R.string.storage_reset_restore_message)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showRestoreDialog = false
+                        onResetAndRestoreFromSync()
+                    }
+                ) {
+                    Text(text = stringResource(R.string.action_reset_and_restore_sync))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRestoreDialog = false }) {
                     Text(text = stringResource(R.string.action_cancel))
                 }
             }
