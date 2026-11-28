@@ -69,6 +69,18 @@ class CommonSteps(private val harness: CucumberComposeHarness) {
         }
     }
 
+    @Given("I have a favorite meal {string} for {string}")
+    fun iHaveAFavoriteMealFor(name: String, description: String) {
+        runBlocking {
+            harness.savedMealRepository.saveMeal(
+                name = name,
+                description = description,
+                isFavorite = true,
+                defaultSlot = EntrySlot.BREAKFAST
+            )
+        }
+    }
+
     @When("I open Morsel")
     fun iOpenMorsel() {
         harness.launchApp()
@@ -92,6 +104,21 @@ class CommonSteps(private val harness: CucumberComposeHarness) {
         } else {
             node.performClick()
         }
+        harness.composeRule.waitForIdle()
+    }
+
+    @When("I tap the first {string}")
+    fun iTapTheFirst(label: String) {
+        val textMatcher = hasText(label)
+        val combinedMatcher = textMatcher or hasContentDescription(label)
+        harness.composeRule.waitUntil(WAIT_TIMEOUT_MS) {
+            harness.composeRule.onAllNodes(combinedMatcher).fetchSemanticsNodes().isNotEmpty()
+        }
+        val textNodes = harness.composeRule.onAllNodes(textMatcher).fetchSemanticsNodes()
+        val matcher: SemanticsMatcher = if (textNodes.isNotEmpty()) textMatcher else hasContentDescription(label)
+        val firstNode = harness.composeRule.onAllNodes(matcher).onFirst()
+        runCatching { firstNode.performScrollTo() }
+        firstNode.performClick()
         harness.composeRule.waitForIdle()
     }
 

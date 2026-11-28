@@ -197,7 +197,8 @@ internal fun EditWeekSlotSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState
+        sheetState = sheetState,
+        dragHandle = null
     ) {
         Column(
             modifier = Modifier
@@ -206,7 +207,7 @@ internal fun EditWeekSlotSheet(
                 .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 20.dp),
+                .padding(top = 20.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
@@ -554,9 +555,13 @@ internal fun EditWeekSlotSheet(
                         )
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    FlexBox(
+                        config = {
+                            wrap(FlexWrap.Wrap)
+                            columnGap(6.dp)
+                            rowGap(6.dp)
+                        },
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         editableDays.forEach { day ->
                             val isCurrent = day.date == slotDraft.date
@@ -576,8 +581,7 @@ internal fun EditWeekSlotSheet(
                                     null
                                 },
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minHeight = 48.dp)
+                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                     .clip(CircleShape)
                                     .clickable(enabled = day.isEditable && !isCurrent) {
                                         repeatDates = if (day.date in repeatDates) {
