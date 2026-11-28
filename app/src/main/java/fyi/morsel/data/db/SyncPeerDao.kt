@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface SyncPeerDao {
@@ -12,6 +13,9 @@ interface SyncPeerDao {
 
     @Query("SELECT * FROM sync_peers ORDER BY device_id ASC")
     suspend fun getAllPeers(): List<SyncPeerEntity>
+
+    @Query("SELECT * FROM sync_peers ORDER BY last_seen_at DESC, device_id ASC")
+    fun observeAllPeers(): Flow<List<SyncPeerEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertPeer(peer: SyncPeerEntity)

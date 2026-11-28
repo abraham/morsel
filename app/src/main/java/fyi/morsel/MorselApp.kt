@@ -36,6 +36,8 @@ import fyi.morsel.navigation.ReminderDestinationResolver
 import fyi.morsel.navigation.SettingsRoute
 import fyi.morsel.navigation.ShoppingListRoute
 import fyi.morsel.navigation.SignalsRoute
+import fyi.morsel.navigation.SyncSettingsRoute
+import fyi.morsel.navigation.SyncSetupMode
 import fyi.morsel.navigation.SyncSetupRoute
 import fyi.morsel.ui.capture.CaptureDestination
 import fyi.morsel.ui.common.SystemTimeChangedEffect
@@ -52,6 +54,7 @@ import fyi.morsel.ui.settings.MealNotificationsDestination
 import fyi.morsel.ui.settings.SettingsDestination
 import fyi.morsel.ui.shopping.ShoppingListDestination
 import fyi.morsel.ui.signals.SignalsDestination
+import fyi.morsel.ui.sync.SyncSettingsDestination
 import fyi.morsel.ui.sync.SyncSetupDestination
 import java.time.ZoneId
 
@@ -258,7 +261,7 @@ fun MorselApp(
                     }
                 },
                 onOpenDeviceSync = {
-                    navController.navigate(SyncSetupRoute()) {
+                    navController.navigate(SyncSettingsRoute) {
                         launchSingleTop = true
                     }
                 },
@@ -339,6 +342,26 @@ fun MorselApp(
         composable<LocationsSettingsRoute> {
             LocationsSettingsDestination(
                 dependencies = dependencies,
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable<SyncSettingsRoute> {
+            SyncSettingsDestination(
+                dependencies = dependencies,
+                zoneId = zoneId,
+                onSetUpWebDav = {
+                    navController.navigate(SyncSetupRoute(SyncSetupMode.CREATE)) {
+                        launchSingleTop = true
+                    }
+                },
+                onJoinExistingVault = {
+                    navController.navigate(SyncSetupRoute(SyncSetupMode.JOIN)) {
+                        launchSingleTop = true
+                    }
+                },
+                onPairAnotherDevice = {},
+                onOpenRecoveryPhrase = {},
                 onNavigateBack = { navController.popBackStack() }
             )
         }

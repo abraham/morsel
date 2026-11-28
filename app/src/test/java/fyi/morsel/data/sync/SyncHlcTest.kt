@@ -5,6 +5,8 @@ import fyi.morsel.data.db.SyncLocalStateDao
 import fyi.morsel.data.db.SyncLocalStateEntity
 import java.time.Duration
 import java.time.Instant
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -65,6 +67,8 @@ class SyncHlcTest {
         var row: SyncLocalStateEntity? = null
 
         override suspend fun getState(): SyncLocalStateEntity? = row
+
+        override fun observeState(): Flow<SyncLocalStateEntity?> = flowOf(row)
 
         override suspend fun upsertState(state: SyncLocalStateEntity) {
             row = state

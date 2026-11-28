@@ -23,6 +23,9 @@ import fyi.morsel.data.balance.InMemoryMealBalancePreferencesStore
 import fyi.morsel.data.balance.MealBalanceEngine
 import fyi.morsel.data.balance.MealBalanceOverrideRepository
 import fyi.morsel.data.balance.MealBalancePreferencesStore
+import fyi.morsel.data.db.SyncBlobQueueDao
+import fyi.morsel.data.db.SyncLocalStateDao
+import fyi.morsel.data.db.SyncPeerDao
 import fyi.morsel.data.goals.GoalRepository
 import fyi.morsel.data.location.DeviceLocationProvider
 import fyi.morsel.data.location.InMemoryLocationPreferencesStore
@@ -43,6 +46,7 @@ import fyi.morsel.data.signals.SignalEventRepository
 import fyi.morsel.data.signals.SignalsPreferencesStore
 import fyi.morsel.data.sync.InMemorySyncPreferencesStore
 import fyi.morsel.data.sync.SyncEngine
+import fyi.morsel.data.sync.SyncKeyManager
 import fyi.morsel.data.sync.SyncPreferencesStore
 import fyi.morsel.data.sync.SyncScheduler
 import fyi.morsel.data.sync.SyncStorage
@@ -97,8 +101,13 @@ data class AppDependencies(
     // Hidden in release builds until Phase 5.3; enabled in debug builds and sync UI tests.
     val showDeviceSync: Boolean = false,
     val syncPreferencesStore: SyncPreferencesStore = InMemorySyncPreferencesStore(),
+    val syncKeyManager: SyncKeyManager? = null,
     val syncEngine: SyncEngine? = null,
     val syncScheduler: SyncScheduler? = null,
+    val syncPeerDao: SyncPeerDao? = null,
+    val syncLocalStateDao: SyncLocalStateDao? = null,
+    val syncBlobQueueDao: SyncBlobQueueDao? = null,
     val syncStorageFactory: ((SyncWebDavCredentials) -> SyncStorage)? = null,
+    val deviceDisplayName: String = "Android",
     val clock: Clock = Clock.systemUTC()
 )

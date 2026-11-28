@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface SyncBlobQueueDao {
@@ -12,6 +13,9 @@ interface SyncBlobQueueDao {
 
     @Query("SELECT * FROM sync_blob_queue WHERE photo_uuid = :photoUuid LIMIT 1")
     suspend fun getByPhotoUuid(photoUuid: String): SyncBlobQueueEntity?
+
+    @Query("SELECT COUNT(*) FROM sync_blob_queue WHERE state = 'PENDING'")
+    fun observePendingCount(): Flow<Int>
 
     @Query(
         "SELECT * FROM sync_blob_queue " +

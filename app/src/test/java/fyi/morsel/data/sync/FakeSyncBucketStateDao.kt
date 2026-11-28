@@ -11,6 +11,9 @@ import fyi.morsel.data.db.SyncOwnSegmentEntity
 import fyi.morsel.data.db.SyncPeerBucketEntity
 import fyi.morsel.data.db.SyncPeerDao
 import fyi.morsel.data.db.SyncPeerEntity
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 
 class FakeSyncBucketStateDao : SyncBucketStateDao {
     internal val rows = LinkedHashMap<String, SyncBucketStateEntity>()
@@ -31,26 +34,38 @@ class FakeSyncBucketStateDao : SyncBucketStateDao {
 }
 
 class FakeSyncLocalStateDao : SyncLocalStateDao {
-    var row: SyncLocalStateEntity? = null
+    private val stateFlow = MutableStateFlow<SyncLocalStateEntity?>(null)
+    var row: SyncLocalStateEntity?
+        get() = stateFlow.value
+        set(value) {
+            stateFlow.value = value
+        }
 
-    override suspend fun getState(): SyncLocalStateEntity? = row
+    override suspend fun getState(): SyncLocalStateEntity? = stateFlow.value
+
+    override fun observeState(): Flow<SyncLocalStateEntity?> = stateFlow
 
     override suspend fun upsertState(state: SyncLocalStateEntity) {
-        row = state
+        stateFlow.value = state
     }
 
     override suspend fun clear() {
-        row = null
+        stateFlow.value = null
     }
 }
 
 class FakeSyncBlobQueueDao : SyncBlobQueueDao {
     internal val rows = LinkedHashMap<String, SyncBlobQueueEntity>()
+    private val version = MutableStateFlow(0)
 
     override suspend fun getByBlobId(blobId: String): SyncBlobQueueEntity? = rows[blobId]
 
     override suspend fun getByPhotoUuid(photoUuid: String): SyncBlobQueueEntity? =
         rows.values.firstOrNull { it.photoUuid == photoUuid }
+
+    override fun observePendingCount(): Flow<Int> = version.map {
+        rows.values.count { it.state == SyncBlobStates.PENDING }
+    }
 
     override suspend fun getDue(direction: String, state: String, nowMillis: Long): List<SyncBlobQueueEntity> =
         rows.values
@@ -61,18 +76,24 @@ class FakeSyncBlobQueueDao : SyncBlobQueueDao {
 
     override suspend fun upsert(item: SyncBlobQueueEntity) {
         rows[item.blobId] = item
+        version.value += 1
     }
 
     override suspend fun insertIfAbsent(item: SyncBlobQueueEntity) {
-        rows.putIfAbsent(item.blobId, item)
+        if (rows.putIfAbsent(item.blobId, item) == null) {
+            version.value += 1
+        }
     }
 
     override suspend fun deleteByBlobId(blobId: String) {
-        rows.remove(blobId)
+        if (rows.remove(blobId) != null) {
+            version.value += 1
+        }
     }
 
     override suspend fun clearAll() {
         rows.clear()
+        version.value += 1
     }
 }
 
@@ -110,21 +131,29 @@ class FakeSyncOwnSegmentDao : SyncOwnSegmentDao {
 class FakeSyncPeerDao : SyncPeerDao {
     internal val peers = LinkedHashMap<String, SyncPeerEntity>()
     internal val peerBuckets = LinkedHashMap<Pair<String, String>, SyncPeerBucketEntity>()
+    private val version = MutableStateFlow(0)
 
     override suspend fun getPeer(deviceId: String): SyncPeerEntity? = peers[deviceId]
 
     override suspend fun getAllPeers(): List<SyncPeerEntity> = peers.values.sortedBy { it.deviceId }
 
+    override fun observeAllPeers(): Flow<List<SyncPeerEntity>> = version.map {
+        peers.values.sortedWith(compareByDescending<SyncPeerEntity> { it.lastSeenAt }.thenBy { it.deviceId })
+    }
+
     override suspend fun upsertPeer(peer: SyncPeerEntity) {
         peers[peer.deviceId] = peer
+        version.value += 1
     }
 
     override suspend fun deletePeer(deviceId: String) {
         peers.remove(deviceId)
+        version.value += 1
     }
 
     override suspend fun clearAllPeers() {
         peers.clear()
+        version.value += 1
     }
 
     override suspend fun getPeerBucket(deviceId: String, bucket: String): SyncPeerBucketEntity? =

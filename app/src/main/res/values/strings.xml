@@ -1021,4 +1021,46 @@
     <string name="sync_setup_existing_body_unknown">This folder already holds a Morsel vault on %1$s. To keep your data safe, Morsel won’t overwrite it—join this vault instead.</string>
     <string name="sync_setup_join_with_phrase_action">Use recovery phrase</string>
     <string name="sync_setup_join_with_qr_action">Scan QR code from another device</string>
+
+    <!-- Device Sync Hub (Phase 4.3) -->
+    <string name="sync_hub_off_body">Sync your encrypted food log across your own devices using your WebDAV server—no Morsel account or server.</string>
+    <string name="sync_hub_setup_webdav_action">Set up WebDAV sync</string>
+    <string name="sync_hub_join_vault_action">Join existing vault</string>
+    <string name="sync_hub_status_synced_at">Synced · %1$s</string>
+    <string name="sync_hub_status_synced_today">Today, %1$s</string>
+    <string name="sync_hub_status_synced_yesterday">Yesterday, %1$s</string>
+    <string name="sync_hub_status_synced_date">%1$s, %2$s</string>
+    <string name="sync_hub_status_synced">Synced</string>
+    <string name="sync_hub_status_syncing">Syncing…</string>
+    <string name="sync_hub_status_error_title">Sync paused · Check storage connection</string>
+    <string name="sync_hub_status_rekeyed_title">Sync vault was re-keyed · Pair again</string>
+    <string name="sync_hub_status_removed_title">This device was removed · Pair again</string>
+    <string name="sync_hub_status_update_required_title">Update Morsel to keep syncing</string>
+    <string name="sync_hub_status_update_required_body">Another paired device uses a newer sync format. Morsel is still pulling updates in read-only mode until you update.</string>
+    <string name="sync_hub_webdav_host">WebDAV · %1$s</string>
+    <string name="sync_hub_sync_now_action">Sync now</string>
+    <string name="sync_hub_clock_warning_device_title">Check device clock</string>
+    <string name="sync_hub_clock_warning_device_body">Your device’s clock differs from the server by more than 5 minutes. Sync still works, but fixing your device time keeps timestamps accurate.</string>
+    <string name="sync_hub_clock_warning_peer_title">Another device’s clock is ahead</string>
+    <string name="sync_hub_clock_warning_peer_body">Another paired device’s clock is ahead by more than 5 minutes. Sync ordering stays correct.</string>
+    <string name="sync_hub_section_paired_devices">PAIRED DEVICES (%1$d)</string>
+    <string name="sync_hub_this_device_label">%1$s (This device)</string>
+    <string name="sync_hub_device_synced_now">Synced now</string>
+    <string name="sync_hub_section_options">SYNC OPTIONS</string>
+    <string name="sync_hub_cadence_title">Background sync</string>
+    <string name="sync_hub_cadence_hourly">Every 1 hr</string>
+    <string name="sync_hub_cadence_6_hours">Every 6 hrs</string>
+    <string name="sync_hub_cadence_daily">Daily</string>
+    <string name="sync_hub_cadence_foreground_only">Foreground only</string>
+    <string name="sync_hub_cadence_dialog_title">Background sync frequency</string>
+    <string name="sync_hub_wifi_only_title">Sync photos on Wi-Fi only</string>
+    <string name="sync_hub_wifi_only_summary">Hold photo uploads and downloads until on an unmetered network</string>
+    <string name="sync_hub_server_title">WebDAV server</string>
+    <string name="sync_hub_section_recovery">RECOVERY &amp; SAFETY</string>
+    <string name="sync_hub_recovery_phrase_title">Recovery phrase</string>
+    <string name="sync_hub_recovery_phrase_backed_up">Backed up</string>
+    <string name="sync_hub_recovery_phrase_not_backed_up">Not backed up</string>
+    <string name="sync_hub_rekey_title">Reset &amp; re-key vault</string>
+    <string name="sync_hub_turn_off_title">Turn off sync on this device</string>
+    <string name="sync_hub_delete_remote_title">Delete remote sync data</string>
 </resources>

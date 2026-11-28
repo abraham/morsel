@@ -774,9 +774,14 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             aiDownloadScope = applicationScope,
             showDeviceSync = (appContext.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0,
             syncPreferencesStore = syncPreferencesStore,
+            syncKeyManager = syncKeyManager,
             syncEngine = dbGraph.syncEngine,
             syncScheduler = syncScheduler,
+            syncPeerDao = dbGraph.database.syncPeerDao(),
+            syncLocalStateDao = dbGraph.database.syncLocalStateDao(),
+            syncBlobQueueDao = dbGraph.database.syncBlobQueueDao(),
             syncStorageFactory = { credentials -> WebDavSyncStorage.create(credentials, syncHttpClient) },
+            deviceDisplayName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android",
             clock = clock
         )
     }
