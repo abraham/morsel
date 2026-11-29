@@ -7,7 +7,7 @@
     "node": "26"
   },
   "scripts": {
-    "dev": "eleventy --serve",
+    "start": "eleventy --serve",
     "build": "eleventy",
     "check": "npm run build && node scripts/check-site.mjs"
   },

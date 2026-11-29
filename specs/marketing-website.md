@@ -76,7 +76,7 @@ apps/web/
 - **Independent dependencies:** `apps/web/` maintains its own `package.json` and `package-lock.json` (no root npm workspaces).
 - **Legal document ingestion:** Eleventy reads `../../PRIVACY.md` and `../../TERMS.md` at build time (failing the build if either file is missing) and renders them into `/privacy` and `/terms` using Markdown rendering without modifying the root files or breaking Android's `LegalMarkdownParser`.
 - **Standard scripts in `apps/web/package.json`:**
-  - `dev` — local Eleventy dev server with live reload (`eleventy --serve`).
+  - `start` — local Eleventy dev server with live reload (`eleventy --serve`).
   - `build` — clean production static build into `_site/`.
   - `check` — builds `_site/` and verifies required outputs (`/index.html`, `/privacy/index.html`, `/terms/index.html`, `/404.html`, `/sitemap.xml`, `/robots.txt`) and internal links.
 - **Ignores:** Add `apps/web/_site/` to root [`.gitignore`](../.gitignore), and add `apps/web/_site/`, `apps/web/package-lock.json`, and `apps/web/src/**/*.njk` to [`.prettierignore`](../.prettierignore) so Prettier formats CSS/JS/JSON/MD in `apps/web/` while skipping generated output and Nunjucks templates.
