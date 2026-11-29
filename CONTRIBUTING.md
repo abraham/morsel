@@ -22,7 +22,7 @@ The marketing and legal website (`https://morsel.fyi`) lives in [`apps/web/`](ap
 [`specs/marketing-website.md`](specs/marketing-website.md)):
 
 ```sh
-(cd apps/web && npm run dev)     # live-reloading preview server
+(cd apps/web && npm start)       # live-reloading preview server
 (cd apps/web && npm run check)   # production build into _site/ + output/link verification
 ```
 

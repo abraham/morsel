@@ -14,6 +14,18 @@
       "request": "launch",
       "cwd": "${workspaceFolder}",
       "command": "./scripts/run-emulator.sh \"${input:avdName}\""
+    },
+    {
+      "name": "Run Marketing Site (Dev)",
+      "type": "node-terminal",
+      "request": "launch",
+      "cwd": "${workspaceFolder}/apps/web",
+      "command": "npm start",
+      "serverReadyAction": {
+        "pattern": "Server at (https?://\\S+)",
+        "uriFormat": "%s",
+        "action": "openExternally"
+      }
     }
   ],
   "inputs": [
