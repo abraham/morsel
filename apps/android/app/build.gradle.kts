@@ -189,7 +189,11 @@ dependencies {
     implementation(libs.androidx.camera.view)
     implementation(libs.androidx.exifinterface)
     implementation(libs.coil.compose)
-    implementation(libs.litertlm.android)
+    implementation(libs.litertlm.android) {
+        // litert-api pulls Play AI Delivery / Play Services solely for unused AiPackModelProvider;
+        // Morsel downloads models directly over HTTPS and keeps zero Google Play Services.
+        exclude(group = "com.google.android.play", module = "ai-delivery")
+    }
     implementation(libs.litert.npu.runtime.google.tensor)
     implementation(libs.litert.npu.runtime.qualcomm)
     implementation(libs.litert.npu.runtime.mediatek)
@@ -419,7 +423,8 @@ androidComponents {
                     )
                 }
 
-                // WorkManager's SystemForegroundService must stay removed (Morsel never calls setForeground()).
+                // Morsel never runs foreground services; WorkManager's SystemForegroundService and any
+                // foregroundServiceType declaration must stay absent from the release manifest.
                 val serviceNodes = manifestDoc.getElementsByTagName("service")
                 for (i in 0 until serviceNodes.length) {
                     val service = serviceNodes.item(i) as Element
@@ -428,6 +433,26 @@ androidComponents {
                         throw GradleException(
                             "Privacy audit failed: WorkManager SystemForegroundService must be removed"
                         )
+                    }
+                    if (service.hasAttributeNS(androidNs, "foregroundServiceType")) {
+                        throw GradleException(
+                            "Privacy audit failed: service $serviceName must not declare foregroundServiceType"
+                        )
+                    }
+                }
+
+                // Release builds must stay free of Google Play Services / Play Core manifest entries.
+                val forbiddenPlayPrefixes = listOf("com.google.android.gms.", "com.google.android.play.")
+                for (tag in listOf("activity", "service", "receiver", "provider", "meta-data")) {
+                    val nodes = manifestDoc.getElementsByTagName(tag)
+                    for (i in 0 until nodes.length) {
+                        val element = nodes.item(i) as Element
+                        val name = element.getAttributeNS(androidNs, "name")
+                        if (forbiddenPlayPrefixes.any { name.startsWith(it) }) {
+                            throw GradleException(
+                                "Privacy audit failed: unexpected Play Services/Core <$tag> in release manifest: $name"
+                            )
+                        }
                     }
                 }
 
