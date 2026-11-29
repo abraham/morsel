@@ -5,6 +5,15 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const siteDir = path.resolve(__dirname, '../_site');
 
+const featureScreenshots = [
+  'feature-logging',
+  'feature-calendar-log',
+  'feature-meal-planning',
+  'feature-meal-balance',
+  'feature-on-device-ai',
+  'feature-device-sync',
+].flatMap((name) => [`assets/screenshots/${name}-light.webp`, `assets/screenshots/${name}-dark.webp`]);
+
 const requiredFiles = [
   'index.html',
   'privacy/index.html',
@@ -14,6 +23,7 @@ const requiredFiles = [
   'sitemap.xml',
   'assets/styles.css',
   'assets/favicon.svg',
+  ...featureScreenshots,
 ];
 
 const errors = [];
@@ -62,7 +72,7 @@ if (errors.length === 0) {
     errors.push('terms/index.html is missing expected Terms of Service heading from root TERMS.md');
   }
 
-  const attrRe = /\b(?:href|src)="(\/[^"]*)"/g;
+  const attrRe = /\b(?:href|src|srcset)="(\/[^"]*)"/g;
   for (const htmlFile of collectHtmlFiles(siteDir)) {
     const rel = path.relative(siteDir, htmlFile);
     const html = fs.readFileSync(htmlFile, 'utf8');
