@@ -146,6 +146,9 @@ Compose UI tests enable Google's Accessibility Test Framework (`composeRule.enab
 # Run instrumented tests on a connected device or emulator
 (cd apps/android && ./gradlew connectedDebugAndroidTest)
 
+# Regenerate light and dark marketing-site feature screenshots (requires an Android emulator/device and cwebp)
+./scripts/capture-marketing-screenshots.sh
+
 # Run shared Cucumber UI feature tests (from repo-root features/)
 (cd apps/android && ./gradlew connectedDebugAndroidTest -PcucumberTests=true)
 ```
