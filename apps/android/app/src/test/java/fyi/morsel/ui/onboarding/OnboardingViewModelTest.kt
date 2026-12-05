@@ -13,13 +13,20 @@ import fyi.morsel.data.notifications.MealReminderSlot
 import fyi.morsel.data.onboarding.InMemoryOnboardingPreferencesStore
 import fyi.morsel.data.onboarding.OnboardingGateResolver
 import fyi.morsel.data.onboarding.OnboardingGateState
+import fyi.morsel.data.onboarding.OnboardingPreferences
+import fyi.morsel.data.onboarding.OnboardingPreferencesStore
+import java.io.IOException
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneOffset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -184,7 +191,7 @@ class OnboardingViewModelTest {
         resolver.resolve()
         assertEquals(OnboardingGateState.SHOW_ONBOARDING, resolver.state.value)
 
-        var completedCount = 0
+        val firstRunEvents = mutableListOf<OnboardingEvent>()
         val firstRunVm = OnboardingViewModel(
             isReplay = false,
             onboardingPreferencesStore = prefsStore,
@@ -192,15 +199,23 @@ class OnboardingViewModelTest {
             clock = fixedClock,
             computationDispatcher = testDispatcher
         )
-        firstRunVm.completeOnboarding { completedCount += 1 }
+        val firstRunCollector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            firstRunVm.events.collect { firstRunEvents += it }
+        }
+        firstRunVm.completeOnboarding(OnboardingFinishAction.LOG_FIRST_MEAL)
+        // Duplicate taps while completing must not emit a second event.
+        firstRunVm.completeOnboarding(OnboardingFinishAction.PLAN_MEAL)
         advanceUntilIdle()
 
-        assertEquals(1, completedCount)
+        assertEquals(listOf(OnboardingEvent.Completed(OnboardingFinishAction.LOG_FIRST_MEAL)), firstRunEvents)
+        assertTrue(firstRunVm.uiState.value.isCompleting)
         assertEquals(OnboardingGateState.COMPLETED, resolver.state.value)
         assertEquals(fixedInstant.toEpochMilli(), prefsStore.getPreferences().completedAtEpochMillis)
+        firstRunCollector.cancel()
 
-        // Replay mode invokes callback without overwriting persisted completion timestamp.
+        // Replay mode emits event without overwriting persisted completion timestamp.
         val laterClock = Clock.fixed(fixedInstant.plusSeconds(3600), ZoneOffset.UTC)
+        val replayEvents = mutableListOf<OnboardingEvent>()
         val replayVm = OnboardingViewModel(
             isReplay = true,
             onboardingPreferencesStore = prefsStore,
@@ -208,10 +223,42 @@ class OnboardingViewModelTest {
             clock = laterClock,
             computationDispatcher = testDispatcher
         )
-        replayVm.completeOnboarding { completedCount += 1 }
+        val replayCollector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            replayVm.events.collect { replayEvents += it }
+        }
+        replayVm.completeOnboarding(OnboardingFinishAction.OPEN_LOG)
         advanceUntilIdle()
 
-        assertEquals(2, completedCount)
+        assertEquals(listOf(OnboardingEvent.Completed(OnboardingFinishAction.OPEN_LOG)), replayEvents)
         assertEquals(fixedInstant.toEpochMilli(), prefsStore.getPreferences().completedAtEpochMillis)
+        replayCollector.cancel()
+    }
+
+    @Test
+    fun completeOnboarding_stillEmitsEventWhenPreferenceWriteFails() = runTest(testDispatcher) {
+        val failingStore = object : OnboardingPreferencesStore {
+            override val preferences: StateFlow<OnboardingPreferences> = MutableStateFlow(OnboardingPreferences())
+            override suspend fun getPreferences(): OnboardingPreferences = OnboardingPreferences()
+            override suspend fun markCompleted(version: Int, completedAtEpochMillis: Long): OnboardingPreferences =
+                throw IOException("disk full")
+
+            override suspend fun clear(): OnboardingPreferences = OnboardingPreferences()
+        }
+        val events = mutableListOf<OnboardingEvent>()
+        val viewModel = OnboardingViewModel(
+            isReplay = false,
+            onboardingPreferencesStore = failingStore,
+            clock = fixedClock,
+            computationDispatcher = testDispatcher
+        )
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.events.collect { events += it }
+        }
+
+        viewModel.completeOnboarding(OnboardingFinishAction.OPEN_LOG)
+        advanceUntilIdle()
+
+        assertEquals(listOf(OnboardingEvent.Completed(OnboardingFinishAction.OPEN_LOG)), events)
+        collector.cancel()
     }
 }

@@ -29,16 +29,30 @@ import java.time.LocalTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+enum class OnboardingFinishAction {
+    OPEN_LOG,
+    LOG_FIRST_MEAL,
+    PLAN_MEAL
+}
+
+sealed interface OnboardingEvent {
+    data class Completed(val action: OnboardingFinishAction) : OnboardingEvent
+}
+
 data class OnboardingUiState(
     val isReplay: Boolean = false,
+    val isCompleting: Boolean = false,
     val mealBalanceHighlightsEnabled: Boolean = true,
     val sampleMealDescription: String = DEFAULT_SAMPLE_MEAL_DESCRIPTION,
     val sampleSlotSummary: SlotBalanceSummary? = null,
@@ -76,6 +90,9 @@ class OnboardingViewModel(
         )
     )
     val uiState: StateFlow<OnboardingUiState> = _uiState.asStateFlow()
+
+    private val _events = Channel<OnboardingEvent>(Channel.BUFFERED)
+    val events: Flow<OnboardingEvent> = _events.receiveAsFlow()
 
     private var pendingPermissionSlot: MealReminderSlot? = null
 
@@ -172,21 +189,44 @@ class OnboardingViewModel(
         }
     }
 
-    fun completeOnboarding(onCompleted: () -> Unit) {
-        if (isReplay) {
-            onCompleted()
-            return
-        }
-        viewModelScope.launch {
-            if (onboardingGateResolver != null) {
-                onboardingGateResolver.markCompleted()
+    fun completeOnboarding(action: OnboardingFinishAction) {
+        var started = false
+        _uiState.update { state ->
+            if (state.isCompleting) {
+                state
             } else {
-                onboardingPreferencesStore.markCompleted(
-                    version = OnboardingPreferences.CURRENT_ONBOARDING_VERSION,
-                    completedAtEpochMillis = clock.millis()
-                )
+                started = true
+                state.copy(isCompleting = true)
             }
-            onCompleted()
+        }
+        if (!started) return
+
+        viewModelScope.launch {
+            var sent = false
+            try {
+                if (!isReplay) {
+                    try {
+                        if (onboardingGateResolver != null) {
+                            onboardingGateResolver.markCompleted()
+                        } else {
+                            onboardingPreferencesStore.markCompleted(
+                                version = OnboardingPreferences.CURRENT_ONBOARDING_VERSION,
+                                completedAtEpochMillis = clock.millis()
+                            )
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // Best-effort persistence: never trap the user on onboarding if preferences fail.
+                    }
+                }
+                _events.send(OnboardingEvent.Completed(action))
+                sent = true
+            } finally {
+                if (!sent) {
+                    _uiState.update { it.copy(isCompleting = false) }
+                }
+            }
         }
     }
 

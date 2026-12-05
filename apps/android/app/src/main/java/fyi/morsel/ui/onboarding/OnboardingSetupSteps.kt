@@ -155,7 +155,8 @@ internal fun ReadyToBeginStep(
     canCapturePhotos: Boolean,
     supportsOnDeviceAi: Boolean,
     onLogFirstMeal: () -> Unit,
-    onPlanMeals: () -> Unit
+    onPlanMeals: () -> Unit,
+    isCompleting: Boolean = false
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -205,6 +206,7 @@ internal fun ReadyToBeginStep(
                         R.string.onboarding_quick_log_subtitle_text
                     }
                 ),
+                enabled = !isCompleting,
                 onClick = onLogFirstMeal
             )
 
@@ -219,6 +221,7 @@ internal fun ReadyToBeginStep(
                 },
                 title = stringResource(R.string.onboarding_quick_plan_title),
                 subtitle = stringResource(R.string.onboarding_quick_plan_subtitle),
+                enabled = !isCompleting,
                 onClick = onPlanMeals
             )
         }
@@ -254,14 +257,20 @@ internal fun ReadyToBeginStep(
 }
 
 @Composable
-private fun QuickStartActionCard(icon: @Composable () -> Unit, title: String, subtitle: String, onClick: () -> Unit) {
+private fun QuickStartActionCard(
+    icon: @Composable () -> Unit,
+    title: String,
+    subtitle: String,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
     Surface(
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.large)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
     ) {
         Row(
             modifier = Modifier
