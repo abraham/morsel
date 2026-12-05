@@ -1,0 +1,154 @@
+name: Release Android
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6.4.1
+        with:
+          cache-disabled: true
+      - name: Decode release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.MORSEL_RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.MORSEL_RELEASE_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.MORSEL_RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.MORSEL_RELEASE_KEY_PASSWORD }}
+        run: |
+          if [[ -z "$KEYSTORE_BASE64" || -z "$STORE_PASSWORD" || -z "$KEY_ALIAS" || -z "$KEY_PASSWORD" ]]; then
+            echo "::error::Missing release signing secrets. Configure MORSEL_RELEASE_KEYSTORE_BASE64, MORSEL_RELEASE_STORE_PASSWORD, MORSEL_RELEASE_KEY_ALIAS, and MORSEL_RELEASE_KEY_PASSWORD."
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+      - name: Verify release privacy invariants and build signed APK
+        working-directory: apps/android
+        env:
+          MORSEL_RELEASE_STORE_FILE: ${{ runner.temp }}/release.keystore
+          MORSEL_RELEASE_STORE_PASSWORD: ${{ secrets.MORSEL_RELEASE_STORE_PASSWORD }}
+          MORSEL_RELEASE_KEY_ALIAS: ${{ secrets.MORSEL_RELEASE_KEY_ALIAS }}
+          MORSEL_RELEASE_KEY_PASSWORD: ${{ secrets.MORSEL_RELEASE_KEY_PASSWORD }}
+        run: ./gradlew verifyReleaseManifestPrivacy assembleRelease
+      - name: Verify APK signature and prepare release assets
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          APK_SRC="apps/android/app/build/outputs/apk/release/app-release.apk"
+          if [[ ! -f "$APK_SRC" ]]; then
+            echo "::error::Expected signed release APK at $APK_SRC"
+            exit 1
+          fi
+
+          APKSIGNER="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -maxdepth 2 -name apksigner -type f | sort -V | tail -n 1 || true)"
+          if [[ -z "$APKSIGNER" ]]; then
+            echo "::error::apksigner not found under Android SDK build-tools"
+            exit 1
+          fi
+          "$APKSIGNER" verify --print-certs "$APK_SRC"
+
+          OUT_DIR="$RUNNER_TEMP/release-assets"
+          mkdir -p "$OUT_DIR"
+          APK_NAME="morsel-${TAG}.apk"
+          cp "$APK_SRC" "$OUT_DIR/$APK_NAME"
+          (cd "$OUT_DIR" && sha256sum "$APK_NAME" > "${APK_NAME}.sha256")
+      - name: Clean up release keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.keystore"
+      - name: Upload release APK artifact
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: android-release-apk
+          path: ${{ runner.temp }}/release-assets
+          retention-days: 7
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-release
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - name: Download release APK artifact
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: android-release-apk
+          path: release-assets
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          APK_NAME="morsel-${TAG}.apk"
+          SHA_NAME="${APK_NAME}.sha256"
+          APK_FILE="release-assets/${APK_NAME}"
+          SHA_FILE="release-assets/${SHA_NAME}"
+
+          VIEW_ERR_FILE="$RUNNER_TEMP/release-view.err"
+          if RELEASE_JSON="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isImmutable,assets 2>"$VIEW_ERR_FILE")"; then
+            IS_DRAFT="$(printf '%s' "$RELEASE_JSON" | jq -r '.isDraft')"
+            IS_IMMUTABLE="$(printf '%s' "$RELEASE_JSON" | jq -r '.isImmutable')"
+
+            if [[ "$IS_DRAFT" == "true" ]]; then
+              gh release upload "$TAG" "$APK_FILE" "$SHA_FILE" --repo "$GITHUB_REPOSITORY" --clobber
+              EDIT_ARGS=(
+                "$TAG"
+                --repo "$GITHUB_REPOSITORY"
+                --draft=false
+                --verify-tag
+              )
+              if [[ "$TAG" == *-* ]]; then
+                EDIT_ARGS+=(--prerelease)
+              fi
+              gh release edit "${EDIT_ARGS[@]}"
+            else
+              HAS_APK="$(printf '%s' "$RELEASE_JSON" | jq -r --arg name "$APK_NAME" '[.assets[].name] | index($name) != null')"
+              HAS_SHA="$(printf '%s' "$RELEASE_JSON" | jq -r --arg name "$SHA_NAME" '[.assets[].name] | index($name) != null')"
+              if [[ "$HAS_APK" == "true" && "$HAS_SHA" == "true" ]]; then
+                echo "::notice::Release $TAG is already published with expected assets; skipping."
+                exit 0
+              fi
+              if [[ "$IS_IMMUTABLE" == "true" ]]; then
+                echo "::error::Release $TAG is already published and immutable without expected assets ($APK_NAME, $SHA_NAME). Cut a new tag to publish."
+                exit 1
+              fi
+              gh release upload "$TAG" "$APK_FILE" "$SHA_FILE" --repo "$GITHUB_REPOSITORY" --clobber
+            fi
+          else
+            if ! grep -qi 'release not found' "$VIEW_ERR_FILE"; then
+              cat "$VIEW_ERR_FILE" >&2
+              exit 1
+            fi
+
+            RELEASE_ARGS=(
+              "$TAG"
+              "$APK_FILE"
+              "$SHA_FILE"
+              --repo "$GITHUB_REPOSITORY"
+              --verify-tag
+              --title "Morsel $TAG"
+              --generate-notes
+            )
+            if [[ "$TAG" == *-* ]]; then
+              RELEASE_ARGS+=(--prerelease)
+            fi
+
+            gh release create "${RELEASE_ARGS[@]}"
+          fi
