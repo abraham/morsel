@@ -28,7 +28,7 @@ junit = "4.13.2"
 androidxTestExtJunit = "1.3.0"
 androidxTestRunner = "1.7.0"
 cucumberAndroid = "7.19.0"
-cucumberJvm = "7.34.9"
+cucumberJvm = "8.1.0"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
