@@ -138,10 +138,10 @@ object WebDavXmlParser {
         }
     }
 
-    private fun newHardenedDocumentBuilderFactory(): DocumentBuilderFactory =
-        DocumentBuilderFactory.newInstance().apply {
+    internal fun configureHardenedDocumentBuilderFactory(factory: DocumentBuilderFactory): DocumentBuilderFactory =
+        factory.apply {
             isNamespaceAware = true
-            isXIncludeAware = false
+            disableXIncludeIfSupported()
             isExpandEntityReferences = false
             setFeatureIfSupported(XMLConstants.FEATURE_SECURE_PROCESSING, true)
             setFeatureIfSupported("http://apache.org/xml/features/disallow-doctype-decl", true)
@@ -150,12 +150,26 @@ object WebDavXmlParser {
             setFeatureIfSupported("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
         }
 
+    private fun newHardenedDocumentBuilderFactory(): DocumentBuilderFactory =
+        configureHardenedDocumentBuilderFactory(DocumentBuilderFactory.newInstance())
+
+    private fun DocumentBuilderFactory.disableXIncludeIfSupported() {
+        try {
+            isXIncludeAware = false
+        } catch (_: UnsupportedOperationException) {
+            // Android's Harmony DocumentBuilderFactoryImpl does not implement XInclude and inherits
+            // DocumentBuilderFactory.setXIncludeAware, which unconditionally throws UnsupportedOperationException.
+        }
+    }
+
     private fun DocumentBuilderFactory.setFeatureIfSupported(name: String, value: Boolean) {
         try {
             setFeature(name, value)
         } catch (_: ParserConfigurationException) {
             // Android's Expat/Harmony DOM builder may not recognize Xerces-specific feature URIs;
             // DOCTYPE/ENTITY declarations are also rejected up front before parsing.
+        } catch (_: UnsupportedOperationException) {
+            // Guard against platform DOM builders that reject feature configuration via UOE.
         }
     }
 

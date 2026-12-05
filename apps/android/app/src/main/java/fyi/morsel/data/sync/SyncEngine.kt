@@ -1,5 +1,6 @@
 package fyi.morsel.data.sync
 
+import android.security.keystore.UserNotAuthenticatedException
 import fyi.morsel.data.TransactionRunner
 import fyi.morsel.data.crypto.UnrecoverableKeyException
 import fyi.morsel.data.db.EntryDao
@@ -19,6 +20,7 @@ import java.io.IOException
 import java.security.SecureRandom
 import java.time.Clock
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -124,6 +126,8 @@ class SyncEngine(
 
         val bundle = try {
             keyManager.read()
+        } catch (_: UserNotAuthenticatedException) {
+            return@withLock SyncCycleOutcome.Skipped(SyncSkipReason.DEVICE_LOCKED)
         } catch (_: UnrecoverableKeyException) {
             return@withLock SyncCycleOutcome.Skipped(SyncSkipReason.KEY_MISSING_OR_UNAVAILABLE)
         } ?: return@withLock SyncCycleOutcome.Skipped(SyncSkipReason.KEY_MISSING_OR_UNAVAILABLE)
@@ -141,12 +145,19 @@ class SyncEngine(
                     )
                 }
             }
+        } catch (e: CancellationException) {
+            _status.value = SyncEngineStatus.Idle
+            throw e
         } catch (e: SyncStorageException) {
             val outcome = SyncCycleOutcome.Failed(e.kind, e.message ?: "Sync storage error")
             _status.value = SyncEngineStatus.Error(outcome.message)
             outcome
         } catch (e: IOException) {
             val outcome = SyncCycleOutcome.Failed(SyncStorageErrorKind.TRANSIENT, e.message ?: "Sync I/O error")
+            _status.value = SyncEngineStatus.Error(outcome.message)
+            outcome
+        } catch (e: Exception) {
+            val outcome = SyncCycleOutcome.Failed(null, e.message ?: "Unexpected sync error")
             _status.value = SyncEngineStatus.Error(outcome.message)
             outcome
         }
@@ -164,6 +175,8 @@ class SyncEngine(
         }
         val bundle = try {
             keyManager.read()
+        } catch (_: UserNotAuthenticatedException) {
+            return@withLock SyncCycleOutcome.Skipped(SyncSkipReason.DEVICE_LOCKED)
         } catch (_: UnrecoverableKeyException) {
             return@withLock SyncCycleOutcome.Skipped(SyncSkipReason.KEY_MISSING_OR_UNAVAILABLE)
         } ?: return@withLock SyncCycleOutcome.Skipped(SyncSkipReason.KEY_MISSING_OR_UNAVAILABLE)
@@ -180,10 +193,14 @@ class SyncEngine(
                     )
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: SyncStorageException) {
             SyncCycleOutcome.Failed(e.kind, e.message ?: "Photo sync storage error")
         } catch (e: IOException) {
             SyncCycleOutcome.Failed(SyncStorageErrorKind.TRANSIENT, e.message ?: "Photo sync I/O error")
+        } catch (e: Exception) {
+            SyncCycleOutcome.Failed(null, e.message ?: "Unexpected photo sync error")
         }
     }
 

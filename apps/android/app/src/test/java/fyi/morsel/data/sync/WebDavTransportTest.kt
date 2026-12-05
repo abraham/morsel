@@ -25,11 +25,14 @@ import java.io.InputStream
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
+import javax.xml.parsers.DocumentBuilder
+import javax.xml.parsers.DocumentBuilderFactory
 import kotlinx.coroutines.test.runTest
 import mockwebserver3.MockResponse
 import okhttp3.Credentials
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -100,6 +103,28 @@ class WebDavTransportTest {
             }
             assertEquals(SyncStorageErrorKind.RESPONSE_TOO_LARGE, advertisedErr?.kind)
         }
+    }
+
+    @Test
+    fun xmlParserFactory_toleratesAndroidHarmonyUnsupportedXIncludeAndFeatures() {
+        // Android's Harmony DocumentBuilderFactoryImpl inherits DocumentBuilderFactory.setXIncludeAware,
+        // which unconditionally throws UnsupportedOperationException.
+        val harmonyLikeFactory = object : DocumentBuilderFactory() {
+            override fun newDocumentBuilder(): DocumentBuilder = throw UnsupportedOperationException()
+
+            override fun setAttribute(name: String?, value: Any?) = Unit
+
+            override fun getAttribute(name: String?): Any? = null
+
+            override fun setFeature(name: String?, value: Boolean): Unit =
+                throw UnsupportedOperationException("Unsupported feature: $name")
+
+            override fun getFeature(name: String?): Boolean = false
+        }
+
+        val configured = WebDavXmlParser.configureHardenedDocumentBuilderFactory(harmonyLikeFactory)
+        assertTrue(configured.isNamespaceAware)
+        assertFalse(configured.isExpandEntityReferences)
     }
 
     @Test

@@ -644,4 +644,28 @@ class SyncEngineTest {
         assertTrue(storage.snapshotFilePaths().isEmpty())
         assertEquals(listOf("Keep Me"), devA.savedPlaceDao.getAllSavedPlaces().map { it.label })
     }
+
+    @Test
+    fun runSyncCycle_catchesUnexpectedRuntimeExceptionAndSetsErrorStatus() = runTest {
+        val storage = InMemorySyncStorage()
+        var failList = false
+        val flakyStorage = object : SyncStorage by storage {
+            override suspend fun list(relativeCollection: String): List<RemoteObjectMeta> {
+                if (failList) throw UnsupportedOperationException("Android DOM parser failure")
+                return storage.list(relativeCollection)
+            }
+        }
+        val devA = DeviceHarness("devA", flakyStorage)
+        testCredentials().use { creds ->
+            assertTrue(devA.engine.createVault(creds) is CreateVaultResult.Created)
+        }
+
+        failList = true
+        val outcome = devA.engine.runSyncCycle()
+        assertTrue("Expected Failed outcome, got $outcome", outcome is SyncCycleOutcome.Failed)
+        val failed = outcome as SyncCycleOutcome.Failed
+        assertNull(failed.errorKind)
+        assertTrue(failed.message.contains("Android DOM parser failure"))
+        assertTrue(devA.engine.status.value is SyncEngineStatus.Error)
+    }
 }

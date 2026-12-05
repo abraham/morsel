@@ -233,4 +233,27 @@ class SyncSchedulingAndWorkerTest {
         assertEquals(4, syncCount)
         assertEquals(1, backend.cancelAllCalls)
     }
+
+    @Test
+    fun scheduler_catchesUnexpectedExceptionsInBackgroundTriggersWithoutCrashingScope() = runTest {
+        val prefs = InMemorySyncPreferencesStore(SyncPreferences(enabled = true))
+        val backend = RecordingWorkBackend()
+        val logged = mutableListOf<String>()
+        val scheduler = SyncScheduler(
+            preferencesStore = prefs,
+            workBackend = backend,
+            runSyncCycle = { throw UnsupportedOperationException("parser failure") },
+            scope = this,
+            logWarning = { message, _ -> logged += message }
+        )
+
+        scheduler.onAppForeground()
+        advanceUntilIdle()
+        assertEquals(1, logged.size)
+
+        scheduler.onLocalMutation()
+        advanceTimeBy(SyncScheduler.MUTATION_DEBOUNCE_MS + 1L)
+        advanceUntilIdle()
+        assertEquals(2, logged.size)
+    }
 }
