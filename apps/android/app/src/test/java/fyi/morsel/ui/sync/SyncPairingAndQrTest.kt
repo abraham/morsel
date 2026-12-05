@@ -145,8 +145,10 @@ class SyncPairingAndQrTest {
             keyManager = keyManager,
             storageFactory = { InMemorySyncStorage() },
             syncEngine = null,
-            syncScheduler = null
+            syncScheduler = null,
+            ioDispatcher = testDispatcher
         )
+        testScheduler.runCurrent()
 
         assertEquals(SyncPairStep.SHOW_QR, vm.uiState.value.step)
         assertNotNull(vm.uiState.value.qrMatrix)
@@ -166,6 +168,7 @@ class SyncPairingAndQrTest {
 
         // "Show new QR code" regenerates and resets timer to 120 s.
         vm.onShowNewQrCode()
+        testScheduler.runCurrent()
         assertEquals(SyncPairStep.SHOW_QR, vm.uiState.value.step)
         assertNotNull(vm.uiState.value.qrMatrix)
         assertEquals(120, vm.uiState.value.remainingSeconds)

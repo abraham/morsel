@@ -16,7 +16,9 @@ data class PendingMealUndo(val token: Long, val deletedMeal: SavedMeal, val wasR
 
 enum class SavedMealSheetError {
     EMPTY_DESCRIPTION,
-    NEED_NAME_OR_FAVORITE
+    NEED_NAME_OR_FAVORITE,
+    SAVE_FAILED,
+    DELETE_FAILED
 }
 
 data class SavedMealSheetDraft(
@@ -34,6 +36,7 @@ data class SavedMealSheetDraft(
 
 data class MealsUiState(
     val isLoading: Boolean = true,
+    val loadError: Boolean = false,
     val selectedFilter: MealsFilter = MealsFilter.ALL,
     val searchQuery: String = "",
     val isSearchActive: Boolean = false,

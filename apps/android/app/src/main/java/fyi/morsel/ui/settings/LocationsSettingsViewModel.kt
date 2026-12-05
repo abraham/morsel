@@ -24,11 +24,14 @@ import fyi.morsel.ui.location.PlaceSearchFailure
 import fyi.morsel.ui.location.PlaceSearchState
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -69,11 +72,15 @@ private data class LocationsTransientState(
     val pendingUndoDelete: PendingSavedPlaceUndo? = null,
     val serverDialogOpen: Boolean = false,
     val serverUrlInput: String = OsmSettings.DEFAULT_GEOCODING_BASE_URL,
-    val serverUrlError: Boolean = false
+    val serverUrlError: Boolean = false,
+    val isSavingServerUrl: Boolean = false,
+    val actionError: Boolean = false
 )
 
 data class LocationsSettingsUiState(
     val isLoading: Boolean = true,
+    val loadError: Boolean = false,
+    val actionError: Boolean = false,
     val savedPlaces: List<SavedPlace> = emptyList(),
     val offlineOnly: Boolean = false,
     val geocodingBaseUrl: String = OsmSettings.DEFAULT_GEOCODING_BASE_URL,
@@ -96,28 +103,37 @@ class LocationsSettingsViewModel(
     private val deviceLocationProvider: DeviceLocationProvider? = null
 ) : ViewModel() {
     private val transientState = MutableStateFlow(LocationsTransientState())
+    private val retryTrigger = MutableStateFlow(0L)
     private var nextUndoEventId = 0L
     private var searchJob: Job? = null
     private var locationJob: Job? = null
 
-    val uiState: StateFlow<LocationsSettingsUiState> = combine(
-        savedPlaceRepository.observeSavedPlaces(),
-        locationPreferencesStore.settings,
-        transientState
-    ) { savedPlaces, osmSettings, transient ->
-        LocationsSettingsUiState(
-            isLoading = false,
-            savedPlaces = savedPlaces,
-            offlineOnly = osmSettings.offlineOnly,
-            geocodingBaseUrl = osmSettings.geocodingBaseUrl,
-            canSearchOnline = geocodingClient != null && !osmSettings.offlineOnly,
-            canUseCurrentLocation = deviceLocationProvider != null,
-            editor = transient.editor,
-            pendingUndoDelete = transient.pendingUndoDelete,
-            serverDialogOpen = transient.serverDialogOpen,
-            serverUrlInput = transient.serverUrlInput,
-            serverUrlError = transient.serverUrlError
-        )
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val uiState: StateFlow<LocationsSettingsUiState> = retryTrigger.flatMapLatest {
+        combine(
+            savedPlaceRepository.observeSavedPlaces(),
+            locationPreferencesStore.settings,
+            transientState
+        ) { savedPlaces, osmSettings, transient ->
+            LocationsSettingsUiState(
+                isLoading = false,
+                loadError = false,
+                actionError = transient.actionError,
+                savedPlaces = savedPlaces,
+                offlineOnly = osmSettings.offlineOnly,
+                geocodingBaseUrl = osmSettings.geocodingBaseUrl,
+                canSearchOnline = geocodingClient != null && !osmSettings.offlineOnly,
+                canUseCurrentLocation = deviceLocationProvider != null,
+                editor = transient.editor,
+                pendingUndoDelete = transient.pendingUndoDelete,
+                serverDialogOpen = transient.serverDialogOpen,
+                serverUrlInput = transient.serverUrlInput,
+                serverUrlError = transient.serverUrlError
+            )
+        }.catch { e ->
+            if (e is CancellationException) throw e
+            emit(LocationsSettingsUiState(isLoading = false, loadError = true))
+        }
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
@@ -131,8 +147,27 @@ class LocationsSettingsViewModel(
     )
 
     init {
+        loadSettings()
+    }
+
+    fun retryLoad() {
+        retryTrigger.update { it + 1L }
+        loadSettings()
+    }
+
+    fun dismissActionError() {
+        transientState.update { it.copy(actionError = false) }
+    }
+
+    private fun loadSettings() {
         viewModelScope.launch {
-            locationPreferencesStore.getSettings()
+            try {
+                locationPreferencesStore.getSettings()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Keep cached/default geocoding settings if preferences read fails.
+            }
         }
     }
 
@@ -220,12 +255,18 @@ class LocationsSettingsViewModel(
         searchJob?.cancel()
         updateEditor { it.copy(searchState = PlaceSearchState.Searching) }
         searchJob = viewModelScope.launch {
-            val nextState = when (val result = client.search(OsmSearchRequest(query))) {
-                is OsmGeocodingResult.Success -> PlaceSearchState.Results(result.places)
-                OsmGeocodingResult.Disabled -> PlaceSearchState.Failed(PlaceSearchFailure.OFFLINE_ONLY)
-                is OsmGeocodingResult.RateLimited -> PlaceSearchState.Failed(PlaceSearchFailure.RATE_LIMITED)
-                OsmGeocodingResult.NetworkError -> PlaceSearchState.Failed(PlaceSearchFailure.NETWORK)
-                OsmGeocodingResult.InvalidResponse -> PlaceSearchState.Failed(PlaceSearchFailure.INVALID_RESPONSE)
+            val nextState = try {
+                when (val result = client.search(OsmSearchRequest(query))) {
+                    is OsmGeocodingResult.Success -> PlaceSearchState.Results(result.places)
+                    OsmGeocodingResult.Disabled -> PlaceSearchState.Failed(PlaceSearchFailure.OFFLINE_ONLY)
+                    is OsmGeocodingResult.RateLimited -> PlaceSearchState.Failed(PlaceSearchFailure.RATE_LIMITED)
+                    OsmGeocodingResult.NetworkError -> PlaceSearchState.Failed(PlaceSearchFailure.NETWORK)
+                    OsmGeocodingResult.InvalidResponse -> PlaceSearchState.Failed(PlaceSearchFailure.INVALID_RESPONSE)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                PlaceSearchState.Failed(PlaceSearchFailure.NETWORK)
             }
             updateEditor { it.copy(searchState = nextState) }
         }
@@ -260,34 +301,53 @@ class LocationsSettingsViewModel(
         locationJob?.cancel()
         updateEditor { it.copy(currentLocationState = CurrentLocationState.Locating) }
         locationJob = viewModelScope.launch {
-            val next = when (val fix = provider.currentLocation()) {
-                is DeviceLocationResult.Found -> {
-                    val coordinate = fix.coordinate.rounded(fix.precision)
-                    val client = geocodingClient?.takeUnless { locationPreferencesStore.getSettings().offlineOnly }
-                    updateEditor {
-                        it.copy(
-                            currentLocationState = CurrentLocationState.Found(
-                                coordinate = coordinate,
-                                precision = fix.precision,
-                                nearbyPlace = null,
-                                isLookingUp = client != null
+            val next = try {
+                when (val fix = provider.currentLocation()) {
+                    is DeviceLocationResult.Found -> {
+                        val coordinate = fix.coordinate.rounded(fix.precision)
+                        val offlineOnly = try {
+                            locationPreferencesStore.getSettings().offlineOnly
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            locationPreferencesStore.settings.value.offlineOnly
+                        }
+                        val client = geocodingClient?.takeUnless { offlineOnly }
+                        updateEditor {
+                            it.copy(
+                                currentLocationState = CurrentLocationState.Found(
+                                    coordinate = coordinate,
+                                    precision = fix.precision,
+                                    nearbyPlace = null,
+                                    isLookingUp = client != null
+                                )
                             )
+                        }
+                        val nearby = try {
+                            client?.reverse(OsmReverseRequest(coordinate, fix.precision))
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            null
+                        }
+                        CurrentLocationState.Found(
+                            coordinate = coordinate,
+                            precision = fix.precision,
+                            nearbyPlace = (nearby as? OsmGeocodingResult.Success)?.places?.firstOrNull(),
+                            isLookingUp = false
                         )
                     }
-                    val nearby = client?.reverse(OsmReverseRequest(coordinate, fix.precision))
-                    CurrentLocationState.Found(
-                        coordinate = coordinate,
-                        precision = fix.precision,
-                        nearbyPlace = (nearby as? OsmGeocodingResult.Success)?.places?.firstOrNull(),
-                        isLookingUp = false
-                    )
+
+                    DeviceLocationResult.PermissionDenied -> CurrentLocationState.PermissionDenied(permanently = false)
+
+                    DeviceLocationResult.LocationDisabled -> CurrentLocationState.LocationDisabled
+
+                    DeviceLocationResult.Unavailable -> CurrentLocationState.Unavailable
                 }
-
-                DeviceLocationResult.PermissionDenied -> CurrentLocationState.PermissionDenied(permanently = false)
-
-                DeviceLocationResult.LocationDisabled -> CurrentLocationState.LocationDisabled
-
-                DeviceLocationResult.Unavailable -> CurrentLocationState.Unavailable
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                CurrentLocationState.Unavailable
             }
             updateEditor { it.copy(currentLocationState = next) }
         }
@@ -328,13 +388,21 @@ class LocationsSettingsViewModel(
     }
 
     fun saveEditor() {
-        val editor = transientState.value.editor ?: return
-        if (!editor.canSave) return
+        var editorSnapshot: SavedPlaceEditorState? = null
+        updateEditor { current ->
+            if (!current.canSave) {
+                current
+            } else {
+                editorSnapshot = current
+                current.copy(isSaving = true, duplicateError = false, saveError = false)
+            }
+        }
+        val editor = editorSnapshot ?: return
         val trimmedLabel = editor.label.trim()
         val trimmedAddress = editor.address.trim().takeIf { it.isNotEmpty() }
 
-        updateEditor { it.copy(isSaving = true, duplicateError = false, saveError = false) }
         viewModelScope.launch {
+            var completed = false
             try {
                 val candidateKey = PlaceKey.of(
                     label = trimmedLabel,
@@ -349,6 +417,7 @@ class LocationsSettingsViewModel(
                 )
                 if (duplicate != null) {
                     updateEditor { it.copy(isSaving = false, duplicateError = true) }
+                    completed = true
                     return@launch
                 }
 
@@ -375,24 +444,37 @@ class LocationsSettingsViewModel(
                 }
                 cancelLookups()
                 transientState.update { it.copy(editor = null) }
+                completed = true
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 updateEditor { it.copy(isSaving = false, saveError = true) }
+                completed = true
+            } finally {
+                if (!completed) {
+                    updateEditor { it.copy(isSaving = false) }
+                }
             }
         }
     }
 
     fun deletePlace(placeId: Long) {
         viewModelScope.launch {
-            val deleted = savedPlaceRepository.deleteSavedPlaceReturning(placeId) ?: return@launch
-            nextUndoEventId += 1L
-            transientState.update { state ->
-                val nextEditor = if (state.editor?.editingPlaceId == placeId) null else state.editor
-                state.copy(
-                    editor = nextEditor,
-                    pendingUndoDelete = PendingSavedPlaceUndo(nextUndoEventId, deleted)
-                )
+            try {
+                val deleted = savedPlaceRepository.deleteSavedPlaceReturning(placeId) ?: return@launch
+                nextUndoEventId += 1L
+                transientState.update { state ->
+                    val nextEditor = if (state.editor?.editingPlaceId == placeId) null else state.editor
+                    state.copy(
+                        editor = nextEditor,
+                        pendingUndoDelete = PendingSavedPlaceUndo(nextUndoEventId, deleted),
+                        actionError = false
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                transientState.update { it.copy(actionError = true) }
             }
         }
     }
@@ -401,7 +483,13 @@ class LocationsSettingsViewModel(
         val pending = transientState.value.pendingUndoDelete ?: return
         transientState.update { it.copy(pendingUndoDelete = null) }
         viewModelScope.launch {
-            savedPlaceRepository.restoreSavedPlace(pending.place)
+            try {
+                savedPlaceRepository.restoreSavedPlace(pending.place)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                transientState.update { it.copy(actionError = true) }
+            }
         }
     }
 
@@ -413,7 +501,13 @@ class LocationsSettingsViewModel(
 
     fun setOfflineOnly(offlineOnly: Boolean) {
         viewModelScope.launch {
-            locationPreferencesStore.setOfflineOnly(offlineOnly)
+            try {
+                locationPreferencesStore.setOfflineOnly(offlineOnly)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                transientState.update { it.copy(actionError = true) }
+            }
         }
     }
 
@@ -423,13 +517,14 @@ class LocationsSettingsViewModel(
             it.copy(
                 serverDialogOpen = true,
                 serverUrlInput = currentUrl,
-                serverUrlError = false
+                serverUrlError = false,
+                isSavingServerUrl = false
             )
         }
     }
 
     fun dismissServerDialog() {
-        transientState.update { it.copy(serverDialogOpen = false, serverUrlError = false) }
+        transientState.update { it.copy(serverDialogOpen = false, serverUrlError = false, isSavingServerUrl = false) }
     }
 
     fun onServerUrlInputChange(text: String) {
@@ -437,28 +532,48 @@ class LocationsSettingsViewModel(
     }
 
     fun saveServerUrl() {
-        val input = transientState.value.serverUrlInput.trim()
+        var input: String? = null
+        transientState.update { state ->
+            if (state.isSavingServerUrl) {
+                state
+            } else {
+                input = state.serverUrlInput.trim()
+                state.copy(isSavingServerUrl = true, serverUrlError = false)
+            }
+        }
+        val urlToSave = input ?: return
         viewModelScope.launch {
             try {
-                locationPreferencesStore.setGeocodingBaseUrl(input)
-                transientState.update { it.copy(serverDialogOpen = false, serverUrlError = false) }
+                locationPreferencesStore.setGeocodingBaseUrl(urlToSave)
+                transientState.update {
+                    it.copy(serverDialogOpen = false, serverUrlError = false, isSavingServerUrl = false)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: IllegalArgumentException) {
-                transientState.update { it.copy(serverUrlError = true) }
+                transientState.update { it.copy(serverUrlError = true, isSavingServerUrl = false) }
+            } catch (_: Exception) {
+                transientState.update { it.copy(serverUrlError = true, isSavingServerUrl = false) }
             }
         }
     }
 
     fun resetServerUrl() {
         viewModelScope.launch {
-            val reset = locationPreferencesStore.resetGeocodingBaseUrl()
-            transientState.update {
-                it.copy(
-                    serverDialogOpen = false,
-                    serverUrlInput = reset.geocodingBaseUrl,
-                    serverUrlError = false
-                )
+            try {
+                val reset = locationPreferencesStore.resetGeocodingBaseUrl()
+                transientState.update {
+                    it.copy(
+                        serverDialogOpen = false,
+                        serverUrlInput = reset.geocodingBaseUrl,
+                        serverUrlError = false,
+                        isSavingServerUrl = false
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                transientState.update { it.copy(actionError = true, isSavingServerUrl = false) }
             }
         }
     }

@@ -202,7 +202,9 @@ internal fun LogDestination(
             onResetBalanceItemOverride = viewModel::resetBalanceItemOverride,
             onAnalyzeSlotBalanceWithGemma = viewModel::analyzeSlotBalanceWithGemma,
             onCancelGemmaBalanceAnalysis = viewModel::cancelGemmaBalanceAnalysis,
-            onClearGemmaBalanceError = viewModel::clearGemmaBalanceError
+            onClearGemmaBalanceError = viewModel::clearGemmaBalanceError,
+            onDismissActionError = viewModel::dismissActionError,
+            onRetryLoad = viewModel::retryLoad
         )
     )
 }

@@ -41,11 +41,18 @@ internal class EditorSaveCoordinator(
     private val sendEvent: suspend (EditorEvent) -> Unit
 ) {
     fun save() {
-        val state = currentState()
-        if (!state.canSave) return
+        var snapshot: EditorUiState? = null
+        updateState { current ->
+            if (!current.canSave) {
+                current
+            } else {
+                snapshot = current
+                current.copy(isSaving = true, actionError = null)
+            }
+        }
+        val state = snapshot ?: return
 
         photoAnalysisCoordinator.cancelAll()
-        updateState { it.copy(isSaving = true, actionError = null) }
         scope.launch {
             try {
                 var loggedFromPlanId: Long? = null
@@ -132,10 +139,18 @@ internal class EditorSaveCoordinator(
     fun logPlannedEntryNow() {
         val planId = activePlannedEntryId() ?: return
         val planRepo = plannedEntryRepository ?: return
-        if (currentState().isSaving || currentState().isLoading) return
+        var started = false
+        updateState { current ->
+            if (current.isSaving || current.isLoading) {
+                current
+            } else {
+                started = true
+                current.copy(isSaving = true, actionError = null)
+            }
+        }
+        if (!started) return
 
         photoAnalysisCoordinator.cancelAll()
-        updateState { it.copy(isSaving = true, actionError = null) }
         scope.launch {
             try {
                 val result = draftController.closeDraftWithLock { draftId ->
@@ -175,10 +190,18 @@ internal class EditorSaveCoordinator(
 
     fun delete() {
         val targetId = entryId ?: return
-        if (currentState().isSaving) return
+        var started = false
+        updateState { current ->
+            if (current.isSaving || current.isLoading) {
+                current
+            } else {
+                started = true
+                current.copy(isSaving = true, actionError = null)
+            }
+        }
+        if (!started) return
 
         photoAnalysisCoordinator.cancelAll()
-        updateState { it.copy(isSaving = true, actionError = null) }
         scope.launch {
             try {
                 val deleted = draftController.closeDraftWithLock { draftId ->

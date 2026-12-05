@@ -105,8 +105,14 @@ internal class EditorSavedMealsCoordinator(
     private fun observeLiveMealBalance() {
         val engine = mealBalanceEngine ?: return
         scope.launch {
-            mealBalancePreferencesStore.getPreferences()
-            engine.warmUp()
+            try {
+                mealBalancePreferencesStore.getPreferences()
+                engine.warmUp()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Best-effort warm-up; live balance remains optional.
+            }
         }
         scope.launch {
             combine(
@@ -134,6 +140,10 @@ internal class EditorSavedMealsCoordinator(
                 }
             }
                 .flowOn(computationDispatcher)
+                .catch { e ->
+                    if (e is CancellationException) throw e
+                    emit(null)
+                }
                 .collect { summary ->
                     updateState { state ->
                         if (state.liveBalanceSummary == summary) state else state.copy(liveBalanceSummary = summary)
@@ -171,19 +181,26 @@ internal class EditorSavedMealsCoordinator(
                 }
             }
 
-            repo.observeSuggestionsFor(requestFlow).collect { suggestions ->
-                val activeIndex = if (suggestions.isEmpty()) null else focusedItemIndex.value
-                updateState { state ->
-                    if (state.autocompleteItemIndex == activeIndex && state.autocompleteSuggestions == suggestions) {
-                        state
-                    } else {
-                        state.copy(
-                            autocompleteItemIndex = activeIndex,
-                            autocompleteSuggestions = suggestions
-                        )
+            repo.observeSuggestionsFor(requestFlow)
+                .catch { e ->
+                    if (e is CancellationException) throw e
+                    emit(emptyList())
+                }
+                .collect { suggestions ->
+                    val activeIndex = if (suggestions.isEmpty()) null else focusedItemIndex.value
+                    updateState { state ->
+                        if (state.autocompleteItemIndex == activeIndex &&
+                            state.autocompleteSuggestions == suggestions
+                        ) {
+                            state
+                        } else {
+                            state.copy(
+                                autocompleteItemIndex = activeIndex,
+                                autocompleteSuggestions = suggestions
+                            )
+                        }
                     }
                 }
-            }
         }
     }
 

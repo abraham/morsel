@@ -28,6 +28,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -81,6 +82,7 @@ sealed interface CurrentLocationState {
 }
 
 data class LocationPickerUiState(
+    val isLoading: Boolean = false,
     val query: String = "",
     val canSearch: Boolean = false,
     val canUseCurrentLocation: Boolean = false,
@@ -119,12 +121,14 @@ class LocationPickerViewModel(
 ) : ViewModel() {
     private val query = MutableStateFlow("")
     private val recentLocations = MutableStateFlow<List<EntryLocation>>(emptyList())
+    private val initialLoadDone = MutableStateFlow(false)
     private val search = MutableStateFlow<PlaceSearchState>(PlaceSearchState.Idle)
     private val currentLocation = MutableStateFlow<CurrentLocationState>(CurrentLocationState.Idle)
     private var searchJob: Job? = null
     private var locationJob: Job? = null
 
     private val initialState = LocationPickerUiState(
+        isLoading = true,
         canSearch = geocodingClient != null && !locationPreferencesStore.settings.value.offlineOnly,
         canUseCurrentLocation = deviceLocationProvider != null
     )
@@ -134,14 +138,19 @@ class LocationPickerViewModel(
         search,
         currentLocation,
         combine(
-            savedPlaceRepository?.observeSavedPlaces() ?: flowOf(emptyList()),
-            recentLocations
-        ) { saved, recent -> saved to recent },
+            savedPlaceRepository?.observeSavedPlaces()?.catch { e ->
+                if (e is CancellationException) throw e
+                emit(emptyList())
+            } ?: flowOf(emptyList()),
+            recentLocations,
+            initialLoadDone
+        ) { saved, recent, loaded -> Triple(saved, recent, loaded) },
         locationPreferencesStore.settings
-    ) { query, search, current, (saved, recent), osmSettings ->
+    ) { query, search, current, (saved, recent, loaded), osmSettings ->
         val savedByKey = saved.associateBy { it.placeKey() }
         val savedKeys = savedByKey.keys
         initialState.copy(
+            isLoading = !loaded,
             query = query,
             canSearch = geocodingClient != null && !osmSettings.offlineOnly,
             search = search,
@@ -151,11 +160,22 @@ class LocationPickerViewModel(
             savedKeys = savedKeys,
             savedByKey = savedByKey
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), initialState)
+    }
+        .catch { e ->
+            if (e is CancellationException) throw e
+            emit(initialState.copy(isLoading = false))
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), initialState)
 
     init {
         viewModelScope.launch {
-            locationPreferencesStore.getSettings()
+            try {
+                locationPreferencesStore.getSettings()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Keep cached/default settings if preferences read fails.
+            }
             recentLocations.value = try {
                 savedPlaceRepository?.getRecentLocations().orEmpty()
             } catch (e: CancellationException) {
@@ -164,6 +184,7 @@ class LocationPickerViewModel(
                 // Recents are a convenience; manual entry and search still work without them.
                 emptyList()
             }
+            initialLoadDone.value = true
         }
     }
 
@@ -180,12 +201,18 @@ class LocationPickerViewModel(
         search.value = PlaceSearchState.Searching
         val bias = (currentLocation.value as? CurrentLocationState.Found)?.coordinate?.let(::viewboxAround)
         searchJob = viewModelScope.launch {
-            search.value = when (val result = client.search(OsmSearchRequest(text, viewbox = bias))) {
-                is OsmGeocodingResult.Success -> PlaceSearchState.Results(result.places)
-                OsmGeocodingResult.Disabled -> PlaceSearchState.Failed(PlaceSearchFailure.OFFLINE_ONLY)
-                is OsmGeocodingResult.RateLimited -> PlaceSearchState.Failed(PlaceSearchFailure.RATE_LIMITED)
-                OsmGeocodingResult.NetworkError -> PlaceSearchState.Failed(PlaceSearchFailure.NETWORK)
-                OsmGeocodingResult.InvalidResponse -> PlaceSearchState.Failed(PlaceSearchFailure.INVALID_RESPONSE)
+            search.value = try {
+                when (val result = client.search(OsmSearchRequest(text, viewbox = bias))) {
+                    is OsmGeocodingResult.Success -> PlaceSearchState.Results(result.places)
+                    OsmGeocodingResult.Disabled -> PlaceSearchState.Failed(PlaceSearchFailure.OFFLINE_ONLY)
+                    is OsmGeocodingResult.RateLimited -> PlaceSearchState.Failed(PlaceSearchFailure.RATE_LIMITED)
+                    OsmGeocodingResult.NetworkError -> PlaceSearchState.Failed(PlaceSearchFailure.NETWORK)
+                    OsmGeocodingResult.InvalidResponse -> PlaceSearchState.Failed(PlaceSearchFailure.INVALID_RESPONSE)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                PlaceSearchState.Failed(PlaceSearchFailure.NETWORK)
             }
         }
     }
@@ -196,31 +223,50 @@ class LocationPickerViewModel(
         locationJob?.cancel()
         currentLocation.value = CurrentLocationState.Locating
         locationJob = viewModelScope.launch {
-            currentLocation.value = when (val fix = provider.currentLocation()) {
-                is DeviceLocationResult.Found -> {
-                    // Never keep more precision than the fix (or the permission) supports.
-                    val coordinate = fix.coordinate.rounded(fix.precision)
-                    val client = geocodingClient?.takeUnless { locationPreferencesStore.getSettings().offlineOnly }
-                    currentLocation.value = CurrentLocationState.Found(
-                        coordinate = coordinate,
-                        precision = fix.precision,
-                        nearbyPlace = null,
-                        isLookingUp = client != null
-                    )
-                    val nearby = client?.reverse(OsmReverseRequest(coordinate, fix.precision))
-                    CurrentLocationState.Found(
-                        coordinate = coordinate,
-                        precision = fix.precision,
-                        nearbyPlace = (nearby as? OsmGeocodingResult.Success)?.places?.firstOrNull(),
-                        isLookingUp = false
-                    )
+            currentLocation.value = try {
+                when (val fix = provider.currentLocation()) {
+                    is DeviceLocationResult.Found -> {
+                        // Never keep more precision than the fix (or the permission) supports.
+                        val coordinate = fix.coordinate.rounded(fix.precision)
+                        val offlineOnly = try {
+                            locationPreferencesStore.getSettings().offlineOnly
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            locationPreferencesStore.settings.value.offlineOnly
+                        }
+                        val client = geocodingClient?.takeUnless { offlineOnly }
+                        currentLocation.value = CurrentLocationState.Found(
+                            coordinate = coordinate,
+                            precision = fix.precision,
+                            nearbyPlace = null,
+                            isLookingUp = client != null
+                        )
+                        val nearby = try {
+                            client?.reverse(OsmReverseRequest(coordinate, fix.precision))
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            null
+                        }
+                        CurrentLocationState.Found(
+                            coordinate = coordinate,
+                            precision = fix.precision,
+                            nearbyPlace = (nearby as? OsmGeocodingResult.Success)?.places?.firstOrNull(),
+                            isLookingUp = false
+                        )
+                    }
+
+                    DeviceLocationResult.PermissionDenied -> CurrentLocationState.PermissionDenied(permanently = false)
+
+                    DeviceLocationResult.LocationDisabled -> CurrentLocationState.LocationDisabled
+
+                    DeviceLocationResult.Unavailable -> CurrentLocationState.Unavailable
                 }
-
-                DeviceLocationResult.PermissionDenied -> CurrentLocationState.PermissionDenied(permanently = false)
-
-                DeviceLocationResult.LocationDisabled -> CurrentLocationState.LocationDisabled
-
-                DeviceLocationResult.Unavailable -> CurrentLocationState.Unavailable
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                CurrentLocationState.Unavailable
             }
         }
     }

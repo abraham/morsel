@@ -71,6 +71,9 @@ class OnboardingViewModelTest {
             clock = fixedClock,
             computationDispatcher = testDispatcher
         )
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect {}
+        }
 
         advanceUntilIdle()
 
@@ -78,6 +81,7 @@ class OnboardingViewModelTest {
         assertTrue(state.supportsOnDeviceAi)
         assertNotNull(state.sampleSlotSummary)
         assertEquals(PlateSection.entries.toSet(), state.sampleSlotSummary!!.coveredSections)
+        collector.cancel()
     }
 
     @Test
@@ -92,10 +96,14 @@ class OnboardingViewModelTest {
             clock = fixedClock,
             computationDispatcher = testDispatcher
         )
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect {}
+        }
 
         advanceUntilIdle()
 
         assertFalse(viewModel.uiState.value.supportsOnDeviceAi)
+        collector.cancel()
     }
 
     @Test
@@ -107,6 +115,9 @@ class OnboardingViewModelTest {
             clock = fixedClock,
             computationDispatcher = testDispatcher
         )
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect {}
+        }
 
         advanceUntilIdle()
         assertTrue(viewModel.uiState.value.mealBalanceHighlightsEnabled)
@@ -119,6 +130,7 @@ class OnboardingViewModelTest {
         viewModel.onToggleMealBalanceHighlights(true)
         advanceUntilIdle()
         assertTrue(viewModel.uiState.value.mealBalanceHighlightsEnabled)
+        collector.cancel()
     }
 
     @Test
@@ -149,6 +161,9 @@ class OnboardingViewModelTest {
             clock = fixedClock,
             computationDispatcher = testDispatcher
         )
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect {}
+        }
 
         advanceUntilIdle()
 
@@ -177,6 +192,7 @@ class OnboardingViewModelTest {
         viewModel.onSetReminderTime(MealReminderSlot.LUNCH, updatedTime)
         advanceUntilIdle()
         assertEquals(updatedTime, reminderStore.getSchedule().configFor(MealReminderSlot.LUNCH).time)
+        collector.cancel()
     }
 
     @Test
@@ -202,6 +218,9 @@ class OnboardingViewModelTest {
         val firstRunCollector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             firstRunVm.events.collect { firstRunEvents += it }
         }
+        val firstRunStateCollector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            firstRunVm.uiState.collect {}
+        }
         firstRunVm.completeOnboarding(OnboardingFinishAction.LOG_FIRST_MEAL)
         // Duplicate taps while completing must not emit a second event.
         firstRunVm.completeOnboarding(OnboardingFinishAction.PLAN_MEAL)
@@ -212,6 +231,7 @@ class OnboardingViewModelTest {
         assertEquals(OnboardingGateState.COMPLETED, resolver.state.value)
         assertEquals(fixedInstant.toEpochMilli(), prefsStore.getPreferences().completedAtEpochMillis)
         firstRunCollector.cancel()
+        firstRunStateCollector.cancel()
 
         // Replay mode emits event without overwriting persisted completion timestamp.
         val laterClock = Clock.fixed(fixedInstant.plusSeconds(3600), ZoneOffset.UTC)

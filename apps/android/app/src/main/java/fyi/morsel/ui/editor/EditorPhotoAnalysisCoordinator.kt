@@ -212,7 +212,8 @@ internal class EditorPhotoAnalysisCoordinator(
             )
         }
 
-        analysisJobsByLocalId[localId] = scope.launch {
+        var job: Job? = null
+        job = scope.launch {
             try {
                 when (val result = analyzer.analyze(photoFileNames, locale)) {
                     is PhotoAnalysisResult.Success -> {
@@ -320,18 +321,39 @@ internal class EditorPhotoAnalysisCoordinator(
                         }
                     }
                 }
-            } finally {
-                autoAnalysisInFlightByLocalId.remove(localId)
-                inFlightByLocalId.remove(localId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
                 updateState { state ->
                     state.copy(
                         items = state.items.map { item ->
-                            if (item.localId == localId) item.copy(isAnalyzingPhotos = false) else item
+                            if (item.localId == localId) {
+                                item.copy(
+                                    isAnalyzingPhotos = false,
+                                    photoAnalysisError = if (isManual) PhotoAnalysisError.Failed else null
+                                )
+                            } else {
+                                item
+                            }
                         }
                     )
                 }
+            } finally {
+                if (analysisJobsByLocalId[localId] === job) {
+                    analysisJobsByLocalId.remove(localId)
+                    autoAnalysisInFlightByLocalId.remove(localId)
+                    inFlightByLocalId.remove(localId)
+                    updateState { state ->
+                        state.copy(
+                            items = state.items.map { item ->
+                                if (item.localId == localId) item.copy(isAnalyzingPhotos = false) else item
+                            }
+                        )
+                    }
+                }
             }
         }
+        analysisJobsByLocalId[localId] = job
     }
 
     companion object {

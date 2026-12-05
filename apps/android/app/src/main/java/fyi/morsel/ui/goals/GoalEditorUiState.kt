@@ -46,6 +46,7 @@ enum class GoalEditorActionError {
 data class GoalEditorUiState(
     val isEditMode: Boolean = false,
     val isLoading: Boolean = false,
+    val loadError: Boolean = false,
     val isSaving: Boolean = false,
     val quickInput: String = "",
     val quickInputConfidence: ParseConfidence? = null,
@@ -85,7 +86,7 @@ data class GoalEditorUiState(
 ) {
     val canSave: Boolean
         get() {
-            if (isLoading || isSaving) return false
+            if (isLoading || loadError || isSaving) return false
             val trimmedTitle = title.trim()
             if (trimmedTitle.isEmpty() || trimmedTitle.length > GoalRepository.MAX_TITLE_LENGTH) return false
             if (motivationNote.trim().length > GoalRepository.MAX_MOTIVATION_LENGTH) return false

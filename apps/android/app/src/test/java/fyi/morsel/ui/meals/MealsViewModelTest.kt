@@ -11,6 +11,7 @@ import fyi.morsel.data.meals.SavedMealRepository
 import fyi.morsel.ui.MainDispatcherRule
 import java.time.Instant
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -63,6 +64,9 @@ class MealsViewModelTest {
             savedMealRepository = repo,
             computationDispatcher = dispatcher
         )
+        val collector = backgroundScope.launch(dispatcher) {
+            vm.uiState.collect {}
+        }
         advanceUntilIdle()
 
         assertEquals(2, vm.uiState.value.totalMealCount)
@@ -119,5 +123,6 @@ class MealsViewModelTest {
         advanceUntilIdle()
         assertEquals(0, vm.uiState.value.namedCount)
         assertTrue(vm.uiState.value.totalMealCount == 2)
+        collector.cancel()
     }
 }

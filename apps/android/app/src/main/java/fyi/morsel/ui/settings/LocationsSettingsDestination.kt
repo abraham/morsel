@@ -50,6 +50,8 @@ internal fun LocationsSettingsDestination(dependencies: AppDependencies, onNavig
             onServerUrlInputChange = viewModel::onServerUrlInputChange,
             onSaveServerUrl = viewModel::saveServerUrl,
             onResetServerUrl = viewModel::resetServerUrl,
+            onDismissActionError = viewModel::dismissActionError,
+            onRetryLoad = viewModel::retryLoad,
             onNavigateBack = onNavigateBack
         )
     )

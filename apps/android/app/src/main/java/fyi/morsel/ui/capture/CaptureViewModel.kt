@@ -123,10 +123,11 @@ class CaptureViewModel(
         if (!started) return
 
         viewModelScope.launch {
+            var completed = false
             try {
                 val planSnapshot = planRepo.getPlannedEntry(targetPlanId)
-                discardCapturedPhotos()
                 planRepo.logPlannedEntry(plannedEntryId = targetPlanId, zoneId = zoneId)
+                discardCapturedPhotos()
                 if (planSnapshot != null) {
                     signalEventCollector.record(
                         SignalEventDraft.entrySaved(
@@ -139,11 +140,18 @@ class CaptureViewModel(
                         )
                     )
                 }
+                completed = true
                 _events.send(CaptureEvent.PlannedEntryLogged(plannedEntryId = targetPlanId))
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                _uiState.update { it.copy(isLoggingPlannedNow = false) }
+            } catch (e: Exception) {
+                _uiState.update { it.copy(isLoggingPlannedNow = false, hasError = true) }
+                completed = true
+                logError("Failed to log planned entry from capture", e)
+            } finally {
+                if (!completed) {
+                    _uiState.update { it.copy(isLoggingPlannedNow = false) }
+                }
             }
         }
     }
@@ -191,27 +199,49 @@ class CaptureViewModel(
     }
 
     fun importFromPicker(uris: List<Uri>) {
-        val slots = _uiState.value.remainingSlots
-        if (slots <= 0 || uris.isEmpty() || _uiState.value.isProcessing) return
-        val toImport = uris.take(slots)
-
-        _uiState.update { it.copy(isProcessing = true, hasError = false) }
-        viewModelScope.launch {
-            val result = photoStore.importUris(toImport)
-            result.failures.forEach { logError("Failed to import selected photo", it) }
-            var overflow = emptyList<String>()
-            _uiState.update { state ->
-                val fit = fitPhotos(state.photoFileNames, result.fileNames, state.maxPhotos)
-                overflow = fit.overflow
-                state.copy(
-                    photoFileNames = state.photoFileNames + fit.accepted,
-                    isProcessing = false,
-                    hasError = result.failures.isNotEmpty()
-                )
+        if (uris.isEmpty()) return
+        var toImport: List<Uri> = emptyList()
+        _uiState.update { state ->
+            val slots = state.remainingSlots
+            if (slots <= 0 || state.isProcessing || state.isLoggingPlannedNow) {
+                state
+            } else {
+                toImport = uris.take(slots)
+                state.copy(isProcessing = true, hasError = false)
             }
-            persistPhotos()
-            if (overflow.isNotEmpty()) {
-                photoStore.deletePhotos(overflow)
+        }
+        if (toImport.isEmpty()) return
+
+        viewModelScope.launch {
+            var completed = false
+            try {
+                val result = photoStore.importUris(toImport)
+                result.failures.forEach { logError("Failed to import selected photo", it) }
+                var overflow = emptyList<String>()
+                _uiState.update { state ->
+                    val fit = fitPhotos(state.photoFileNames, result.fileNames, state.maxPhotos)
+                    overflow = fit.overflow
+                    state.copy(
+                        photoFileNames = state.photoFileNames + fit.accepted,
+                        isProcessing = false,
+                        hasError = result.failures.isNotEmpty()
+                    )
+                }
+                persistPhotos()
+                if (overflow.isNotEmpty()) {
+                    photoStore.deletePhotos(overflow)
+                }
+                completed = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logError("Failed to import selected photos", e)
+                _uiState.update { it.copy(isProcessing = false, hasError = true) }
+                completed = true
+            } finally {
+                if (!completed) {
+                    _uiState.update { it.copy(isProcessing = false) }
+                }
             }
         }
     }

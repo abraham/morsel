@@ -231,6 +231,41 @@ class CaptureViewModelTest {
         assertEquals(1, entryRepo.observeEntries().first().size)
     }
 
+    @Test
+    fun logPlannedEntryNow_preservesCapturedPhotosAndSetsErrorWhenLoggingFails() = runTest {
+        val photosDir = tempFolder.newFolder("planned_fail_photos")
+        val (plannedRepo, _) = createRepositories()
+        val planId = plannedRepo.createPlannedEntries(
+            dates = listOf(LocalDate.of(2026, 11, 22)),
+            slot = EntrySlot.LUNCH,
+            items = listOf(PlannedItemInput(ItemType.FOOD, "Avocado toast"))
+        ).plannedEntryIds.single()
+
+        val viewModel = CaptureViewModel(
+            photoStore = createPhotoStore(photosDir),
+            savedStateHandle = SavedStateHandle(),
+            plannedEntryId = planId,
+            returnToEditor = false,
+            plannedEntryRepository = plannedRepo,
+            zoneId = ZoneOffset.UTC,
+            logError = { _, _ -> }
+        )
+        advanceUntilIdle()
+        viewModel.importCapturedJpeg(byteArrayOf(1, 2, 3), rotationDegrees = 0)
+        advanceUntilIdle()
+        assertEquals(1, viewModel.uiState.value.photoFileNames.size)
+
+        // Delete the plan concurrently so logPlannedEntry throws NoSuchElementException.
+        plannedRepo.deletePlannedEntry(planId)
+        viewModel.logPlannedEntryNow()
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isLoggingPlannedNow)
+        assertTrue(viewModel.uiState.value.hasError)
+        assertEquals(1, viewModel.uiState.value.photoFileNames.size)
+        assertTrue("Captured photos should remain on disk", photosDir.listFiles().orEmpty().isNotEmpty())
+    }
+
     private fun createRepositories(): Pair<PlannedEntryRepository, EntryRepository> {
         val clock = MutableClock(Instant.parse("2026-11-22T08:15:00Z"), ZoneOffset.UTC)
         lateinit var plannedDaoRef: FakePlannedEntryDao

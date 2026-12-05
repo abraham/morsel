@@ -62,6 +62,7 @@ internal fun SyncSettingsDestination(
         onDismissWebDavDialog = viewModel::onDismissWebDavDialog,
         onDownloadPendingPhotosThenRekey = viewModel::onDownloadPendingPhotosThenRekey,
         onDismissManagementDialog = viewModel::onDismissManagementDialog,
+        onRetryLoad = viewModel::onRetryLoad,
         onNavigateBack = onNavigateBack
     )
 }

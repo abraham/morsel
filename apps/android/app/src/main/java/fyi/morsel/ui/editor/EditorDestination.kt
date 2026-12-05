@@ -155,7 +155,8 @@ internal fun EditorDestination(
             onDismissSuggestedItemType = { index -> viewModel.onDismissSuggestedItemType(itemIndex = index) },
             onUndoDescriptionReplace = viewModel::undoDescriptionReplace,
             onDismissDescriptionUndo = viewModel::dismissDescriptionUndo,
-            onLogPlannedNow = viewModel::logPlannedEntryNow
+            onLogPlannedNow = viewModel::logPlannedEntryNow,
+            onRetryLoad = viewModel::retryLoad
         )
     )
 

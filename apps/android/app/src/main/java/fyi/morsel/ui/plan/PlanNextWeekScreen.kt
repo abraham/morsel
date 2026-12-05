@@ -75,7 +75,9 @@ import fyi.morsel.data.autocomplete.FoodAutocompleteSuggestion
 import fyi.morsel.data.balance.MealBalanceParser
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.MaxContentWidth
+import fyi.morsel.ui.common.MorselDelayedLoadingIndicator
 import fyi.morsel.ui.common.MorselErrorBanner
+import fyi.morsel.ui.common.MorselLoadErrorState
 import fyi.morsel.ui.common.labelRes
 import fyi.morsel.ui.common.morselScaffoldWindowInsets
 import fyi.morsel.ui.log.isReducedMotionEnabled
@@ -101,6 +103,7 @@ data class PlanNextWeekCallbacks(
     val onSlotAutocompleteQueryChange: (String?, ItemType, EntrySlot) -> Unit = { _, _, _ -> },
     val onBuildAutocompleteInsert: (String, FoodAutocompleteSuggestion) -> String = { _, s -> s.insertText },
     val onSave: (openShoppingList: Boolean) -> Unit = {},
+    val onRetryLoad: () -> Unit = {},
     val onNavigateBack: () -> Unit = {}
 )
 
@@ -109,7 +112,7 @@ fun PlanNextWeekScreen(
     uiState: PlanNextWeekUiState,
     callbacks: PlanNextWeekCallbacks,
     modifier: Modifier = Modifier,
-    balanceParser: MealBalanceParser? = null,
+    balanceParser: MealBalanceParser? = uiState.balanceParser,
     showSaveAndShop: Boolean = false
 ) {
     val context = LocalContext.current
@@ -238,7 +241,14 @@ fun PlanNextWeekScreen(
         }
     ) { innerPadding ->
         if (uiState.isLoading) {
-            Box(
+            MorselDelayedLoadingIndicator(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            )
+        } else if (uiState.loadError) {
+            MorselLoadErrorState(
+                onRetry = callbacks.onRetryLoad,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)

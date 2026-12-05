@@ -131,7 +131,8 @@ internal fun MealsDestination(
             },
             onSelectLog = onNavigateToLog,
             onSelectShopping = if (canUseShopping) onNavigateToShoppingList else null,
-            onOpenSettings = onNavigateToSettings
+            onOpenSettings = onNavigateToSettings,
+            onRetryLoad = viewModel::retryLoad
         )
     )
 }

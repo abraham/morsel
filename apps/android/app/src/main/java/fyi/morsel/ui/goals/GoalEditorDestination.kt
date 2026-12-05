@@ -89,6 +89,7 @@ internal fun GoalEditorDestination(
             onTogglePauseResume = viewModel::togglePauseResume,
             onArchive = viewModel::archive,
             onDelete = viewModel::delete,
+            onRetryLoad = viewModel::retryLoad,
             onNavigateBack = onNavigateBack
         )
     )

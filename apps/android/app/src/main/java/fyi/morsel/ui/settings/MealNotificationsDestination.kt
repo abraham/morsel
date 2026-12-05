@@ -35,6 +35,7 @@ internal fun MealNotificationsDestination(dependencies: AppDependencies, onNavig
         onRefreshSystemState = viewModel::onSystemStateRefreshed,
         onOpenNotificationSettings = { openAppNotificationSettings(context) },
         onOpenExactAlarmSettings = { openExactAlarmSettings(context) },
+        onDismissActionError = viewModel::onDismissActionError,
         onNavigateBack = onNavigateBack
     )
 }

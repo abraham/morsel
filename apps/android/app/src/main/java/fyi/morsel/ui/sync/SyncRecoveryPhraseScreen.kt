@@ -50,6 +50,8 @@ import fyi.morsel.data.sync.SyncJoinMode
 import fyi.morsel.navigation.SyncRecoveryPhraseMode
 import fyi.morsel.ui.common.IncognitoTextInput
 import fyi.morsel.ui.common.MaxContentWidth
+import fyi.morsel.ui.common.MorselDelayedLoadingIndicator
+import fyi.morsel.ui.common.MorselLoadErrorState
 import fyi.morsel.ui.common.SecureScreenEffect
 import fyi.morsel.ui.common.morselScaffoldWindowInsets
 
@@ -73,7 +75,8 @@ fun SyncRecoveryPhraseScreen(
     onCancelRestore: () -> Unit,
     onDone: () -> Unit,
     onNavigateBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onRetryLoadWords: () -> Unit = {}
 ) {
     // Section 8.2: MUST enable FLAG_SECURE while mounted and restore prior window flags on disposal.
     SecureScreenEffect()
@@ -121,11 +124,17 @@ fun SyncRecoveryPhraseScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 when (uiState.step) {
-                    SyncRecoveryPhraseStep.VIEW_WORDS -> ViewWordsContent(
-                        words = uiState.words,
-                        onStartVerify3Words = onStartVerify3Words,
-                        onDone = onDone
-                    )
+                    SyncRecoveryPhraseStep.VIEW_WORDS -> when {
+                        uiState.isLoadingWords -> MorselDelayedLoadingIndicator()
+
+                        uiState.wordsLoadError -> MorselLoadErrorState(onRetry = onRetryLoadWords)
+
+                        else -> ViewWordsContent(
+                            words = uiState.words,
+                            onStartVerify3Words = onStartVerify3Words,
+                            onDone = onDone
+                        )
+                    }
 
                     SyncRecoveryPhraseStep.VERIFY_3_WORDS -> Verify3WordsContent(
                         uiState = uiState,

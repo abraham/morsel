@@ -32,16 +32,26 @@ import fyi.morsel.data.sync.SyncPauseReason
 import fyi.morsel.data.sync.SyncPreferences
 import fyi.morsel.data.sync.SyncPreferencesStore
 import java.time.Clock
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class SettingsUiState(
+    val isLoading: Boolean = false,
+    val loadError: Boolean = false,
     val enabledReminderCount: Int = 0,
     val notificationsBlocked: Boolean = false,
     val aiStatus: SettingsAiStatus = SettingsAiStatus.Checking,
@@ -71,70 +81,83 @@ class SettingsViewModel(
     private val syncPreferencesStore: SyncPreferencesStore = InMemorySyncPreferencesStore(),
     private val syncEngine: SyncEngine? = null,
     private val clock: Clock = Clock.systemUTC(),
-    private val artifactResolver: (NpuCapability.Supported) -> GemmaModelArtifact? = AiModelCatalog::findForCapability
+    private val artifactResolver: (NpuCapability.Supported) -> GemmaModelArtifact? = AiModelCatalog::findForCapability,
+    private val computationDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) : ViewModel() {
     private val notificationsAllowed = MutableStateFlow(initialNotificationsAllowed)
     private val npuCapability = MutableStateFlow<NpuCapability?>(null)
     private val fallbackDownloadState = MutableStateFlow<ModelDownloadState>(ModelDownloadState.Idle)
     private val fallbackSyncEngineStatus = MutableStateFlow<SyncEngineStatus>(SyncEngineStatus.Idle)
+    private val prefsLoaded = MutableStateFlow(false)
+    private val retryTrigger = MutableStateFlow(0L)
 
-    val uiState: StateFlow<SettingsUiState> = combine(
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val uiState: StateFlow<SettingsUiState> = retryTrigger.flatMapLatest {
         combine(
-            mealReminderStore.schedule,
-            notificationsAllowed,
-            aiPreferencesStore.preferences
-        ) { schedule, allowed, aiPrefs -> Triple(schedule, allowed, aiPrefs) },
-        downloader?.state ?: fallbackDownloadState,
-        npuCapability,
-        combine(
-            signalsPreferencesStore.preferences,
-            autocompletePreferencesStore.preferences,
-            mealBalancePreferencesStore.preferences,
-            locationPreferencesStore.settings,
             combine(
-                syncPreferencesStore.preferences,
-                syncEngine?.status ?: fallbackSyncEngineStatus
-            ) { syncPrefs, engineStatus -> syncPrefs to engineStatus }
-        ) { signalsPrefs, autocompletePrefs, balancePrefs, osmSettings, (syncPrefs, engineStatus) ->
-            SettingsPrefsBundle(signalsPrefs, autocompletePrefs, balancePrefs, osmSettings, syncPrefs, engineStatus)
-        },
-        combine(
-            goalRepository?.observeActiveGoalCount() ?: flowOf(0),
-            savedPlaceRepository?.observeSavedPlaces()?.map { it.size } ?: flowOf(0),
-            mealBalanceOverrideRepository?.observeOverrides()?.map { it.phraseOverrides.size } ?: flowOf(0)
-        ) { activeGoals, savedPlaces, personalRuleCount -> Triple(activeGoals, savedPlaces, personalRuleCount) }
-    ) {
-            (schedule, allowed, aiPrefs),
-            downloadState,
-            capability,
-            prefsBundle,
-            (activeGoalCount, savedPlaceCount, personalPlateRuleCount)
-        ->
-        SettingsUiState(
-            enabledReminderCount = schedule.enabledCount,
-            notificationsBlocked = !allowed,
-            aiStatus = resolveAiStatus(
-                capability = capability,
-                downloadState = downloadState,
-                aiPreferences = aiPrefs
-            ),
-            signalsActionCollectionEnabled = prefsBundle.signals.actionCollectionEnabled,
-            activeGoalCount = activeGoalCount,
-            bundledFoodSuggestionsEnabled = prefsBundle.autocomplete.bundledCatalogEnabled,
-            mealBalanceHighlightsEnabled = prefsBundle.mealBalance.highlightsEnabled,
-            personalPlateRuleCount = personalPlateRuleCount,
-            savedPlaceCount = savedPlaceCount,
-            locationsOfflineOnly = prefsBundle.osm.offlineOnly,
-            syncStatus = resolveSyncStatus(
-                syncPreferences = prefsBundle.sync,
-                engineStatus = prefsBundle.syncEngineStatus,
-                nowEpochMs = clock.millis()
+                mealReminderStore.schedule,
+                notificationsAllowed,
+                aiPreferencesStore.preferences,
+                prefsLoaded
+            ) { schedule, allowed, aiPrefs, loaded -> SettingsCoreBundle(schedule, allowed, aiPrefs, loaded) },
+            downloader?.state ?: fallbackDownloadState,
+            npuCapability,
+            combine(
+                signalsPreferencesStore.preferences,
+                autocompletePreferencesStore.preferences,
+                mealBalancePreferencesStore.preferences,
+                locationPreferencesStore.settings,
+                combine(
+                    syncPreferencesStore.preferences,
+                    syncEngine?.status ?: fallbackSyncEngineStatus
+                ) { syncPrefs, engineStatus -> syncPrefs to engineStatus }
+            ) { signalsPrefs, autocompletePrefs, balancePrefs, osmSettings, (syncPrefs, engineStatus) ->
+                SettingsPrefsBundle(signalsPrefs, autocompletePrefs, balancePrefs, osmSettings, syncPrefs, engineStatus)
+            },
+            combine(
+                goalRepository?.observeActiveGoalCount() ?: flowOf(0),
+                savedPlaceRepository?.observeSavedPlaces()?.map { it.size } ?: flowOf(0),
+                mealBalanceOverrideRepository?.observeOverrides()?.map { it.phraseOverrides.size } ?: flowOf(0)
+            ) { activeGoals, savedPlaces, personalRuleCount -> Triple(activeGoals, savedPlaces, personalRuleCount) }
+        ) {
+                core,
+                downloadState,
+                capability,
+                prefsBundle,
+                (activeGoalCount, savedPlaceCount, personalPlateRuleCount)
+            ->
+            SettingsUiState(
+                isLoading = !core.loaded,
+                loadError = false,
+                enabledReminderCount = core.schedule.enabledCount,
+                notificationsBlocked = !core.allowed,
+                aiStatus = resolveAiStatus(
+                    capability = capability,
+                    downloadState = downloadState,
+                    aiPreferences = core.aiPrefs
+                ),
+                signalsActionCollectionEnabled = prefsBundle.signals.actionCollectionEnabled,
+                activeGoalCount = activeGoalCount,
+                bundledFoodSuggestionsEnabled = prefsBundle.autocomplete.bundledCatalogEnabled,
+                mealBalanceHighlightsEnabled = prefsBundle.mealBalance.highlightsEnabled,
+                personalPlateRuleCount = personalPlateRuleCount,
+                savedPlaceCount = savedPlaceCount,
+                locationsOfflineOnly = prefsBundle.osm.offlineOnly,
+                syncStatus = resolveSyncStatus(
+                    syncPreferences = prefsBundle.sync,
+                    engineStatus = prefsBundle.syncEngineStatus,
+                    nowEpochMs = clock.millis()
+                )
             )
-        )
+        }.catch { e ->
+            if (e is CancellationException) throw e
+            emit(SettingsUiState(isLoading = false, loadError = true))
+        }
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
         initialValue = SettingsUiState(
+            isLoading = true,
             enabledReminderCount = mealReminderStore.schedule.value.enabledCount,
             notificationsBlocked = !initialNotificationsAllowed,
             aiStatus = SettingsAiStatus.Checking,
@@ -151,21 +174,55 @@ class SettingsViewModel(
     )
 
     init {
+        loadSettings()
+    }
+
+    fun onRetryLoad() {
+        prefsLoaded.value = false
+        retryTrigger.update { it + 1L }
+        loadSettings()
+    }
+
+    private fun loadSettings() {
         viewModelScope.launch {
-            mealReminderStore.getSchedule()
-            aiPreferencesStore.getPreferences()
-            signalsPreferencesStore.getPreferences()
-            autocompletePreferencesStore.getPreferences()
-            mealBalancePreferencesStore.getPreferences()
-            locationPreferencesStore.getSettings()
-            syncPreferencesStore.getPreferences()
-            val detected = npuCapabilityDetector.detect()
+            try {
+                mealReminderStore.getSchedule()
+                aiPreferencesStore.getPreferences()
+                signalsPreferencesStore.getPreferences()
+                autocompletePreferencesStore.getPreferences()
+                mealBalancePreferencesStore.getPreferences()
+                locationPreferencesStore.getSettings()
+                syncPreferencesStore.getPreferences()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Continue with cached/default preferences so Settings stays usable.
+            } finally {
+                prefsLoaded.value = true
+            }
+
+            val detected = try {
+                withContext(computationDispatcher) { npuCapabilityDetector.detect() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                NpuCapability.Unsupported(
+                    socModel = null,
+                    reason = fyi.morsel.data.ai.UnsupportedReason.UNSUPPORTED_SOC
+                )
+            }
             npuCapability.value = detected
             val artifact = (detected as? NpuCapability.Supported)?.let(artifactResolver)
             if (artifact != null && downloader != null) {
-                val current = downloader.state.value
-                if (current !is ModelDownloadState.Downloading && current !is ModelDownloadState.Verifying) {
-                    downloader.refreshInstalledState(artifact)
+                try {
+                    val current = downloader.state.value
+                    if (current !is ModelDownloadState.Downloading && current !is ModelDownloadState.Verifying) {
+                        downloader.refreshInstalledState(artifact)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Best-effort refresh; AI settings screen can refresh again on open.
                 }
             }
         }
@@ -279,6 +336,13 @@ class SettingsViewModel(
         }
     }
 }
+
+private data class SettingsCoreBundle(
+    val schedule: fyi.morsel.data.notifications.MealReminderSchedule,
+    val allowed: Boolean,
+    val aiPrefs: AiPreferences,
+    val loaded: Boolean
+)
 
 private data class SettingsPrefsBundle(
     val signals: fyi.morsel.data.signals.SignalsPreferences,

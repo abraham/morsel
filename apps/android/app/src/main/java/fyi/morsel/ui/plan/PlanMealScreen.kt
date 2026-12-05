@@ -60,7 +60,9 @@ import fyi.morsel.ui.balance.LiveMealBalancePreview
 import fyi.morsel.ui.balance.findParsedItem
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.MaxContentWidth
+import fyi.morsel.ui.common.MorselDelayedLoadingIndicator
 import fyi.morsel.ui.common.MorselErrorBanner
+import fyi.morsel.ui.common.MorselLoadErrorState
 import fyi.morsel.ui.common.morselScaffoldWindowInsets
 import fyi.morsel.ui.theme.MorselPreviewLightDark
 import java.time.DayOfWeek
@@ -95,7 +97,8 @@ data class PlanMealCallbacks(
     val onNavigateBack: () -> Unit = {},
     val onPlanNextWeek: (() -> Unit)? = null,
     val onParseWithGemma: () -> Unit = {},
-    val onCancelGemmaParse: () -> Unit = {}
+    val onCancelGemmaParse: () -> Unit = {},
+    val onRetryLoad: () -> Unit = {}
 )
 
 @Composable
@@ -153,7 +156,7 @@ fun PlanMealScreen(uiState: PlanMealUiState, callbacks: PlanMealCallbacks, modif
                     if (uiState.isEditMode) {
                         IconButton(
                             onClick = callbacks.onDelete,
-                            enabled = !uiState.isSaving && !uiState.isLoading
+                            enabled = !uiState.isSaving && !uiState.isLoading && !uiState.loadError
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Delete,
@@ -172,7 +175,14 @@ fun PlanMealScreen(uiState: PlanMealUiState, callbacks: PlanMealCallbacks, modif
         }
     ) { innerPadding ->
         if (uiState.isLoading) {
-            Box(
+            MorselDelayedLoadingIndicator(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            )
+        } else if (uiState.loadError) {
+            MorselLoadErrorState(
+                onRetry = callbacks.onRetryLoad,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)

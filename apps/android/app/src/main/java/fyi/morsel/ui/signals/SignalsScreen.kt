@@ -23,14 +23,19 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -72,6 +77,7 @@ import fyi.morsel.data.signals.WeekdayWeekendDrift
 import fyi.morsel.ui.common.MaxContentWidth
 import fyi.morsel.ui.common.MorselCard
 import fyi.morsel.ui.common.MorselEmptyState
+import fyi.morsel.ui.common.MorselLoadErrorState
 import fyi.morsel.ui.common.MorselSpacing
 import fyi.morsel.ui.common.morselScaffoldWindowInsets
 import fyi.morsel.ui.theme.MorselPreviewLightDark
@@ -84,6 +90,8 @@ data class SignalsCallbacks(
     val onActionCollectionChange: (Boolean) -> Unit = {},
     val onLateNightHourChange: (Int) -> Unit = {},
     val onClearRecordedActions: () -> Unit = {},
+    val onDismissActionError: () -> Unit = {},
+    val onRetryLoad: () -> Unit = {},
     val onOpenGoals: (() -> Unit)? = null,
     val onNavigateBack: () -> Unit = {}
 )
@@ -93,6 +101,17 @@ fun SignalsScreen(uiState: SignalsUiState, callbacks: SignalsCallbacks, modifier
     val context = LocalContext.current
     val locale = LocalLocale.current.platformLocale
     val is24Hour = DateFormat.is24HourFormat(context)
+    val snackbarHostState = remember { SnackbarHostState() }
+    val actionErrorMessage = stringResource(R.string.action_error_generic)
+
+    LaunchedEffect(uiState.actionError) {
+        if (!uiState.actionError) return@LaunchedEffect
+        snackbarHostState.showSnackbar(
+            message = actionErrorMessage,
+            duration = SnackbarDuration.Short
+        )
+        callbacks.onDismissActionError()
+    }
 
     var activeInfoTopicName by rememberSaveable { mutableStateOf<String?>(null) }
     var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
@@ -105,6 +124,7 @@ fun SignalsScreen(uiState: SignalsUiState, callbacks: SignalsCallbacks, modifier
     Scaffold(
         modifier = modifier.fillMaxSize(),
         contentWindowInsets = morselScaffoldWindowInsets(),
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
@@ -140,6 +160,15 @@ fun SignalsScreen(uiState: SignalsUiState, callbacks: SignalsCallbacks, modifier
     ) { innerPadding ->
         val snapshot = uiState.snapshot
         when {
+            uiState.loadError -> {
+                MorselLoadErrorState(
+                    onRetry = callbacks.onRetryLoad,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                )
+            }
+
             uiState.isLoading || snapshot == null -> {
                 Box(
                     modifier = Modifier

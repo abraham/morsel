@@ -22,6 +22,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fyi.morsel.R
+import fyi.morsel.ui.common.MorselDelayedLoadingIndicator
 import fyi.morsel.ui.common.morselScaffoldWindowInsets
 import fyi.morsel.ui.theme.MorselPreviewLightDark
 
@@ -30,7 +31,8 @@ fun FoodSuggestionsSettingsScreen(
     bundledFoodSuggestionsEnabled: Boolean,
     onBundledFoodSuggestionsChange: (Boolean) -> Unit,
     onNavigateBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isLoading: Boolean = false
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -60,6 +62,14 @@ fun FoodSuggestionsSettingsScreen(
             )
         }
     ) { innerPadding ->
+        if (isLoading) {
+            MorselDelayedLoadingIndicator(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            )
+            return@Scaffold
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()

@@ -68,6 +68,7 @@ import fyi.morsel.data.SavedPlace
 import fyi.morsel.data.osm.OsmPlace
 import fyi.morsel.ui.common.MaxContentWidth
 import fyi.morsel.ui.common.MorselCard
+import fyi.morsel.ui.common.MorselLoadErrorState
 import fyi.morsel.ui.common.MorselSectionHeader
 import fyi.morsel.ui.common.morselScaffoldWindowInsets
 import fyi.morsel.ui.location.CurrentLocationState
@@ -100,6 +101,8 @@ data class LocationsSettingsCallbacks(
     val onServerUrlInputChange: (String) -> Unit = {},
     val onSaveServerUrl: () -> Unit = {},
     val onResetServerUrl: () -> Unit = {},
+    val onDismissActionError: () -> Unit = {},
+    val onRetryLoad: () -> Unit = {},
     val onNavigateBack: () -> Unit = {}
 )
 
@@ -112,6 +115,7 @@ fun LocationsSettingsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val deletedMessage = stringResource(R.string.locations_deleted_snackbar)
     val undoLabel = stringResource(R.string.action_undo)
+    val actionErrorMessage = stringResource(R.string.action_error_generic)
 
     val starterLabels = listOf(
         stringResource(R.string.locations_starter_home),
@@ -138,6 +142,15 @@ fun LocationsSettingsScreen(
         }
     }
 
+    LaunchedEffect(uiState.actionError) {
+        if (!uiState.actionError) return@LaunchedEffect
+        snackbarHostState.showSnackbar(
+            message = actionErrorMessage,
+            duration = SnackbarDuration.Short
+        )
+        callbacks.onDismissActionError()
+    }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         contentWindowInsets = morselScaffoldWindowInsets(),
@@ -161,7 +174,7 @@ fun LocationsSettingsScreen(
         },
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         floatingActionButton = {
-            if (!uiState.isLoading) {
+            if (!uiState.isLoading && !uiState.loadError) {
                 ExtendedFloatingActionButton(
                     onClick = { callbacks.onOpenCreatePlace("") },
                     icon = { Icon(imageVector = Icons.Filled.Add, contentDescription = null) },
@@ -179,6 +192,15 @@ fun LocationsSettingsScreen(
             ) {
                 CircularProgressIndicator()
             }
+            return@Scaffold
+        }
+        if (uiState.loadError) {
+            MorselLoadErrorState(
+                onRetry = callbacks.onRetryLoad,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            )
             return@Scaffold
         }
 

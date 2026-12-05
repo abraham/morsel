@@ -65,6 +65,8 @@ internal fun GoalsDestination(
             onUndoDelete = viewModel::undoDelete,
             onDismissUndo = viewModel::dismissUndo,
             onDismissPinLimit = viewModel::dismissPinLimitMessage,
+            onDismissActionError = viewModel::dismissActionError,
+            onRetryLoad = viewModel::retryLoad,
             onNavigateBack = onNavigateBack
         )
     )

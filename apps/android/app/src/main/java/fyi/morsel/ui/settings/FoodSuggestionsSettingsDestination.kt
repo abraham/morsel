@@ -18,6 +18,7 @@ internal fun FoodSuggestionsSettingsDestination(dependencies: AppDependencies, o
     FoodSuggestionsSettingsScreen(
         bundledFoodSuggestionsEnabled = uiState.bundledFoodSuggestionsEnabled,
         onBundledFoodSuggestionsChange = viewModel::onBundledFoodSuggestionsChanged,
-        onNavigateBack = onNavigateBack
+        onNavigateBack = onNavigateBack,
+        isLoading = uiState.isLoading
     )
 }

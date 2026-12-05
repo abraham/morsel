@@ -37,6 +37,7 @@ data class PlanMealItemUiState(
 data class PlanMealUiState(
     val isEditMode: Boolean = false,
     val isLoading: Boolean = false,
+    val loadError: Boolean = false,
     val isSaving: Boolean = false,
     val today: LocalDate = LocalDate.EPOCH,
     val quickInputText: String = "",
@@ -71,6 +72,7 @@ data class PlanMealUiState(
 
     val canSave: Boolean
         get() = !isLoading &&
+            !loadError &&
             !isSaving &&
             items.isNotEmpty() &&
             items.all { it.description.trim().isNotEmpty() && !it.isOverLimit } &&

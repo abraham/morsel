@@ -10,15 +10,19 @@ import fyi.morsel.data.notifications.MealReminderScheduler
 import fyi.morsel.data.notifications.MealReminderSlot
 import fyi.morsel.data.notifications.MealReminderStore
 import java.time.LocalTime
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class MealNotificationsUiState(
+    val isLoading: Boolean = false,
+    val actionError: Boolean = false,
     val schedule: MealReminderSchedule = MealReminderSchedule.default(),
     val notificationsAllowed: Boolean = true,
     val exactAlarmsAllowed: Boolean = false,
@@ -29,6 +33,8 @@ data class MealNotificationsUiState(
 }
 
 private data class NotificationSystemState(
+    val isLoading: Boolean = true,
+    val actionError: Boolean = false,
     val notificationsAllowed: Boolean,
     val exactAlarmsAllowed: Boolean,
     val permissionDenied: Boolean = false
@@ -53,25 +59,52 @@ class MealNotificationsViewModel(
         systemState
     ) { schedule, system ->
         MealNotificationsUiState(
+            isLoading = system.isLoading,
+            actionError = system.actionError,
             schedule = schedule,
             notificationsAllowed = system.notificationsAllowed,
             exactAlarmsAllowed = system.exactAlarmsAllowed,
             permissionDenied = system.permissionDenied
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-        initialValue = MealNotificationsUiState(
-            schedule = store.schedule.value,
-            notificationsAllowed = initialNotificationsAllowed,
-            exactAlarmsAllowed = initialExactAlarmsAllowed
+    }
+        .catch { e ->
+            if (e is CancellationException) throw e
+            emit(
+                MealNotificationsUiState(
+                    isLoading = false,
+                    actionError = true,
+                    notificationsAllowed = initialNotificationsAllowed,
+                    exactAlarmsAllowed = initialExactAlarmsAllowed
+                )
+            )
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = MealNotificationsUiState(
+                isLoading = true,
+                schedule = store.schedule.value,
+                notificationsAllowed = initialNotificationsAllowed,
+                exactAlarmsAllowed = initialExactAlarmsAllowed
+            )
         )
-    )
 
     init {
         viewModelScope.launch {
-            store.getSchedule()
+            try {
+                store.getSchedule()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                systemState.update { it.copy(actionError = true) }
+            } finally {
+                systemState.update { it.copy(isLoading = false) }
+            }
         }
+    }
+
+    fun onDismissActionError() {
+        systemState.update { it.copy(actionError = false) }
     }
 
     /**
@@ -82,8 +115,14 @@ class MealNotificationsViewModel(
         if (!enabled) {
             if (pendingPermissionSlot == slot) pendingPermissionSlot = null
             viewModelScope.launch {
-                store.setEnabled(slot, false)
-                scheduler?.rescheduleSlot(slot)
+                try {
+                    store.setEnabled(slot, false)
+                    scheduler?.rescheduleSlot(slot)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    systemState.update { it.copy(actionError = true) }
+                }
             }
             return false
         }
@@ -95,8 +134,14 @@ class MealNotificationsViewModel(
 
         pendingPermissionSlot = null
         viewModelScope.launch {
-            store.setEnabled(slot, true)
-            scheduler?.rescheduleSlot(slot)
+            try {
+                store.setEnabled(slot, true)
+                scheduler?.rescheduleSlot(slot)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                systemState.update { it.copy(actionError = true) }
+            }
         }
         return false
     }
@@ -107,39 +152,59 @@ class MealNotificationsViewModel(
         systemState.update { state ->
             state.copy(
                 notificationsAllowed = notificationsAllowed,
-                permissionDenied = if (granted) false else true
+                permissionDenied = !granted
             )
         }
         if (granted && slot != null) {
             viewModelScope.launch {
-                store.setEnabled(slot, true)
-                scheduler?.rescheduleSlot(slot)
+                try {
+                    store.setEnabled(slot, true)
+                    scheduler?.rescheduleSlot(slot)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    systemState.update { it.copy(actionError = true) }
+                }
             }
         }
     }
 
     fun onChangeTime(slot: MealReminderSlot, time: LocalTime) {
         viewModelScope.launch {
-            val updated = store.setTime(slot, time)
-            if (updated.configFor(slot).enabled) {
-                scheduler?.rescheduleSlot(slot)
+            try {
+                val updated = store.setTime(slot, time)
+                if (updated.configFor(slot).enabled) {
+                    scheduler?.rescheduleSlot(slot)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                systemState.update { it.copy(actionError = true) }
             }
         }
     }
 
     fun onSystemStateRefreshed(notificationsAllowed: Boolean, exactAlarmsAllowed: Boolean) {
-        val previous = systemState.value
-        systemState.value = NotificationSystemState(
-            notificationsAllowed = notificationsAllowed,
-            exactAlarmsAllowed = exactAlarmsAllowed,
-            permissionDenied = if (notificationsAllowed) false else previous.permissionDenied
-        )
-        val changed = previous.notificationsAllowed != notificationsAllowed ||
-            previous.exactAlarmsAllowed != exactAlarmsAllowed
+        var changed = false
+        systemState.update { previous ->
+            changed = previous.notificationsAllowed != notificationsAllowed ||
+                previous.exactAlarmsAllowed != exactAlarmsAllowed
+            previous.copy(
+                notificationsAllowed = notificationsAllowed,
+                exactAlarmsAllowed = exactAlarmsAllowed,
+                permissionDenied = if (notificationsAllowed) false else previous.permissionDenied
+            )
+        }
         if (changed) {
             viewModelScope.launch {
-                if (store.getSchedule().enabledCount > 0) {
-                    scheduler?.rescheduleAll()
+                try {
+                    if (store.getSchedule().enabledCount > 0) {
+                        scheduler?.rescheduleAll()
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Best-effort reschedule on resume.
                 }
             }
         }

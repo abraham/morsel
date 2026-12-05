@@ -32,10 +32,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -51,6 +53,7 @@ sealed interface OnboardingEvent {
 }
 
 data class OnboardingUiState(
+    val isLoading: Boolean = false,
     val isReplay: Boolean = false,
     val isCompleting: Boolean = false,
     val mealBalanceHighlightsEnabled: Boolean = true,
@@ -66,6 +69,14 @@ data class OnboardingUiState(
     }
 }
 
+private data class OnboardingLocalState(
+    val isLoading: Boolean = true,
+    val isCompleting: Boolean = false,
+    val sampleSlotSummary: SlotBalanceSummary? = null,
+    val notificationPermissionDenied: Boolean = false,
+    val supportsOnDeviceAi: Boolean = false
+)
+
 class OnboardingViewModel(
     private val isReplay: Boolean,
     private val onboardingPreferencesStore: OnboardingPreferencesStore = InMemoryOnboardingPreferencesStore(),
@@ -80,16 +91,49 @@ class OnboardingViewModel(
     private val clock: Clock = Clock.systemUTC(),
     private val computationDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) : ViewModel() {
-    private val _uiState = MutableStateFlow(
+    private val localState = MutableStateFlow(OnboardingLocalState())
+
+    val uiState: StateFlow<OnboardingUiState> = combine(
+        localState,
+        mealBalancePreferencesStore.preferences,
+        mealReminderStore.schedule
+    ) { local, balancePrefs, schedule ->
         OnboardingUiState(
+            isLoading = local.isLoading,
             isReplay = isReplay,
-            mealBalanceHighlightsEnabled = mealBalancePreferencesStore.preferences.value.highlightsEnabled,
+            isCompleting = local.isCompleting,
+            mealBalanceHighlightsEnabled = balancePrefs.highlightsEnabled,
             sampleMealDescription = sampleMealDescription,
-            reminderSchedule = mealReminderStore.schedule.value,
+            sampleSlotSummary = local.sampleSlotSummary,
+            reminderSchedule = schedule,
+            notificationPermissionDenied = local.notificationPermissionDenied,
+            supportsOnDeviceAi = local.supportsOnDeviceAi,
             canCapturePhotos = canCapturePhotos
         )
-    )
-    val uiState: StateFlow<OnboardingUiState> = _uiState.asStateFlow()
+    }
+        .catch { e ->
+            if (e is CancellationException) throw e
+            emit(
+                OnboardingUiState(
+                    isLoading = false,
+                    isReplay = isReplay,
+                    sampleMealDescription = sampleMealDescription,
+                    canCapturePhotos = canCapturePhotos
+                )
+            )
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = OnboardingUiState(
+                isLoading = true,
+                isReplay = isReplay,
+                mealBalanceHighlightsEnabled = mealBalancePreferencesStore.preferences.value.highlightsEnabled,
+                sampleMealDescription = sampleMealDescription,
+                reminderSchedule = mealReminderStore.schedule.value,
+                canCapturePhotos = canCapturePhotos
+            )
+        )
 
     private val _events = Channel<OnboardingEvent>(Channel.BUFFERED)
     val events: Flow<OnboardingEvent> = _events.receiveAsFlow()
@@ -98,31 +142,21 @@ class OnboardingViewModel(
 
     init {
         viewModelScope.launch {
-            mealBalancePreferencesStore.getPreferences()
-            mealReminderStore.getSchedule()
-            mealBalanceEngine?.warmUp()
-            val parser = mealBalanceEngine?.parser?.value ?: MealBalanceParser()
-            val summary = withContext(computationDispatcher) {
-                val parsed = parser.parseItem(sampleMealDescription, ItemType.FOOD)
-                MealBalanceCalculator.evaluateSlot(EntrySlot.LUNCH, listOf(parsed))
-            }
-            _uiState.update { it.copy(sampleSlotSummary = summary) }
-        }
-
-        viewModelScope.launch {
-            combine(
-                mealBalancePreferencesStore.preferences,
-                mealReminderStore.schedule
-            ) { balancePrefs, schedule ->
-                balancePrefs to schedule
-            }.collect { (balancePrefs, schedule) ->
-                _uiState.update { state ->
-                    state.copy(
-                        mealBalanceHighlightsEnabled = balancePrefs.highlightsEnabled,
-                        reminderSchedule = schedule
-                    )
+            val summary = try {
+                mealBalancePreferencesStore.getPreferences()
+                mealReminderStore.getSchedule()
+                mealBalanceEngine?.warmUp()
+                val parser = mealBalanceEngine?.parser?.value ?: MealBalanceParser()
+                withContext(computationDispatcher) {
+                    val parsed = parser.parseItem(sampleMealDescription, ItemType.FOOD)
+                    MealBalanceCalculator.evaluateSlot(EntrySlot.LUNCH, listOf(parsed))
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
             }
+            localState.update { it.copy(isLoading = false, sampleSlotSummary = summary) }
         }
 
         val detector = npuCapabilityDetector
@@ -135,14 +169,20 @@ class OnboardingViewModel(
                 } catch (_: Exception) {
                     false
                 }
-                _uiState.update { it.copy(supportsOnDeviceAi = supported) }
+                localState.update { it.copy(supportsOnDeviceAi = supported) }
             }
         }
     }
 
     fun onToggleMealBalanceHighlights(enabled: Boolean) {
         viewModelScope.launch {
-            mealBalancePreferencesStore.setHighlightsEnabled(enabled)
+            try {
+                mealBalancePreferencesStore.setHighlightsEnabled(enabled)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Best-effort preference update during onboarding.
+            }
         }
     }
 
@@ -157,11 +197,17 @@ class OnboardingViewModel(
         }
         pendingPermissionSlot = null
         if (enabled) {
-            _uiState.update { it.copy(notificationPermissionDenied = false) }
+            localState.update { it.copy(notificationPermissionDenied = false) }
         }
         viewModelScope.launch {
-            mealReminderStore.setEnabled(slot, enabled)
-            mealReminderScheduler?.rescheduleAll()
+            try {
+                mealReminderStore.setEnabled(slot, enabled)
+                mealReminderScheduler?.rescheduleAll()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Best-effort reminder update during onboarding.
+            }
         }
         return false
     }
@@ -170,28 +216,40 @@ class OnboardingViewModel(
         val pendingSlot = pendingPermissionSlot
         pendingPermissionSlot = null
         if (granted && pendingSlot != null) {
-            _uiState.update { it.copy(notificationPermissionDenied = false) }
+            localState.update { it.copy(notificationPermissionDenied = false) }
             viewModelScope.launch {
-                mealReminderStore.setEnabled(pendingSlot, true)
-                mealReminderScheduler?.rescheduleAll()
+                try {
+                    mealReminderStore.setEnabled(pendingSlot, true)
+                    mealReminderScheduler?.rescheduleAll()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Best-effort reminder update during onboarding.
+                }
             }
         } else if (!granted) {
-            _uiState.update { it.copy(notificationPermissionDenied = true) }
+            localState.update { it.copy(notificationPermissionDenied = true) }
         }
     }
 
     fun onSetReminderTime(slot: MealReminderSlot, time: LocalTime) {
         viewModelScope.launch {
-            mealReminderStore.setTime(slot, time)
-            if (mealReminderStore.getSchedule().configFor(slot).enabled) {
-                mealReminderScheduler?.rescheduleAll()
+            try {
+                mealReminderStore.setTime(slot, time)
+                if (mealReminderStore.getSchedule().configFor(slot).enabled) {
+                    mealReminderScheduler?.rescheduleAll()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Best-effort reminder update during onboarding.
             }
         }
     }
 
     fun completeOnboarding(action: OnboardingFinishAction) {
         var started = false
-        _uiState.update { state ->
+        localState.update { state ->
             if (state.isCompleting) {
                 state
             } else {
@@ -224,13 +282,15 @@ class OnboardingViewModel(
                 sent = true
             } finally {
                 if (!sent) {
-                    _uiState.update { it.copy(isCompleting = false) }
+                    localState.update { it.copy(isCompleting = false) }
                 }
             }
         }
     }
 
     companion object {
+        private const val STOP_TIMEOUT_MILLIS = 5_000L
+
         val ONBOARDING_REMINDER_SLOTS: List<MealReminderSlot> = listOf(
             MealReminderSlot.BREAKFAST,
             MealReminderSlot.LUNCH,

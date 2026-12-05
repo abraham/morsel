@@ -21,12 +21,16 @@ import fyi.morsel.data.shopping.ShoppingListRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -43,18 +47,12 @@ class MealsViewModel(
     private val sheetDraftFlow = MutableStateFlow<SavedMealSheetDraft?>(null)
     private val isSavingSheetFlow = MutableStateFlow(false)
     private val pendingUndoFlow = MutableStateFlow<PendingMealUndo?>(null)
-
-    private val _uiState = MutableStateFlow(MealsUiState())
-    val uiState: StateFlow<MealsUiState> = _uiState.asStateFlow()
+    private val retryTrigger = MutableStateFlow(0L)
 
     private var nextUndoToken = 1L
 
-    init {
-        viewModelScope.launch {
-            mealBalancePreferencesStore.getPreferences()
-            mealBalanceEngine?.warmUp()
-        }
-
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val uiState: StateFlow<MealsUiState> = retryTrigger.flatMapLatest {
         val shoppingCountFlow = shoppingListRepository?.observeUncheckedCount() ?: flowOf(0)
         val parserFlow = mealBalanceEngine?.parser ?: flowOf(null)
 
@@ -74,22 +72,42 @@ class MealsViewModel(
             projectMealsState(core, shoppingCount, parser)
         }.flowOn(computationDispatcher)
 
+        combine(
+            coreFlow,
+            sheetDraftFlow,
+            isSavingSheetFlow,
+            pendingUndoFlow
+        ) { projected, draft, saving, undo ->
+            projected.copy(
+                sheetDraft = draft,
+                isSavingSheet = saving,
+                pendingUndo = undo
+            )
+        }.catch { e ->
+            if (e is CancellationException) throw e
+            emit(MealsUiState(isLoading = false, loadError = true))
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        initialValue = MealsUiState(isLoading = true)
+    )
+
+    init {
         viewModelScope.launch {
-            combine(
-                coreFlow,
-                sheetDraftFlow,
-                isSavingSheetFlow,
-                pendingUndoFlow
-            ) { projected, draft, saving, undo ->
-                projected.copy(
-                    sheetDraft = draft,
-                    isSavingSheet = saving,
-                    pendingUndo = undo
-                )
-            }.collect { state ->
-                _uiState.value = state
+            try {
+                mealBalancePreferencesStore.getPreferences()
+                mealBalanceEngine?.warmUp()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Best-effort balance warm-up; meals list still works without highlights.
             }
         }
+    }
+
+    fun retryLoad() {
+        retryTrigger.update { it + 1L }
     }
 
     fun onFilterChange(filter: MealsFilter) {
@@ -192,16 +210,26 @@ class MealsViewModel(
         val draft = sheetDraftFlow.value ?: return
         val trimmedDesc = draft.description.trim()
         if (trimmedDesc.isEmpty()) {
-            sheetDraftFlow.value = draft.copy(error = SavedMealSheetError.EMPTY_DESCRIPTION)
+            sheetDraftFlow.update { it?.copy(error = SavedMealSheetError.EMPTY_DESCRIPTION) }
             return
         }
         val hasName = draft.name.trim().isNotEmpty()
         if (!draft.isExistingSavedMeal && !draft.isFavorite && !hasName) {
-            sheetDraftFlow.value = draft.copy(error = SavedMealSheetError.NEED_NAME_OR_FAVORITE)
+            sheetDraftFlow.update { it?.copy(error = SavedMealSheetError.NEED_NAME_OR_FAVORITE) }
             return
         }
 
-        isSavingSheetFlow.value = true
+        var started = false
+        isSavingSheetFlow.update { saving ->
+            if (saving) {
+                true
+            } else {
+                started = true
+                true
+            }
+        }
+        if (!started) return
+
         viewModelScope.launch {
             try {
                 when (
@@ -232,7 +260,7 @@ class MealsViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                sheetDraftFlow.value = draft.copy(error = SavedMealSheetError.EMPTY_DESCRIPTION)
+                sheetDraftFlow.update { it?.copy(error = SavedMealSheetError.SAVE_FAILED) }
             } finally {
                 isSavingSheetFlow.value = false
             }
@@ -241,7 +269,17 @@ class MealsViewModel(
 
     fun onRemoveSavedMeal() {
         val mealId = sheetDraftFlow.value?.savedMealId ?: return
-        isSavingSheetFlow.value = true
+        var started = false
+        isSavingSheetFlow.update { saving ->
+            if (saving) {
+                true
+            } else {
+                started = true
+                true
+            }
+        }
+        if (!started) return
+
         viewModelScope.launch {
             try {
                 val removed = savedMealRepository.deleteSavedMealReturning(mealId)
@@ -255,6 +293,8 @@ class MealsViewModel(
                 }
             } catch (e: CancellationException) {
                 throw e
+            } catch (_: Exception) {
+                sheetDraftFlow.update { it?.copy(error = SavedMealSheetError.DELETE_FAILED) }
             } finally {
                 isSavingSheetFlow.value = false
             }
@@ -339,6 +379,8 @@ class MealsViewModel(
     )
 
     companion object {
+        private const val STOP_TIMEOUT_MILLIS = 5_000L
+
         fun factory(
             savedMealRepository: SavedMealRepository,
             shoppingListRepository: ShoppingListRepository? = null,

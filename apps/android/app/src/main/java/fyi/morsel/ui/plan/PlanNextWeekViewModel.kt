@@ -31,6 +31,7 @@ import fyi.morsel.data.balance.InMemoryMealBalancePreferencesStore
 import fyi.morsel.data.balance.MealBalanceCalculator
 import fyi.morsel.data.balance.MealBalanceEngine
 import fyi.morsel.data.balance.MealBalanceOverrideRepository
+import fyi.morsel.data.balance.MealBalanceParser
 import fyi.morsel.data.balance.MealBalancePreferencesStore
 import fyi.morsel.data.balance.SlotBalanceSummary
 import fyi.morsel.data.balance.StoredMealBalanceOverrides
@@ -55,6 +56,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -77,6 +79,7 @@ enum class PlanNextWeekError {
 
 data class PlanNextWeekUiState(
     val isLoading: Boolean = true,
+    val loadError: Boolean = false,
     val isSaving: Boolean = false,
     val today: LocalDate = LocalDate.EPOCH,
     val firstDayOfWeek: DayOfWeek = DayOfWeek.SUNDAY,
@@ -98,6 +101,7 @@ data class PlanNextWeekUiState(
     val recentSuggestions: List<RecentMealSuggestion> = emptyList(),
     val autocompleteSuggestions: List<FoodAutocompleteSuggestion> = emptyList(),
     val balanceHighlightsEnabled: Boolean = true,
+    val balanceParser: MealBalanceParser? = null,
     val dayBalances: Map<LocalDate, DayBalanceSummary> = emptyMap(),
     val slotBalances: Map<WeekSlotKey, SlotBalanceSummary> = emptyMap(),
     val hasAnyPreviousWeekHistory: Boolean = true,
@@ -107,7 +111,7 @@ data class PlanNextWeekUiState(
         get() = draft.editablePopulatedSlots.size
 
     val canSave: Boolean
-        get() = !isLoading && !isSaving && hasUnsavedChanges
+        get() = !isLoading && !loadError && !isSaving && hasUnsavedChanges
 
     fun defaultTimeFor(slot: EntrySlot): LocalTime = slotReminderTimes[slot] ?: slot.defaultTime
 }
@@ -397,16 +401,23 @@ class PlanNextWeekViewModel(
         }
 
     fun save(openShoppingList: Boolean = false) {
-        val state = _uiState.value
-        if (!state.canSave) return
+        var snapshot: PlanNextWeekUiState? = null
+        _uiState.update { current ->
+            val editableDays = current.draft.days.filter { it.isEditable }
+            if (!current.canSave || editableDays.isEmpty()) {
+                current
+            } else {
+                snapshot = current
+                current.copy(isSaving = true, actionError = null, swapOrigin = null)
+            }
+        }
+        val state = snapshot ?: return
 
         val editableDays = state.draft.days.filter { it.isEditable }
-        if (editableDays.isEmpty()) return
         val startDate = editableDays.first().date
         val endDate = editableDays.last().date
         val entriesToSave = state.draft.editablePopulatedSlots
 
-        _uiState.update { it.copy(isSaving = true, actionError = null, swapOrigin = null) }
         viewModelScope.launch {
             try {
                 val result = plannedEntryRepository.replaceWeekPlan(
@@ -424,19 +435,34 @@ class PlanNextWeekViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                _uiState.update { it.copy(isSaving = false, actionError = PlanNextWeekError.SaveFailed) }
+                _uiState.update { it.copy(actionError = PlanNextWeekError.SaveFailed) }
+            } finally {
+                _uiState.update { it.copy(isSaving = false) }
             }
         }
+    }
+
+    fun retryLoad() {
+        val current = _uiState.value
+        if (!current.loadError) return
+        _uiState.update { it.copy(isLoading = true, loadError = false) }
+        loadInitialData(targetWeekStart = current.targetWeekStart, sourceWeeksBack = current.sourceWeeksBack)
     }
 
     private fun loadInitialData(targetWeekStart: LocalDate, sourceWeeksBack: Int?) {
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
-            val schedule = mealReminderStore.getSchedule()
-            val reminderTimes = EntrySlot.entries.associateWith { slot ->
-                schedule.configFor(
-                    fyi.morsel.data.notifications.MealReminderSlot.fromEntrySlot(slot)
-                ).time
+            val reminderTimes = try {
+                val schedule = mealReminderStore.getSchedule()
+                EntrySlot.entries.associateWith { slot ->
+                    schedule.configFor(
+                        fyi.morsel.data.notifications.MealReminderSlot.fromEntrySlot(slot)
+                    ).time
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyMap()
             }
             val rawRecent = try {
                 plannedEntryRepository.getRecentMealSuggestions(zoneId = zoneId)
@@ -461,14 +487,22 @@ class PlanNextWeekViewModel(
             val queryStartDate = currentWeekStart.minusWeeks(2)
             val queryEndDate = maxWeekStart.plusDays(6)
 
-            val entries = entryRepository.observeEntriesInDateRange(queryStartDate, queryEndDate).first()
-            val plans = plannedEntryRepository.observePlannedEntriesInDateRange(queryStartDate, queryEndDate).first()
+            val (entries, plans) = try {
+                entryRepository.observeEntriesInDateRange(queryStartDate, queryEndDate).first() to
+                    plannedEntryRepository.observePlannedEntriesInDateRange(queryStartDate, queryEndDate).first()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _uiState.update { it.copy(isLoading = false, loadError = true) }
+                return@launch
+            }
 
             cachedLoggedEntries = entries
             cachedPlannedEntries = plans
 
             _uiState.update { state ->
                 state.copy(
+                    loadError = false,
                     slotReminderTimes = reminderTimes,
                     recentSuggestions = recent
                 )
@@ -578,9 +612,14 @@ class PlanNextWeekViewModel(
     private fun observeAutocomplete() {
         val repo = foodAutocompleteRepository ?: return
         viewModelScope.launch {
-            repo.observeSuggestionsFor(autocompleteQuery).collect { suggestions ->
-                _uiState.update { it.copy(autocompleteSuggestions = suggestions) }
-            }
+            repo.observeSuggestionsFor(autocompleteQuery)
+                .catch { e ->
+                    if (e is CancellationException) throw e
+                    emit(emptyList())
+                }
+                .collect { suggestions ->
+                    _uiState.update { it.copy(autocompleteSuggestions = suggestions) }
+                }
         }
     }
 
@@ -588,8 +627,14 @@ class PlanNextWeekViewModel(
         val engine = mealBalanceEngine ?: return
         balanceJob?.cancel()
         balanceJob = viewModelScope.launch {
-            mealBalancePreferencesStore.getPreferences()
-            engine.warmUp()
+            try {
+                mealBalancePreferencesStore.getPreferences()
+                engine.warmUp()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Best-effort warm-up; live balance remains optional.
+            }
             combine(
                 currentDraftFlow.debounce(LIVE_BALANCE_DEBOUNCE_MS),
                 mealBalancePreferencesStore.preferences,
@@ -597,10 +642,11 @@ class PlanNextWeekViewModel(
                 mealBalanceOverrideRepository?.observeOverrides() ?: flowOf(StoredMealBalanceOverrides())
             ) { draft, prefs, parser, storedOverrides ->
                 if (!prefs.highlightsEnabled || draft == null) {
-                    Triple(
-                        prefs.highlightsEnabled,
-                        emptyMap<LocalDate, DayBalanceSummary>(),
-                        emptyMap<WeekSlotKey, SlotBalanceSummary>()
+                    BalanceProjection(
+                        enabled = prefs.highlightsEnabled,
+                        parser = parser,
+                        dayBalances = emptyMap(),
+                        slotBalances = emptyMap()
                     )
                 } else {
                     val overrides = storedOverrides.forLoggedItems(emptyMap())
@@ -627,22 +673,39 @@ class PlanNextWeekViewModel(
                             dayBalances[day.date] = MealBalanceCalculator.evaluateDaySlots(day.date, daySlots)
                         }
                     }
-                    Triple(true, dayBalances, slotBalances)
+                    BalanceProjection(
+                        enabled = true,
+                        parser = parser,
+                        dayBalances = dayBalances,
+                        slotBalances = slotBalances
+                    )
                 }
             }
                 .distinctUntilChanged()
                 .flowOn(computationDispatcher)
-                .collect { (enabled, dayBalances, slotBalances) ->
+                .catch { e ->
+                    if (e is CancellationException) throw e
+                    emit(BalanceProjection(enabled = false, parser = null, emptyMap(), emptyMap()))
+                }
+                .collect { projection ->
                     _uiState.update { state ->
                         state.copy(
-                            balanceHighlightsEnabled = enabled,
-                            dayBalances = dayBalances,
-                            slotBalances = slotBalances
+                            balanceHighlightsEnabled = projection.enabled,
+                            balanceParser = projection.parser,
+                            dayBalances = projection.dayBalances,
+                            slotBalances = projection.slotBalances
                         )
                     }
                 }
         }
     }
+
+    private data class BalanceProjection(
+        val enabled: Boolean,
+        val parser: MealBalanceParser?,
+        val dayBalances: Map<LocalDate, DayBalanceSummary>,
+        val slotBalances: Map<WeekSlotKey, SlotBalanceSummary>
+    )
 
     private data class SlotSignature(val items: List<PlannedItemInput>, val plannedTime: LocalTime?)
 

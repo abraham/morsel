@@ -16,17 +16,12 @@ import fyi.morsel.data.RecentMealSuggestion
 import fyi.morsel.data.ai.MealPlanAiParseResult
 import fyi.morsel.data.ai.MealPlanAiParser
 import fyi.morsel.data.autocomplete.ActiveClauseParser
-import fyi.morsel.data.autocomplete.FoodAutocompleteQueryContext
 import fyi.morsel.data.autocomplete.FoodAutocompleteRepository
-import fyi.morsel.data.autocomplete.FoodAutocompleteRequest
 import fyi.morsel.data.autocomplete.FoodAutocompleteSuggestion
-import fyi.morsel.data.autocomplete.FoodAutocompleteSurface
 import fyi.morsel.data.balance.InMemoryMealBalancePreferencesStore
-import fyi.morsel.data.balance.MealBalanceCalculator
 import fyi.morsel.data.balance.MealBalanceEngine
 import fyi.morsel.data.balance.MealBalanceOverrideRepository
 import fyi.morsel.data.balance.MealBalancePreferencesStore
-import fyi.morsel.data.balance.StoredMealBalanceOverrides
 import fyi.morsel.data.meals.SavedMealQuickPickRanker
 import fyi.morsel.data.meals.SavedMealRepository
 import fyi.morsel.data.notifications.InMemoryMealReminderStore
@@ -42,20 +37,13 @@ import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -82,6 +70,7 @@ class PlanMealViewModel(
     private var slotManuallyChanged = initialSlot != null
     private var slotReminderTimes: Map<EntrySlot, LocalTime> = emptyMap()
     private var editBaseline: PlanMealEditBaseline? = null
+    private var loadJob: Job? = null
     private var gemmaParseJob: Job? = null
 
     private val initialToday: LocalDate = clock.instant().atZone(zoneId).toLocalDate()
@@ -111,103 +100,51 @@ class PlanMealViewModel(
     private val focusedItemIndex = MutableStateFlow<Int?>(null)
     private val suppressedAutocomplete = MutableStateFlow<Pair<Int, String>?>(null)
 
+    private val assistCoordinator = PlanMealAssistCoordinator(
+        foodAutocompleteRepository = foodAutocompleteRepository,
+        mealBalanceEngine = mealBalanceEngine,
+        mealBalancePreferencesStore = mealBalancePreferencesStore,
+        mealBalanceOverrideRepository = mealBalanceOverrideRepository,
+        scope = viewModelScope,
+        uiStateFlow = _uiState,
+        focusedItemIndex = focusedItemIndex,
+        suppressedAutocomplete = suppressedAutocomplete,
+        updateState = { transform -> _uiState.update(transform) },
+        computationDispatcher = computationDispatcher
+    )
+
     init {
         loadInitialData()
-        observeAutocomplete()
-        observeLiveMealBalance()
+        assistCoordinator.startAll()
     }
 
-    @OptIn(FlowPreview::class)
-    private fun observeLiveMealBalance() {
-        val engine = mealBalanceEngine ?: return
-        viewModelScope.launch {
-            mealBalancePreferencesStore.getPreferences()
-            engine.warmUp()
-        }
-        viewModelScope.launch {
-            combine(
-                _uiState.map { state ->
-                    Triple(
-                        state.slot,
-                        state.items.map { it.itemType to it.description },
-                        state.isLoading
-                    )
-                }.distinctUntilChanged().debounce(LIVE_BALANCE_DEBOUNCE_MS),
-                mealBalancePreferencesStore.preferences,
-                engine.parser,
-                mealBalanceOverrideRepository?.observeOverrides() ?: flowOf(StoredMealBalanceOverrides())
-            ) { (slot, items, isLoading), prefs, parser, storedOverrides ->
-                if (!prefs.highlightsEnabled || isLoading || items.all { it.second.isBlank() }) {
-                    null
-                } else {
-                    val overrides = storedOverrides.phraseOnly()
-                    val parsed = items
-                        .filter { it.second.isNotBlank() }
-                        .map { (type, description) ->
-                            parser.parseItem(description = description, itemType = type, overrides = overrides)
-                        }
-                    MealBalanceCalculator.evaluateSlot(slot = slot, parsedItems = parsed)
-                }
-            }
-                .flowOn(computationDispatcher)
-                .collect { summary ->
-                    _uiState.update { state ->
-                        if (state.liveBalanceSummary == summary) state else state.copy(liveBalanceSummary = summary)
-                    }
-                }
-        }
-    }
-
-    private fun observeAutocomplete() {
-        val repo = foodAutocompleteRepository ?: return
-        viewModelScope.launch {
-            val requestFlow = combine(
-                _uiState.map { state -> Triple(state.items, state.slot, state.isSaving || state.isLoading) }
-                    .distinctUntilChanged(),
-                focusedItemIndex,
-                suppressedAutocomplete
-            ) { (items, slot, disabled), focusedIndex, suppressed ->
-                val item = if (disabled || focusedIndex == null) null else items.getOrNull(focusedIndex)
-                if (item == null ||
-                    item.description.isBlank() ||
-                    (suppressed != null && suppressed == (focusedIndex to item.description))
-                ) {
-                    null
-                } else {
-                    FoodAutocompleteRequest(
-                        query = item.description,
-                        context = FoodAutocompleteQueryContext(
-                            itemType = item.itemType,
-                            slot = slot,
-                            surface = FoodAutocompleteSurface.MEAL_PLAN,
-                            limit = FoodAutocompleteQueryContext.DEFAULT_LIMIT
-                        )
-                    )
-                }
-            }
-
-            repo.observeSuggestionsFor(requestFlow).collect { suggestions ->
-                val activeIndex = if (suggestions.isEmpty()) null else focusedItemIndex.value
-                _uiState.update { state ->
-                    if (state.autocompleteItemIndex == activeIndex && state.autocompleteSuggestions == suggestions) {
-                        state
-                    } else {
-                        state.copy(
-                            autocompleteItemIndex = activeIndex,
-                            autocompleteSuggestions = suggestions
-                        )
-                    }
-                }
-            }
-        }
+    fun retryLoad() {
+        if (!_uiState.value.loadError) return
+        _uiState.update { it.copy(isLoading = plannedEntryId != null, loadError = false) }
+        loadInitialData()
     }
 
     private fun loadInitialData() {
-        viewModelScope.launch {
-            val schedule = mealReminderStore.getSchedule()
-            slotReminderTimes = schedule.reminders.associate { it.slot.toEntrySlot() to it.time }
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
+            val schedule = try {
+                mealReminderStore.getSchedule()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            if (schedule != null) {
+                slotReminderTimes = schedule.reminders.associate { it.slot.toEntrySlot() to it.time }
+            }
 
-            val rawRecent = plannedEntryRepository.getRecentMealSuggestions(zoneId = zoneId)
+            val rawRecent = try {
+                plannedEntryRepository.getRecentMealSuggestions(zoneId = zoneId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
             val savedSummaries = try {
                 savedMealRepository?.observeMealSummaries()?.first().orEmpty()
             } catch (e: CancellationException) {
@@ -250,8 +187,16 @@ class PlanMealViewModel(
             }
 
             if (plannedEntryId != null) {
-                val existing = plannedEntryRepository.getPlannedEntry(plannedEntryId)
+                val existing = try {
+                    plannedEntryRepository.getPlannedEntry(plannedEntryId)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    _uiState.update { it.copy(isLoading = false, loadError = true) }
+                    return@launch
+                }
                 if (existing == null) {
+                    _uiState.update { it.copy(isLoading = false, loadError = false) }
                     _events.send(PlanMealEvent.NotFound)
                     return@launch
                 }
@@ -275,6 +220,7 @@ class PlanMealViewModel(
                 _uiState.update { state ->
                     state.copy(
                         isLoading = false,
+                        loadError = false,
                         items = loadedItems,
                         activeItemIndex = 0,
                         recentSuggestions = recent,
@@ -382,7 +328,8 @@ class PlanMealViewModel(
 
         gemmaParseJob?.cancel()
         _uiState.update { it.copy(isParsingWithGemma = true, gemmaParseError = false, actionError = null) }
-        gemmaParseJob = viewModelScope.launch {
+        var job: Job? = null
+        job = viewModelScope.launch {
             try {
                 when (val result = parser.parse(query, now)) {
                     is MealPlanAiParseResult.Success -> applyParsedDraft(result.draft)
@@ -400,9 +347,13 @@ class PlanMealViewModel(
             } catch (_: Exception) {
                 _uiState.update { it.copy(isParsingWithGemma = false, gemmaParseError = true) }
             } finally {
-                _uiState.update { it.copy(isParsingWithGemma = false) }
+                if (gemmaParseJob === job) {
+                    gemmaParseJob = null
+                    _uiState.update { it.copy(isParsingWithGemma = false) }
+                }
             }
         }
+        gemmaParseJob = job
     }
 
     fun cancelGemmaParse() {
@@ -686,13 +637,20 @@ class PlanMealViewModel(
     }
 
     fun save() {
-        val current = _uiState.value
-        if (!current.canSave) return
+        var snapshot: PlanMealUiState? = null
+        _uiState.update { state ->
+            if (!state.canSave) {
+                state
+            } else {
+                snapshot = state
+                state.copy(isSaving = true, actionError = null)
+            }
+        }
+        val current = snapshot ?: return
 
         val itemInputs = current.items.map { item ->
             PlannedItemInput(type = item.itemType, description = item.description.trim())
         }
-        _uiState.update { it.copy(isSaving = true, actionError = null) }
 
         viewModelScope.launch {
             try {
@@ -722,15 +680,25 @@ class PlanMealViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                _uiState.update { it.copy(isSaving = false, actionError = PlanMealActionError.SaveFailed) }
+                _uiState.update { it.copy(actionError = PlanMealActionError.SaveFailed) }
+            } finally {
+                _uiState.update { it.copy(isSaving = false) }
             }
         }
     }
 
     fun delete() {
         val targetId = plannedEntryId ?: return
-        if (_uiState.value.isSaving || _uiState.value.isLoading) return
-        _uiState.update { it.copy(isSaving = true, actionError = null) }
+        var started = false
+        _uiState.update { state ->
+            if (state.isSaving || state.isLoading || state.loadError) {
+                state
+            } else {
+                started = true
+                state.copy(isSaving = true, actionError = null)
+            }
+        }
+        if (!started) return
 
         viewModelScope.launch {
             try {
@@ -743,7 +711,9 @@ class PlanMealViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                _uiState.update { it.copy(isSaving = false, actionError = PlanMealActionError.DeleteFailed) }
+                _uiState.update { it.copy(actionError = PlanMealActionError.DeleteFailed) }
+            } finally {
+                _uiState.update { it.copy(isSaving = false) }
             }
         }
     }
@@ -796,8 +766,6 @@ class PlanMealViewModel(
         PlanScheduleResolver.hasUnsavedChanges(state, editBaseline)
 
     companion object {
-        private const val LIVE_BALANCE_DEBOUNCE_MS = 100L
-
         fun factory(
             plannedEntryId: Long?,
             initialDate: LocalDate?,
