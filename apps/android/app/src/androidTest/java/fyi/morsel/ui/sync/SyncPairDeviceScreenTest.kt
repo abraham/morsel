@@ -122,4 +122,21 @@ class SyncPairDeviceScreenTest {
         }
         assertFalse("Expected FLAG_SECURE to be cleared on disposal", hasFlagSecure)
     }
+
+    @Test
+    fun qrCameraUnavailableCard_displaysFallbackCopyAndRetriesOnTap() {
+        var retries = 0
+
+        composeRule.setContent {
+            MorselTheme(dynamicColor = false) {
+                QrCameraUnavailableCard(onRetry = { retries += 1 })
+            }
+        }
+
+        composeRule.onNodeWithText(
+            "Couldn’t open the camera on this device. Try again or use your 24-word recovery phrase instead."
+        ).assertIsDisplayed()
+        composeRule.onNodeWithText("Try again").assertIsDisplayed().performClick()
+        assertEquals(1, retries)
+    }
 }
