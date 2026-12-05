@@ -45,7 +45,6 @@ internal fun PlanNextWeekDestination(
         )
     )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val balanceParser = dependencies.mealBalanceEngine?.parser?.collectAsStateWithLifecycle()?.value
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
@@ -71,7 +70,6 @@ internal fun PlanNextWeekDestination(
 
     PlanNextWeekScreen(
         uiState = uiState,
-        balanceParser = balanceParser,
         showSaveAndShop = dependencies.shoppingListRepository != null,
         callbacks = PlanNextWeekCallbacks(
             onStepTargetWeek = viewModel::onStepTargetWeek,
@@ -87,6 +85,7 @@ internal fun PlanNextWeekDestination(
             onSlotAutocompleteQueryChange = viewModel::onSlotAutocompleteQueryChange,
             onBuildAutocompleteInsert = viewModel::buildAutocompleteInsertText,
             onSave = viewModel::save,
+            onRetryLoad = viewModel::retryLoad,
             onNavigateBack = onNavigateBack
         )
     )

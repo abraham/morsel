@@ -31,6 +31,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -46,6 +47,8 @@ private data class SignalsTimeContext(val zoneId: ZoneId, val locale: Locale, va
  */
 data class SignalsUiState(
     val isLoading: Boolean = true,
+    val loadError: Boolean = false,
+    val actionError: Boolean = false,
     val preferences: SignalsPreferences = SignalsPreferences(),
     val snapshot: SignalsSnapshot? = null,
     val goalsSummary: GoalsSummarySnapshot? = null,
@@ -71,13 +74,16 @@ class SignalsViewModel(
     private val prefsLoaded = MutableStateFlow(false)
     private val timeContext = MutableStateFlow(SignalsTimeContext(initialZoneId, initialLocale, revision = 0L))
     private val isClearingActions = MutableStateFlow(false)
+    private val actionError = MutableStateFlow(false)
+    private val retryTrigger = MutableStateFlow(0L)
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val uiState: StateFlow<SignalsUiState> = combine(
         prefsLoaded,
         signalsPreferencesStore.preferences,
-        timeContext
-    ) { loaded, prefs, time ->
+        timeContext,
+        retryTrigger
+    ) { loaded, prefs, time, _ ->
         Triple(loaded, prefs, time)
     }.flatMapLatest { (loaded, prefs, time) ->
         if (!loaded) {
@@ -113,13 +119,13 @@ class SignalsViewModel(
             },
             combine(savedPlacesFlow, balanceFlow) { places, balance -> places to balance },
             mealReminderStore.schedule,
-            isClearingActions
+            combine(isClearingActions, actionError) { clearing, err -> clearing to err }
         ) {
                 (entries, hasAnyEver),
                 (events, activeGoals, plannedEntries),
                 (savedPlaces, balancePair),
                 reminderSchedule,
-                clearing
+                (clearing, hasActionError)
             ->
             val (balanceParser, storedOverrides) = balancePair
             val loggedOverrides = storedOverrides.forLoggedItems(
@@ -151,13 +157,20 @@ class SignalsViewModel(
             )
             SignalsUiState(
                 isLoading = false,
+                loadError = false,
+                actionError = hasActionError,
                 preferences = prefs,
                 snapshot = snapshot,
                 goalsSummary = goalsSummary,
                 hasAnyEntriesEver = hasAnyEver,
                 isClearingActions = clearing
             )
-        }.flowOn(computationDispatcher)
+        }
+            .flowOn(computationDispatcher)
+            .catch { e ->
+                if (e is CancellationException) throw e
+                emit(SignalsUiState(isLoading = false, loadError = true, preferences = prefs))
+            }
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
@@ -168,43 +181,91 @@ class SignalsViewModel(
     )
 
     init {
+        warmUpPreferences()
+    }
+
+    fun retryLoad() {
+        retryTrigger.update { it + 1L }
+        if (!prefsLoaded.value) {
+            warmUpPreferences()
+        }
+    }
+
+    fun dismissActionError() {
+        actionError.value = false
+    }
+
+    private fun warmUpPreferences() {
         viewModelScope.launch {
-            signalsPreferencesStore.getPreferences()
-            mealReminderStore.getSchedule()
-            mealBalanceEngine?.warmUp()
-            prefsLoaded.value = true
+            try {
+                signalsPreferencesStore.getPreferences()
+                mealReminderStore.getSchedule()
+                mealBalanceEngine?.warmUp()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Fall back to default preferences so Signals never stalls on initial loading.
+            } finally {
+                prefsLoaded.value = true
+            }
         }
     }
 
     fun selectWindowDays(windowDays: Int) {
         viewModelScope.launch {
-            signalsPreferencesStore.setSelectedWindowDays(windowDays)
+            try {
+                signalsPreferencesStore.setSelectedWindowDays(windowDays)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                actionError.value = true
+            }
         }
     }
 
     fun setActionCollectionEnabled(enabled: Boolean) {
         viewModelScope.launch {
-            signalsPreferencesStore.setActionCollectionEnabled(enabled)
+            try {
+                signalsPreferencesStore.setActionCollectionEnabled(enabled)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                actionError.value = true
+            }
         }
     }
 
     fun setLateNightHour(hour: Int) {
         viewModelScope.launch {
-            signalsPreferencesStore.setLateNightHour(hour)
+            try {
+                signalsPreferencesStore.setLateNightHour(hour)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                actionError.value = true
+            }
         }
     }
 
     fun clearRecordedActions() {
         val repo = signalEventRepository ?: return
-        if (isClearingActions.value) return
-        isClearingActions.value = true
+        var started = false
+        isClearingActions.update { clearing ->
+            if (clearing) {
+                true
+            } else {
+                started = true
+                true
+            }
+        }
+        if (!started) return
         viewModelScope.launch {
             try {
                 repo.clearAll()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                // Best-effort clear; keep UI responsive if storage is unavailable.
+                actionError.value = true
             } finally {
                 isClearingActions.value = false
             }

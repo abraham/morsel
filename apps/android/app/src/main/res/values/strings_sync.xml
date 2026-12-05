@@ -114,6 +114,7 @@
     <string name="sync_pair_no_camera_body">This device doesn’t have a camera. Use your 24-word recovery phrase instead.</string>
     <string name="sync_pair_camera_permission_body">Camera permission is needed to scan a pairing QR code.</string>
     <string name="sync_pair_camera_permission_action">Allow camera</string>
+    <string name="sync_pair_camera_unavailable_body">Couldn’t open the camera on this device. Try again or use your 24-word recovery phrase instead.</string>
     <string name="sync_pair_password_prompt_title">Enter WebDAV password</string>
     <string name="sync_pair_password_prompt_body">Enter this device’s WebDAV password or app token for %1$s (%2$s).</string>
     <string name="sync_pair_continue_action">Continue</string>
@@ -163,6 +164,7 @@
     <string name="sync_photo_download_action">Download photo</string>
     <string name="sync_photo_downloading">Downloading…</string>
     <string name="sync_photo_unavailable">Photo unavailable</string>
+    <string name="sync_photo_download_failed">Couldn’t download photo. Please try again.</string>
     <string name="sync_photo_pending_cd">Synced photo waiting to download</string>
     <string name="sync_photo_unavailable_cd">Synced photo unavailable</string>
     <plurals name="editor_photos_synced_limit_notice">

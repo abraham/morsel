@@ -66,9 +66,11 @@ import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.DayHeaderLabel
 import fyi.morsel.ui.common.IncognitoTextInput
 import fyi.morsel.ui.common.MaxContentWidth
+import fyi.morsel.ui.common.MorselDelayedLoadingIndicator
 import fyi.morsel.ui.common.MorselEmptyState
 import fyi.morsel.ui.common.MorselFloatingTab
 import fyi.morsel.ui.common.MorselFloatingToolbar
+import fyi.morsel.ui.common.MorselLoadErrorState
 import fyi.morsel.ui.common.labelRes
 import fyi.morsel.ui.common.morselScaffoldWindowInsets
 import fyi.morsel.ui.common.rememberSyncedTextFieldState
@@ -103,7 +105,8 @@ data class MealsCallbacks(
     val onLogFood: () -> Unit = {},
     val onSelectLog: () -> Unit = {},
     val onSelectShopping: (() -> Unit)? = null,
-    val onOpenSettings: (() -> Unit)? = null
+    val onOpenSettings: (() -> Unit)? = null,
+    val onRetryLoad: () -> Unit = {}
 )
 
 @Composable
@@ -215,7 +218,23 @@ fun MealsScreen(
                 }
 
                 when {
-                    uiState.isLoading -> Unit
+                    uiState.isLoading -> {
+                        MorselDelayedLoadingIndicator(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                        )
+                    }
+
+                    uiState.loadError -> {
+                        MorselLoadErrorState(
+                            onRetry = callbacks.onRetryLoad,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .padding(bottom = 88.dp)
+                        )
+                    }
 
                     uiState.totalMealCount == 0 -> {
                         MorselEmptyState(

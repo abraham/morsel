@@ -18,17 +18,12 @@ import fyi.morsel.data.Preparation
 import fyi.morsel.data.ai.AiPreferencesStore
 import fyi.morsel.data.ai.PhotoAnalyzer
 import fyi.morsel.data.autocomplete.ActiveClauseParser
-import fyi.morsel.data.autocomplete.FoodAutocompleteQueryContext
 import fyi.morsel.data.autocomplete.FoodAutocompleteRepository
-import fyi.morsel.data.autocomplete.FoodAutocompleteRequest
 import fyi.morsel.data.autocomplete.FoodAutocompleteSuggestion
-import fyi.morsel.data.autocomplete.FoodAutocompleteSurface
 import fyi.morsel.data.balance.InMemoryMealBalancePreferencesStore
-import fyi.morsel.data.balance.MealBalanceCalculator
 import fyi.morsel.data.balance.MealBalanceEngine
 import fyi.morsel.data.balance.MealBalanceOverrideRepository
 import fyi.morsel.data.balance.MealBalancePreferencesStore
-import fyi.morsel.data.balance.StoredMealBalanceOverrides
 import fyi.morsel.data.meals.SavedMeal
 import fyi.morsel.data.meals.SavedMealRepository
 import fyi.morsel.data.photo.PhotoStore
@@ -43,20 +38,15 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -101,6 +91,7 @@ class EditorViewModel(
 
     private var activePlannedEntryId: Long? = null
     private var nextLocalItemId = 0
+    private var loadJob: Job? = null
     private var baseline: EditorBaseline = EditorBaseline(
         slot = initialSlot,
         consumedAt = clock.instant().truncatedTo(ChronoUnit.MILLIS),
@@ -242,6 +233,18 @@ class EditorViewModel(
     )
 
     init {
+        startInitialLoad()
+        photoAnalysisCoordinator.initialize()
+        savedMealsCoordinator.startAll()
+    }
+
+    fun retryLoad() {
+        if (!_uiState.value.loadError) return
+        _uiState.update { it.copy(isLoading = true, loadError = false) }
+        startInitialLoad()
+    }
+
+    private fun startInitialLoad() {
         if (entryId != null) {
             launchLoad { loader.loadEntry(entryId, drainPendingCameraAdditions()) }
         } else if (shouldLoadPlannedEntry && plannedEntryId != null) {
@@ -251,8 +254,6 @@ class EditorViewModel(
         } else {
             savedMealsCoordinator.applyInitialPrefill(savedMealId, prefillDescription, initialSlot, prefillPreparation)
         }
-        photoAnalysisCoordinator.initialize()
-        savedMealsCoordinator.startAll()
     }
 
     fun onItemFocusChanged(itemIndex: Int, focused: Boolean) {
@@ -504,20 +505,38 @@ class EditorViewModel(
 
     fun importPhotosFromPicker(uris: List<Uri>, itemIndex: Int = 0) {
         val store = photoStore ?: return
-        val target = _uiState.value.items.getOrNull(itemIndex) ?: return
-        val slots = target.remainingPhotoSlots
-        if (slots <= 0 || uris.isEmpty() || _uiState.value.isImportingPhoto) return
-        val toImport = uris.take(slots)
+        if (uris.isEmpty()) return
+        var toImport: List<Uri> = emptyList()
+        _uiState.update { state ->
+            val target = state.items.getOrNull(itemIndex) ?: return@update state
+            val slots = target.remainingPhotoSlots
+            if (slots <= 0 || state.isImportingPhoto) return@update state
+            toImport = uris.take(slots)
+            state.copy(isImportingPhoto = true, photoImportError = false)
+        }
+        if (toImport.isEmpty()) return
 
-        _uiState.update { it.copy(isImportingPhoto = true, photoImportError = false) }
         viewModelScope.launch {
-            val result = store.importUris(toImport)
-            addPhotos(
-                fileNames = result.fileNames,
-                itemIndex = itemIndex,
-                importFailed = result.failures.isNotEmpty(),
-                finishesPickerImport = true
-            )
+            var completed = false
+            try {
+                val result = store.importUris(toImport)
+                addPhotos(
+                    fileNames = result.fileNames,
+                    itemIndex = itemIndex,
+                    importFailed = result.failures.isNotEmpty(),
+                    finishesPickerImport = true
+                )
+                completed = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _uiState.update { it.copy(isImportingPhoto = false, photoImportError = true) }
+                completed = true
+            } finally {
+                if (!completed) {
+                    _uiState.update { it.copy(isImportingPhoto = false) }
+                }
+            }
         }
     }
 
@@ -724,10 +743,19 @@ class EditorViewModel(
     }
 
     private fun launchLoad(block: suspend () -> EditorLoadResult) {
-        viewModelScope.launch {
-            when (val result = block()) {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
+            val result = try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _uiState.update { it.copy(isLoading = false, loadError = true) }
+                return@launch
+            }
+            when (result) {
                 EditorLoadResult.EntryNotFound -> {
-                    _uiState.update { it.copy(isLoading = false) }
+                    _uiState.update { it.copy(isLoading = false, loadError = false) }
                     _events.send(EditorEvent.NotFound)
                 }
 
@@ -739,16 +767,22 @@ class EditorViewModel(
                         loader.applyPendingCameraAdditions(result.uiState.items, lateAdditions)
                     } else {
                         result.uiState.items
+                    }.map { item ->
+                        item.copy(canAnalyzePhotos = photoAnalysisCoordinator.canAnalyze(item.photoFileNames))
                     }
-                    _uiState.value = result.uiState.copy(
-                        items = finalItems,
-                        hasUnsavedChanges = hasChanges(
-                            slot = result.uiState.slot,
-                            consumedAt = result.uiState.consumedAt,
-                            location = result.uiState.location,
-                            items = finalItems
+                    _uiState.update { current ->
+                        result.uiState.copy(
+                            loadError = false,
+                            items = finalItems,
+                            quickPickSavedMeals = current.quickPickSavedMeals,
+                            hasUnsavedChanges = hasChanges(
+                                slot = result.uiState.slot,
+                                consumedAt = result.uiState.consumedAt,
+                                location = result.uiState.location,
+                                items = finalItems
+                            )
                         )
-                    )
+                    }
                     if (result.shouldPersistDraft || lateAdditions.isNotEmpty()) {
                         persistDraft()
                     }
@@ -802,8 +836,6 @@ class EditorViewModel(
     }
 
     companion object {
-        private const val LIVE_BALANCE_DEBOUNCE_MS = 100L
-
         fun factory(
             entryId: Long?,
             initialItemType: ItemType = ItemType.FOOD,

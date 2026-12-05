@@ -132,6 +132,8 @@ internal fun SavedMealSheet(
                 val messageRes = when (error) {
                     SavedMealSheetError.EMPTY_DESCRIPTION -> R.string.meals_sheet_error_empty_description
                     SavedMealSheetError.NEED_NAME_OR_FAVORITE -> R.string.meals_sheet_error_need_name_or_favorite
+                    SavedMealSheetError.SAVE_FAILED -> R.string.meals_sheet_error_save_failed
+                    SavedMealSheetError.DELETE_FAILED -> R.string.meals_sheet_error_delete_failed
                 }
                 MorselErrorBanner(message = stringResource(messageRes))
             }

@@ -22,6 +22,9 @@ import fyi.morsel.data.sync.SyncWebDavCredentials
 import fyi.morsel.navigation.SyncPairMode
 import java.io.IOException
 import java.net.URI
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +32,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class SyncPairStep {
     SHOW_QR,
@@ -77,7 +81,8 @@ class SyncPairDeviceViewModel(
     private val storageFactory: (SyncWebDavCredentials) -> SyncStorage,
     private val syncEngine: SyncEngine?,
     private val syncScheduler: SyncScheduler?,
-    private val hasExistingUserData: suspend () -> Boolean = { false }
+    private val hasExistingUserData: suspend () -> Boolean = { false },
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -88,6 +93,7 @@ class SyncPairDeviceViewModel(
     )
     val uiState: StateFlow<SyncPairUiState> = _uiState.asStateFlow()
 
+    private var qrJob: Job? = null
     private var countdownJob: Job? = null
     private var pendingPayload: SyncPairingPayload? = null
 
@@ -165,26 +171,40 @@ class SyncPairDeviceViewModel(
 
     fun onConfirmJoin() {
         val payload = pendingPayload ?: return
-        val snapshot = _uiState.value
-        if (snapshot.isBusy) return
         val engine = syncEngine
         if (engine == null) {
             _uiState.update { it.copy(error = SyncPairError.JOIN_FAILED) }
             return
         }
+        var snapshot: SyncPairUiState? = null
+        _uiState.update { current ->
+            if (current.isBusy) return@update current
+            val resolvedMode = if (current.hasExistingLocalData) current.selectedJoinMode else SyncJoinMode.REPLACE
+            if (resolvedMode == SyncJoinMode.CANCEL) {
+                snapshot = current
+                return@update current
+            }
+            snapshot = current
+            current.copy(isBusy = true, error = null)
+        }
+        val activeSnapshot = snapshot ?: return
 
-        val joinMode = if (snapshot.hasExistingLocalData) snapshot.selectedJoinMode else SyncJoinMode.REPLACE
+        val joinMode = if (activeSnapshot.hasExistingLocalData) {
+            activeSnapshot.selectedJoinMode
+        } else {
+            SyncJoinMode.REPLACE
+        }
         if (joinMode == SyncJoinMode.CANCEL) {
             clearPendingPayload()
             _uiState.update { it.copy(step = SyncPairStep.SCAN_QR, passwordInput = "", error = null) }
             return
         }
 
-        _uiState.update { it.copy(isBusy = true, error = null) }
         viewModelScope.launch {
+            var completed = false
             val pwdChars = payload.passwordOrTokenCopy()
             val password = try {
-                if (pwdChars != null && pwdChars.isNotEmpty()) String(pwdChars) else snapshot.passwordInput
+                if (pwdChars != null && pwdChars.isNotEmpty()) String(pwdChars) else activeSnapshot.passwordInput
             } finally {
                 pwdChars?.fill('\u0000')
             }
@@ -224,9 +244,18 @@ class SyncPairDeviceViewModel(
                             _uiState.update { it.copy(isBusy = false, error = SyncPairError.JOIN_FAILED) }
                         }
                     }
+                    completed = true
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _uiState.update { it.copy(isBusy = false, error = SyncPairError.JOIN_FAILED) }
+                completed = true
             } finally {
                 keyCopy.fill(0)
+                if (!completed) {
+                    _uiState.update { it.copy(isBusy = false) }
+                }
             }
         }
     }
@@ -244,52 +273,72 @@ class SyncPairDeviceViewModel(
     }
 
     private fun generateAndShowQr(includePassword: Boolean) {
+        qrJob?.cancel()
         countdownJob?.cancel()
-        val matrix = runCatching {
-            keyManager?.withBundle { bundle ->
-                SyncPairingPayload.fromSecretBundle(bundle, includePassword = includePassword).use { payload ->
-                    SyncQrCodec.encodeMatrix(payload.encodeUri())
-                }
-            }
-        }.getOrNull()
-
-        if (matrix == null) {
-            _uiState.update {
-                it.copy(
-                    step = SyncPairStep.QR_HIDDEN,
-                    qrMatrix = null,
-                    remainingSeconds = 0,
-                    includePasswordInQr = includePassword
-                )
-            }
-            return
-        }
-
         _uiState.update {
             it.copy(
                 step = SyncPairStep.SHOW_QR,
-                qrMatrix = matrix,
-                remainingSeconds = AUTO_HIDE_SECONDS,
+                qrMatrix = null,
                 includePasswordInQr = includePassword,
+                isBusy = true,
                 error = null
             )
         }
+        qrJob = viewModelScope.launch {
+            val matrix = withContext(ioDispatcher) {
+                try {
+                    keyManager?.withBundle { bundle ->
+                        SyncPairingPayload.fromSecretBundle(bundle, includePassword = includePassword).use { payload ->
+                            SyncQrCodec.encodeMatrix(payload.encodeUri())
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+            }
 
-        countdownJob = viewModelScope.launch {
-            var remaining = AUTO_HIDE_SECONDS
-            while (remaining > 0) {
-                delay(1_000L)
-                remaining -= 1
-                if (remaining > 0) {
-                    _uiState.update { it.copy(remainingSeconds = remaining) }
-                } else {
-                    // Section 3.1 step 1: clear QR from screen and memory after 120 s.
-                    _uiState.update {
-                        it.copy(
-                            step = SyncPairStep.QR_HIDDEN,
-                            qrMatrix = null,
-                            remainingSeconds = 0
-                        )
+            if (matrix == null) {
+                _uiState.update {
+                    it.copy(
+                        step = SyncPairStep.QR_HIDDEN,
+                        qrMatrix = null,
+                        remainingSeconds = 0,
+                        includePasswordInQr = includePassword,
+                        isBusy = false
+                    )
+                }
+                return@launch
+            }
+
+            _uiState.update {
+                it.copy(
+                    step = SyncPairStep.SHOW_QR,
+                    qrMatrix = matrix,
+                    remainingSeconds = AUTO_HIDE_SECONDS,
+                    includePasswordInQr = includePassword,
+                    isBusy = false,
+                    error = null
+                )
+            }
+
+            countdownJob = viewModelScope.launch {
+                var remaining = AUTO_HIDE_SECONDS
+                while (remaining > 0) {
+                    delay(1_000L)
+                    remaining -= 1
+                    if (remaining > 0) {
+                        _uiState.update { it.copy(remainingSeconds = remaining) }
+                    } else {
+                        // Section 3.1 step 1: clear QR from screen and memory after 120 s.
+                        _uiState.update {
+                            it.copy(
+                                step = SyncPairStep.QR_HIDDEN,
+                                qrMatrix = null,
+                                remainingSeconds = 0
+                            )
+                        }
                     }
                 }
             }
@@ -297,16 +346,25 @@ class SyncPairDeviceViewModel(
     }
 
     private fun verifyScannedVault(payload: SyncPairingPayload, host: String, password: String) {
+        var started = false
         _uiState.update {
-            it.copy(
-                isBusy = true,
-                scannedHost = host,
-                scannedUsername = payload.username,
-                scannedVaultIdPrefix = payload.vaultId.take(8),
-                error = null
-            )
+            if (it.isBusy) {
+                it
+            } else {
+                started = true
+                it.copy(
+                    isBusy = true,
+                    scannedHost = host,
+                    scannedUsername = payload.username,
+                    scannedVaultIdPrefix = payload.vaultId.take(8),
+                    error = null
+                )
+            }
         }
+        if (!started) return
+
         viewModelScope.launch {
+            var completed = false
             val keyCopy = payload.vaultKeyCopy()
             try {
                 SyncWebDavCredentials.fromStrings(payload.baseUrl, payload.username, password).use { creds ->
@@ -319,6 +377,7 @@ class SyncPairDeviceViewModel(
                                 SyncPairError.JOIN_FAILED
                             }
                             _uiState.update { it.copy(isBusy = false, error = err) }
+                            completed = true
                             return@launch
                         }
 
@@ -329,22 +388,26 @@ class SyncPairDeviceViewModel(
                         storage.get(SyncStoragePaths.VAULT_POINTER_PATH)
                     } catch (_: IOException) {
                         _uiState.update { it.copy(isBusy = false, error = SyncPairError.JOIN_FAILED) }
+                        completed = true
                         return@launch
                     }
                     if (pointerBytes == null) {
                         _uiState.update { it.copy(isBusy = false, error = SyncPairError.VAULT_NOT_FOUND) }
+                        completed = true
                         return@launch
                     }
                     val pointer = try {
                         SyncVaultPointer.fromCanonicalBytes(pointerBytes)
                     } catch (_: IllegalArgumentException) {
                         _uiState.update { it.copy(isBusy = false, error = SyncPairError.WRONG_KEY) }
+                        completed = true
                         return@launch
                     }
                     if (pointer.vaultId != payload.vaultId ||
                         !SyncKeyHierarchy.verifyVaultPointerMac(pointer.vaultId, keyCopy, pointer.mac)
                     ) {
                         _uiState.update { it.copy(isBusy = false, error = SyncPairError.WRONG_KEY) }
+                        completed = true
                         return@launch
                     }
 
@@ -360,9 +423,18 @@ class SyncPairDeviceViewModel(
                             error = null
                         )
                     }
+                    completed = true
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _uiState.update { it.copy(isBusy = false, error = SyncPairError.JOIN_FAILED) }
+                completed = true
             } finally {
                 keyCopy.fill(0)
+                if (!completed) {
+                    _uiState.update { it.copy(isBusy = false) }
+                }
             }
         }
     }
@@ -373,6 +445,8 @@ class SyncPairDeviceViewModel(
     }
 
     public override fun onCleared() {
+        qrJob?.cancel()
+        qrJob = null
         countdownJob?.cancel()
         countdownJob = null
         clearPendingPayload()

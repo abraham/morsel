@@ -46,6 +46,8 @@
     <string name="meals_sheet_action_remove">Remove saved meal</string>
     <string name="meals_sheet_error_empty_description">Enter a food description to save this meal.</string>
     <string name="meals_sheet_error_need_name_or_favorite">Add a name or mark as favorite to save this meal.</string>
+    <string name="meals_sheet_error_save_failed">Couldn’t save meal. Please try again.</string>
+    <string name="meals_sheet_error_delete_failed">Couldn’t remove saved meal. Please try again.</string>
     <string name="meals_quick_pick_heading">Saved meals</string>
     <string name="meals_quick_pick_favorite_cd">Favorite meal: %1$s</string>
     <string name="meals_quick_pick_named_cd">Saved meal: %1$s</string>

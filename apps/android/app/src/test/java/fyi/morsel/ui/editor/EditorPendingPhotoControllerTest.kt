@@ -75,5 +75,44 @@ class EditorPendingPhotoControllerTest {
         advanceUntilIdle()
         assertEquals(listOf("u-unavailable"), deletedUuids)
         assertEquals(listOf("u-transient"), state.value.items.single().pendingPhotos.map { it.uuid })
+        assertTrue(state.value.photoImportError)
+    }
+
+    @Test
+    fun onDownloadPendingPhoto_deduplicatesInFlightAndRecoversFromException() = runTest {
+        val state = MutableStateFlow(
+            EditorUiState(
+                isEditMode = true,
+                isLoading = false,
+                consumedAt = now,
+                items = listOf(
+                    EditorItemUiState(
+                        localId = 1,
+                        description = "Ramen",
+                        pendingPhotos = listOf(EditorPendingPhoto(uuid = "u-boom", blobId = "b1"))
+                    )
+                )
+            )
+        )
+        var calls = 0
+        val controller = EditorPendingPhotoController(
+            scope = this,
+            downloadPhotoNow = {
+                calls += 1
+                throw java.io.IOException("network down")
+            },
+            deletePendingPhoto = {},
+            canAnalyzePhotos = { it.isNotEmpty() },
+            currentState = { state.value },
+            updateState = { transform -> state.update(transform) }
+        )
+
+        controller.onDownloadPendingPhoto(0, "u-boom")
+        controller.onDownloadPendingPhoto(0, "u-boom")
+        advanceUntilIdle()
+
+        assertEquals(1, calls)
+        assertEquals(PendingPhotoUiStatus.PENDING, state.value.items.single().pendingPhotos.single().status)
+        assertTrue(state.value.photoImportError)
     }
 }

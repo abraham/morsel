@@ -55,10 +55,11 @@ import fyi.morsel.data.balance.ParsedItemBalance
 import fyi.morsel.data.balance.PlateCategory
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.MaxContentWidth
+import fyi.morsel.ui.common.MorselDelayedLoadingIndicator
 import fyi.morsel.ui.common.MorselFloatingTab
 import fyi.morsel.ui.common.MorselFloatingToolbar
+import fyi.morsel.ui.common.MorselLoadErrorState
 import fyi.morsel.ui.common.MorselSpacing
-import fyi.morsel.ui.common.PendingPhotoUiStatus
 import fyi.morsel.ui.common.morselScaffoldWindowInsets
 import fyi.morsel.ui.theme.MorselPreview
 import fyi.morsel.ui.theme.MorselPreviewLightDark
@@ -85,8 +86,8 @@ data class LogCallbacks(
     val onEntryClick: (Long) -> Unit = {},
     val onAddItemToEntry: (Long) -> Unit = {},
     val onDeleteEntry: (Long) -> Unit = {},
-    val pendingPhotoStates: Map<String, PendingPhotoUiStatus> = emptyMap(),
     val onDownloadPendingPhoto: ((String) -> Unit)? = null,
+    val onDismissPendingPhotoError: (Long) -> Unit = {},
     val onUndoDelete: () -> Unit = {},
     val onDismissUndo: (Long) -> Unit = {},
     val onPlanMeal: (() -> Unit)? = null,
@@ -117,7 +118,9 @@ data class LogCallbacks(
     val onResetBalanceItemOverride: (isPlanned: Boolean, itemId: Long) -> Unit = { _, _ -> },
     val onAnalyzeSlotBalanceWithGemma: (isPlanned: Boolean, items: List<ParsedItemBalance>) -> Unit = { _, _ -> },
     val onCancelGemmaBalanceAnalysis: () -> Unit = {},
-    val onClearGemmaBalanceError: () -> Unit = {}
+    val onClearGemmaBalanceError: () -> Unit = {},
+    val onDismissActionError: () -> Unit = {},
+    val onRetryLoad: () -> Unit = {}
 )
 
 @Composable
@@ -138,6 +141,9 @@ fun LogScreen(
     val plannedMealLoggedMessage = stringResource(R.string.snackbar_planned_meal_logged)
     val plannedMealSkippedMessage = stringResource(R.string.snackbar_planned_meal_skipped)
     val goalDeletedMessage = stringResource(R.string.goals_deleted_snackbar)
+    val photoDownloadFailedMessage = stringResource(R.string.sync_photo_download_failed)
+    val actionErrorMessage = stringResource(R.string.action_error_generic)
+    val retryLabel = stringResource(R.string.action_retry)
     val undoLabel = stringResource(R.string.action_undo)
     var fabMenuExpanded by rememberSaveable { mutableStateOf(false) }
     var actionSheetPlanId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -326,6 +332,29 @@ fun LogScreen(
         }
     }
 
+    LaunchedEffect(uiState.pendingPhotoDownloadError?.eventId) {
+        val error = uiState.pendingPhotoDownloadError ?: return@LaunchedEffect
+        val result = snackbarHostState.showSnackbar(
+            message = photoDownloadFailedMessage,
+            actionLabel = if (callbacks.onDownloadPendingPhoto != null) retryLabel else null,
+            withDismissAction = true,
+            duration = SnackbarDuration.Short
+        )
+        callbacks.onDismissPendingPhotoError(error.eventId)
+        if (result == SnackbarResult.ActionPerformed) {
+            callbacks.onDownloadPendingPhoto?.invoke(error.photoUuid)
+        }
+    }
+
+    LaunchedEffect(uiState.actionError) {
+        if (!uiState.actionError) return@LaunchedEffect
+        snackbarHostState.showSnackbar(
+            message = actionErrorMessage,
+            duration = SnackbarDuration.Short
+        )
+        callbacks.onDismissActionError()
+    }
+
     val topBarTitle = if (uiState.isLoading || isFirstRunEmpty || !hasVisibleCalendarContent) {
         stringResource(R.string.app_name)
     } else {
@@ -386,7 +415,16 @@ fun LogScreen(
         Box(modifier = Modifier.fillMaxSize()) {
             when {
                 uiState.isLoading -> {
-                    Box(
+                    MorselDelayedLoadingIndicator(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding)
+                    )
+                }
+
+                uiState.loadError -> {
+                    MorselLoadErrorState(
+                        onRetry = callbacks.onRetryLoad,
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(innerPadding)

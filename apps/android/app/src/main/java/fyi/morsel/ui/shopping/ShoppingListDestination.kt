@@ -58,6 +58,8 @@ internal fun ShoppingListDestination(
             onOrganizeWithAi = viewModel::organizeWithAi,
             onCancelAiOrganization = viewModel::cancelAiOrganization,
             onDismissAiError = viewModel::dismissAiError,
+            onDismissActionError = viewModel::dismissActionError,
+            onRetryLoad = viewModel::retryLoad,
             onToggleCheckedSectionExpanded = viewModel::toggleCheckedSectionExpanded,
             onPlanMeal = if (dependencies.plannedEntryRepository != null) onNavigateToPlanMeal else null,
             onPlanNextWeek = if (dependencies.plannedEntryRepository != null) onNavigateToPlanNextWeek else null,

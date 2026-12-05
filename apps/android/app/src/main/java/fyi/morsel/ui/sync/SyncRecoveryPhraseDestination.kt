@@ -58,6 +58,7 @@ internal fun SyncRecoveryPhraseDestination(
         onSelectJoinMode = viewModel::onSelectJoinMode,
         onConfirmRestoreJoin = viewModel::onConfirmRestoreJoin,
         onCancelRestore = viewModel::onCancelRestore,
+        onRetryLoadWords = viewModel::onRetryLoadWords,
         onDone = onDone,
         onNavigateBack = onNavigateBack
     )

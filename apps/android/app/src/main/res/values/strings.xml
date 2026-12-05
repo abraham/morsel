@@ -219,4 +219,8 @@
         <item quantity="one">%1$d suggestion available</item>
         <item quantity="other">%1$d suggestions available</item>
     </plurals>
+    <string name="loading_content_cd">Loading</string>
+    <string name="load_error_title">Couldn’t load this screen</string>
+    <string name="load_error_body">Something went wrong while reading your data. Please try again.</string>
+    <string name="action_error_generic">Couldn’t complete that action. Please try again.</string>
 </resources>

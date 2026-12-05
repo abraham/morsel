@@ -51,6 +51,7 @@ import fyi.morsel.data.goals.PlateBalanceGoalRuleType
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.MaxContentWidth
 import fyi.morsel.ui.common.MorselErrorBanner
+import fyi.morsel.ui.common.MorselLoadErrorState
 import fyi.morsel.ui.common.morselScaffoldWindowInsets
 import fyi.morsel.ui.theme.MorselPreviewLightDark
 import java.time.LocalDate
@@ -88,6 +89,7 @@ data class GoalEditorCallbacks(
     val onTogglePauseResume: () -> Unit = {},
     val onArchive: () -> Unit = {},
     val onDelete: () -> Unit = {},
+    val onRetryLoad: () -> Unit = {},
     val onNavigateBack: () -> Unit = {}
 )
 
@@ -149,6 +151,16 @@ fun GoalEditorScreen(uiState: GoalEditorUiState, callbacks: GoalEditorCallbacks,
             ) {
                 CircularProgressIndicator()
             }
+            return@Scaffold
+        }
+
+        if (uiState.loadError) {
+            MorselLoadErrorState(
+                onRetry = callbacks.onRetryLoad,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            )
             return@Scaffold
         }
 

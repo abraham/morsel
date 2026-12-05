@@ -23,14 +23,21 @@ import fyi.morsel.data.sync.SyncWebDavCredentials
 import fyi.morsel.data.sync.UpdateCredentialsResult
 import fyi.morsel.ui.sync.SyncSetupViewModel.Companion.toSetupError
 import java.net.URI
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 sealed interface SyncHubStatus {
     data object Off : SyncHubStatus
@@ -69,6 +76,8 @@ data class WebDavEditDialogState(
 )
 
 data class SyncSettingsUiState(
+    val isLoading: Boolean = false,
+    val loadError: Boolean = false,
     val enabled: Boolean = false,
     val hubStatus: SyncHubStatus = SyncHubStatus.Off,
     val webDavHost: String? = null,
@@ -91,7 +100,8 @@ class SyncSettingsViewModel(
     private val syncPeerDao: SyncPeerDao?,
     private val syncLocalStateDao: SyncLocalStateDao?,
     private val syncBlobQueueDao: SyncBlobQueueDao?,
-    private val deviceDisplayName: String
+    private val deviceDisplayName: String,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : ViewModel() {
 
     private val fallbackEngineStatus = MutableStateFlow<SyncEngineStatus>(SyncEngineStatus.Idle)
@@ -99,95 +109,138 @@ class SyncSettingsViewModel(
     private val selfDeviceId = MutableStateFlow("self")
     private val managementState = MutableStateFlow<SyncManagementState>(SyncManagementState.Idle)
     private val webDavDialogState = MutableStateFlow(WebDavEditDialogState())
+    private val prefsLoaded = MutableStateFlow(false)
+    private val initLoadError = MutableStateFlow(false)
+    private val retryTrigger = MutableStateFlow(0L)
 
-    val uiState: StateFlow<SyncSettingsUiState> = combine(
-        preferencesStore.preferences,
-        syncEngine?.status ?: fallbackEngineStatus,
-        syncPeerDao?.observeAllPeers() ?: flowOf(emptyList()),
-        syncLocalStateDao?.observeState() ?: flowOf(null),
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val uiState: StateFlow<SyncSettingsUiState> = retryTrigger.flatMapLatest {
         combine(
-            syncBlobQueueDao?.observePendingCount() ?: flowOf(0),
-            webDavHost,
-            selfDeviceId,
-            managementState,
-            webDavDialogState
-        ) { pending, host, selfId, mgmt, dialog ->
-            SettingsAuxState(pending, host, selfId, mgmt, dialog)
+            preferencesStore.preferences,
+            syncEngine?.status ?: fallbackEngineStatus,
+            syncPeerDao?.observeAllPeers() ?: flowOf(emptyList()),
+            syncLocalStateDao?.observeState() ?: flowOf(null),
+            combine(
+                syncBlobQueueDao?.observePendingCount() ?: flowOf(0),
+                webDavHost,
+                selfDeviceId,
+                managementState,
+                combine(webDavDialogState, prefsLoaded, initLoadError) { dialog, loaded, loadErr ->
+                    Triple(dialog, loaded, loadErr)
+                }
+            ) { pending, host, selfId, mgmt, (dialog, loaded, loadErr) ->
+                SettingsAuxState(pending, host, selfId, mgmt, dialog, loaded, loadErr)
+            }
+        ) { prefs, engineStatus, peers, localState, aux ->
+            when {
+                aux.loadError -> SyncSettingsUiState(isLoading = false, loadError = true)
+
+                !aux.loaded -> SyncSettingsUiState(isLoading = true)
+
+                else -> buildUiState(
+                    prefs = prefs,
+                    engineStatus = engineStatus,
+                    peers = peers,
+                    lastSyncedAtMs = localState?.lastSyncedAt,
+                    pendingPhotos = aux.pendingPhotos,
+                    host = aux.host,
+                    selfId = aux.selfId,
+                    managementState = aux.managementState,
+                    webDavDialog = aux.webDavDialog
+                )
+            }
+        }.catch { e ->
+            if (e is CancellationException) throw e
+            emit(SyncSettingsUiState(isLoading = false, loadError = true))
         }
-    ) { prefs, engineStatus, peers, localState, aux ->
-        buildUiState(
-            prefs = prefs,
-            engineStatus = engineStatus,
-            peers = peers,
-            lastSyncedAtMs = localState?.lastSyncedAt,
-            pendingPhotos = aux.pendingPhotos,
-            host = aux.host,
-            selfId = aux.selfId,
-            managementState = aux.managementState,
-            webDavDialog = aux.webDavDialog
-        )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
-        initialValue = SyncSettingsUiState()
+        initialValue = SyncSettingsUiState(isLoading = true)
     )
 
     init {
-        viewModelScope.launch {
-            preferencesStore.getPreferences()
-            refreshHostMetadata()
-        }
+        loadInitialMetadata()
+    }
+
+    fun onRetryLoad() {
+        initLoadError.value = false
+        prefsLoaded.value = false
+        retryTrigger.update { it + 1L }
+        loadInitialMetadata()
     }
 
     fun onRefreshMetadata() {
         viewModelScope.launch {
-            preferencesStore.getPreferences()
-            refreshHostMetadata()
+            try {
+                preferencesStore.getPreferences()
+                refreshHostMetadata()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Keep existing hub state visible if background refresh fails transiently.
+            }
         }
     }
 
     fun onSyncNow() {
         viewModelScope.launch {
-            val scheduler = syncScheduler
-            if (scheduler != null) {
-                scheduler.syncNow()
-            } else {
-                syncEngine?.runSyncCycle()
+            try {
+                val scheduler = syncScheduler
+                if (scheduler != null) {
+                    scheduler.syncNow()
+                } else {
+                    syncEngine?.runSyncCycle()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                managementState.value = SyncManagementState.Error(e.message ?: "Sync failed")
             }
         }
     }
 
     fun onCadenceSelected(cadence: SyncCadence) {
         viewModelScope.launch {
-            val updated = preferencesStore.setCadence(cadence)
-            syncScheduler?.refreshPeriodicSchedule(updated)
+            try {
+                val updated = preferencesStore.setCadence(cadence)
+                syncScheduler?.refreshPeriodicSchedule(updated)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                managementState.value = SyncManagementState.Error(e.message ?: "Failed to update sync schedule")
+            }
         }
     }
 
     fun onWifiOnlyPhotosChanged(enabled: Boolean) {
         viewModelScope.launch {
-            val updated = preferencesStore.setWifiOnlyPhotos(enabled)
-            syncScheduler?.refreshPeriodicSchedule(updated)
+            try {
+                val updated = preferencesStore.setWifiOnlyPhotos(enabled)
+                syncScheduler?.refreshPeriodicSchedule(updated)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                managementState.value = SyncManagementState.Error(e.message ?: "Failed to update photo sync setting")
+            }
         }
     }
 
     fun onOpenWebDavDialog() {
-        val prefill = runCatching {
-            syncKeyManager?.withBundle { bundle ->
-                val userChars = bundle.webDav.usernameCopy()
-                try {
-                    bundle.webDav.baseUrl to String(userChars)
-                } finally {
-                    userChars.fill('\u0000')
+        webDavDialogState.value = WebDavEditDialogState(visible = true)
+        viewModelScope.launch {
+            val prefill = readWebDavPrefill()
+            webDavDialogState.update { current ->
+                if (!current.visible) {
+                    current
+                } else {
+                    current.copy(
+                        baseUrl = if (current.baseUrl.isEmpty()) prefill?.first.orEmpty() else current.baseUrl,
+                        username = if (current.username.isEmpty()) prefill?.second.orEmpty() else current.username
+                    )
                 }
             }
-        }.getOrNull()
-        webDavDialogState.value = WebDavEditDialogState(
-            visible = true,
-            baseUrl = prefill?.first.orEmpty(),
-            username = prefill?.second.orEmpty(),
-            passwordOrToken = ""
-        )
+        }
     }
 
     fun onDismissWebDavDialog() {
@@ -217,46 +270,60 @@ class SyncSettingsViewModel(
     }
 
     fun onSaveWebDavCredentials() {
-        val dialog = webDavDialogState.value
-        if (dialog.isTesting) return
         val engine = syncEngine ?: return
-
-        val urlErr = SyncSetupViewModel.validateUrlInput(dialog.baseUrl)
-        if (urlErr != null) {
-            webDavDialogState.update { it.copy(setupError = urlErr) }
-            return
-        }
-
-        webDavDialogState.update {
-            it.copy(isTesting = true, setupError = null, vaultMismatch = false, genericFailure = false)
-        }
-        viewModelScope.launch {
-            val creds = try {
-                SyncWebDavCredentials.fromStrings(dialog.baseUrl.trim(), dialog.username, dialog.passwordOrToken)
-            } catch (_: IllegalArgumentException) {
-                webDavDialogState.update { it.copy(isTesting = false, setupError = SyncSetupError.INVALID_URL) }
-                return@launch
+        var dialogSnapshot: WebDavEditDialogState? = null
+        webDavDialogState.update { current ->
+            if (current.isTesting) return@update current
+            val urlErr = SyncSetupViewModel.validateUrlInput(current.baseUrl)
+            if (urlErr != null) {
+                return@update current.copy(setupError = urlErr)
             }
-            creds.use { active ->
-                when (val result = engine.updateWebDavCredentials(active)) {
-                    UpdateCredentialsResult.Updated -> {
-                        webDavDialogState.value = WebDavEditDialogState()
-                        refreshHostMetadata()
-                    }
+            dialogSnapshot = current
+            current.copy(isTesting = true, setupError = null, vaultMismatch = false, genericFailure = false)
+        }
+        val dialog = dialogSnapshot ?: return
 
-                    is UpdateCredentialsResult.ProbeFailed -> {
-                        webDavDialogState.update {
-                            it.copy(isTesting = false, setupError = result.failure.reason.toSetupError())
+        viewModelScope.launch {
+            var completed = false
+            try {
+                val creds = try {
+                    SyncWebDavCredentials.fromStrings(dialog.baseUrl.trim(), dialog.username, dialog.passwordOrToken)
+                } catch (_: IllegalArgumentException) {
+                    webDavDialogState.update { it.copy(isTesting = false, setupError = SyncSetupError.INVALID_URL) }
+                    completed = true
+                    return@launch
+                }
+                creds.use { active ->
+                    when (val result = engine.updateWebDavCredentials(active)) {
+                        UpdateCredentialsResult.Updated -> {
+                            webDavDialogState.value = WebDavEditDialogState()
+                            refreshHostMetadata()
+                        }
+
+                        is UpdateCredentialsResult.ProbeFailed -> {
+                            webDavDialogState.update {
+                                it.copy(isTesting = false, setupError = result.failure.reason.toSetupError())
+                            }
+                        }
+
+                        UpdateCredentialsResult.VaultMismatch -> {
+                            webDavDialogState.update { it.copy(isTesting = false, vaultMismatch = true) }
+                        }
+
+                        is UpdateCredentialsResult.Failed -> {
+                            webDavDialogState.update { it.copy(isTesting = false, genericFailure = true) }
                         }
                     }
-
-                    UpdateCredentialsResult.VaultMismatch -> {
-                        webDavDialogState.update { it.copy(isTesting = false, vaultMismatch = true) }
-                    }
-
-                    is UpdateCredentialsResult.Failed -> {
-                        webDavDialogState.update { it.copy(isTesting = false, genericFailure = true) }
-                    }
+                    completed = true
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                webDavDialogState.update { it.copy(isTesting = false, genericFailure = true) }
+                completed = true
+            } finally {
+                if (!completed) {
+                    webDavDialogState.update { it.copy(isTesting = false) }
                 }
             }
         }
@@ -264,79 +331,70 @@ class SyncSettingsViewModel(
 
     fun onRemoveDevice(peerDeviceId: String) {
         val engine = syncEngine ?: return
-        managementState.value = SyncManagementState.Busy
-        viewModelScope.launch {
+        runManagementAction {
             engine.removeDevice(peerDeviceId)
-            managementState.value = SyncManagementState.Idle
+            SyncManagementState.Idle
         }
     }
 
     fun onRekeyVault() {
         val engine = syncEngine ?: return
-        managementState.value = SyncManagementState.Busy
-        viewModelScope.launch {
+        runManagementAction {
             when (val result = engine.rekeyVault()) {
                 is RekeyVaultResult.Rekeyed -> {
                     refreshHostMetadata()
-                    managementState.value = SyncManagementState.RekeySucceeded
+                    SyncManagementState.RekeySucceeded
                 }
 
-                is RekeyVaultResult.PendingPhotosRemaining -> {
-                    managementState.value = SyncManagementState.RekeyPendingPhotos(result.pendingCount)
-                }
+                is RekeyVaultResult.PendingPhotosRemaining ->
+                    SyncManagementState.RekeyPendingPhotos(result.pendingCount)
 
-                is RekeyVaultResult.Failed -> {
-                    managementState.value = SyncManagementState.Error(result.message)
-                }
+                is RekeyVaultResult.Failed -> SyncManagementState.Error(result.message)
             }
         }
     }
 
     fun onDownloadPendingPhotosThenRekey() {
         val engine = syncEngine ?: return
-        managementState.value = SyncManagementState.Busy
-        viewModelScope.launch {
+        runManagementAction {
             engine.downloadAllPendingPhotosIgnoringWifi()
             when (val result = engine.rekeyVault()) {
                 is RekeyVaultResult.Rekeyed -> {
                     refreshHostMetadata()
-                    managementState.value = SyncManagementState.RekeySucceeded
+                    SyncManagementState.RekeySucceeded
                 }
 
-                is RekeyVaultResult.PendingPhotosRemaining -> {
-                    managementState.value = SyncManagementState.RekeyPendingPhotos(result.pendingCount)
-                }
+                is RekeyVaultResult.PendingPhotosRemaining ->
+                    SyncManagementState.RekeyPendingPhotos(result.pendingCount)
 
-                is RekeyVaultResult.Failed -> {
-                    managementState.value = SyncManagementState.Error(result.message)
-                }
+                is RekeyVaultResult.Failed -> SyncManagementState.Error(result.message)
             }
         }
     }
 
     fun onDismissManagementDialog() {
-        managementState.value = SyncManagementState.Idle
+        if (managementState.value != SyncManagementState.Busy) {
+            managementState.value = SyncManagementState.Idle
+        }
     }
 
     fun onTurnOffSync() {
         val engine = syncEngine ?: return
-        managementState.value = SyncManagementState.Busy
-        viewModelScope.launch {
+        runManagementAction {
             syncScheduler?.cancelAll()
             engine.turnOffSync()
             webDavHost.value = null
-            managementState.value = SyncManagementState.Idle
+            SyncManagementState.Idle
         }
     }
 
     fun onDeleteRemoteSyncData() {
         val engine = syncEngine ?: return
-        managementState.value = SyncManagementState.Busy
-        viewModelScope.launch {
+        runManagementAction {
             syncScheduler?.cancelAll()
             engine.deleteRemoteSyncData()
             webDavHost.value = null
-            managementState.value = SyncManagementState.Idle
+            SyncManagementState.Idle
         }
     }
 
@@ -344,14 +402,81 @@ class SyncSettingsViewModel(
         webDavDialogState.value = WebDavEditDialogState()
     }
 
-    private fun refreshHostMetadata() {
-        val km = syncKeyManager ?: return
-        val metadata = runCatching {
-            km.withBundle { bundle ->
-                val host = runCatching { URI(bundle.webDav.baseUrl).host }.getOrNull()
-                bundle.deviceId to host
+    private fun loadInitialMetadata() {
+        viewModelScope.launch {
+            try {
+                preferencesStore.getPreferences()
+                refreshHostMetadata()
+                initLoadError.value = false
+                prefsLoaded.value = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                initLoadError.value = true
             }
-        }.getOrNull()
+        }
+    }
+
+    private fun runManagementAction(block: suspend () -> SyncManagementState) {
+        var started = false
+        managementState.update { current ->
+            if (current == SyncManagementState.Busy) {
+                current
+            } else {
+                started = true
+                SyncManagementState.Busy
+            }
+        }
+        if (!started) return
+
+        viewModelScope.launch {
+            var nextState: SyncManagementState = SyncManagementState.Idle
+            try {
+                nextState = block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                nextState = SyncManagementState.Error(e.message ?: "Operation failed")
+            } finally {
+                managementState.value = nextState
+            }
+        }
+    }
+
+    private suspend fun readWebDavPrefill(): Pair<String, String>? {
+        val km = syncKeyManager ?: return null
+        return withContext(ioDispatcher) {
+            try {
+                km.withBundle { bundle ->
+                    val userChars = bundle.webDav.usernameCopy()
+                    try {
+                        bundle.webDav.baseUrl to String(userChars)
+                    } finally {
+                        userChars.fill('\u0000')
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+
+    private suspend fun refreshHostMetadata() {
+        val km = syncKeyManager ?: return
+        val metadata = withContext(ioDispatcher) {
+            try {
+                km.withBundle { bundle ->
+                    val host = runCatching { URI(bundle.webDav.baseUrl).host }.getOrNull()
+                    bundle.deviceId to host
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }
         if (metadata != null) {
             selfDeviceId.value = metadata.first
             webDavHost.value = metadata.second
@@ -458,7 +583,9 @@ class SyncSettingsViewModel(
         val host: String?,
         val selfId: String,
         val managementState: SyncManagementState,
-        val webDavDialog: WebDavEditDialogState
+        val webDavDialog: WebDavEditDialogState,
+        val loaded: Boolean,
+        val loadError: Boolean
     )
 
     companion object {

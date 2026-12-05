@@ -31,6 +31,8 @@ internal fun AiSettingsDestination(dependencies: AppDependencies, onNavigateBack
         onConfirmDeleteModel = viewModel::onConfirmDeleteModel,
         onDismissDeleteDialog = viewModel::onDismissDeleteDialog,
         onRefreshStorage = viewModel::onRefreshStorageAvailability,
+        onRetryLoad = viewModel::onRetryLoad,
+        onDismissActionError = viewModel::onDismissActionError,
         onNavigateBack = onNavigateBack
     )
 }

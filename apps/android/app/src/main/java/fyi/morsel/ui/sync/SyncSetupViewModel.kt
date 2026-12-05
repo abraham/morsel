@@ -16,6 +16,7 @@ import fyi.morsel.data.sync.SyncVaultPointer
 import fyi.morsel.data.sync.SyncWebDavCredentials
 import java.io.IOException
 import java.net.URI
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -97,155 +98,191 @@ class SyncSetupViewModel(
     }
 
     fun onTestConnection() {
-        val snapshot = _uiState.value
-        if (snapshot.isBusy) return
-
-        val urlValidationError = validateUrlInput(snapshot.baseUrl)
-        if (urlValidationError != null) {
-            _uiState.update { it.copy(error = urlValidationError) }
-            return
+        var snapshot: SyncSetupUiState? = null
+        _uiState.update { current ->
+            if (current.isBusy) return@update current
+            val urlValidationError = validateUrlInput(current.baseUrl)
+            if (urlValidationError != null) {
+                return@update current.copy(error = urlValidationError)
+            }
+            snapshot = current
+            current.copy(isBusy = true, error = null)
         }
+        val activeSnapshot = snapshot ?: return
 
-        val trimmedUrl = snapshot.baseUrl.trim()
+        val trimmedUrl = activeSnapshot.baseUrl.trim()
         val host = runCatching { URI(trimmedUrl).host }.getOrNull().orEmpty()
-        _uiState.update { it.copy(isBusy = true, error = null) }
 
         viewModelScope.launch {
-            val credentials = try {
-                SyncWebDavCredentials.fromStrings(
-                    baseUrl = trimmedUrl,
-                    username = snapshot.username,
-                    passwordOrToken = snapshot.passwordOrToken
-                )
-            } catch (_: IllegalArgumentException) {
-                _uiState.update { it.copy(isBusy = false, error = SyncSetupError.INVALID_URL) }
-                return@launch
-            }
-
-            credentials.use { creds ->
-                val storage = storageFactory(creds)
-                when (val probe = storage.probe()) {
-                    is SyncProbeResult.Failure -> {
-                        _uiState.update {
-                            it.copy(isBusy = false, error = probe.reason.toSetupError())
-                        }
-                        return@launch
-                    }
-
-                    is SyncProbeResult.Success -> Unit
-                }
-
-                val pointerBytes = try {
-                    storage.get(SyncStoragePaths.VAULT_POINTER_PATH)
-                } catch (_: IOException) {
-                    _uiState.update { it.copy(isBusy = false, error = SyncSetupError.NETWORK_ERROR) }
+            var completed = false
+            try {
+                val credentials = try {
+                    SyncWebDavCredentials.fromStrings(
+                        baseUrl = trimmedUrl,
+                        username = activeSnapshot.username,
+                        passwordOrToken = activeSnapshot.passwordOrToken
+                    )
+                } catch (_: IllegalArgumentException) {
+                    _uiState.update { it.copy(isBusy = false, error = SyncSetupError.INVALID_URL) }
+                    completed = true
                     return@launch
                 }
 
-                if (pointerBytes == null) {
-                    _uiState.update {
-                        it.copy(
-                            isBusy = false,
-                            step = SyncSetupStep.CREATE_READY,
-                            connectedHost = host,
-                            existingVaultIdPrefix = null,
-                            error = null
-                        )
+                credentials.use { creds ->
+                    val storage = storageFactory(creds)
+                    when (val probe = storage.probe()) {
+                        is SyncProbeResult.Failure -> {
+                            _uiState.update {
+                                it.copy(isBusy = false, error = probe.reason.toSetupError())
+                            }
+                            completed = true
+                            return@launch
+                        }
+
+                        is SyncProbeResult.Success -> Unit
                     }
-                } else {
-                    val pointer = try {
-                        SyncVaultPointer.fromCanonicalBytes(pointerBytes)
-                    } catch (_: IllegalArgumentException) {
-                        null
+
+                    val pointerBytes = try {
+                        storage.get(SyncStoragePaths.VAULT_POINTER_PATH)
+                    } catch (_: IOException) {
+                        _uiState.update { it.copy(isBusy = false, error = SyncSetupError.NETWORK_ERROR) }
+                        completed = true
+                        return@launch
                     }
-                    _uiState.update {
-                        it.copy(
-                            isBusy = false,
-                            step = SyncSetupStep.EXISTING_VAULT_FOUND,
-                            connectedHost = host,
-                            existingVaultIdPrefix = pointer?.vaultId?.take(8),
-                            error = null
-                        )
+
+                    if (pointerBytes == null) {
+                        _uiState.update {
+                            it.copy(
+                                isBusy = false,
+                                step = SyncSetupStep.CREATE_READY,
+                                connectedHost = host,
+                                existingVaultIdPrefix = null,
+                                error = null
+                            )
+                        }
+                    } else {
+                        val pointer = try {
+                            SyncVaultPointer.fromCanonicalBytes(pointerBytes)
+                        } catch (_: IllegalArgumentException) {
+                            null
+                        }
+                        _uiState.update {
+                            it.copy(
+                                isBusy = false,
+                                step = SyncSetupStep.EXISTING_VAULT_FOUND,
+                                connectedHost = host,
+                                existingVaultIdPrefix = pointer?.vaultId?.take(8),
+                                error = null
+                            )
+                        }
                     }
+                    completed = true
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _uiState.update { it.copy(isBusy = false, error = SyncSetupError.NETWORK_ERROR) }
+                completed = true
+            } finally {
+                if (!completed) {
+                    _uiState.update { it.copy(isBusy = false) }
                 }
             }
         }
     }
 
     fun onCreateVault() {
-        val snapshot = _uiState.value
-        if (snapshot.isBusy) return
         val engine = syncEngine
         if (engine == null) {
             _uiState.update { it.copy(error = SyncSetupError.CREATE_FAILED) }
             return
         }
+        var snapshot: SyncSetupUiState? = null
+        _uiState.update { current ->
+            if (current.isBusy) return@update current
+            snapshot = current
+            current.copy(isBusy = true, error = null)
+        }
+        val activeSnapshot = snapshot ?: return
 
-        val trimmedUrl = snapshot.baseUrl.trim()
-        _uiState.update { it.copy(isBusy = true, error = null) }
+        val trimmedUrl = activeSnapshot.baseUrl.trim()
 
         viewModelScope.launch {
-            val credentials = try {
-                SyncWebDavCredentials.fromStrings(
-                    baseUrl = trimmedUrl,
-                    username = snapshot.username,
-                    passwordOrToken = snapshot.passwordOrToken
-                )
-            } catch (_: IllegalArgumentException) {
-                _uiState.update { it.copy(isBusy = false, error = SyncSetupError.INVALID_URL) }
-                return@launch
-            }
+            var completed = false
+            try {
+                val credentials = try {
+                    SyncWebDavCredentials.fromStrings(
+                        baseUrl = trimmedUrl,
+                        username = activeSnapshot.username,
+                        passwordOrToken = activeSnapshot.passwordOrToken
+                    )
+                } catch (_: IllegalArgumentException) {
+                    _uiState.update { it.copy(isBusy = false, error = SyncSetupError.INVALID_URL) }
+                    completed = true
+                    return@launch
+                }
 
-            credentials.use { creds ->
-                when (val result = engine.createVault(creds)) {
-                    is CreateVaultResult.Created -> {
-                        syncScheduler?.refreshPeriodicSchedule()
-                        _uiState.update {
-                            it.copy(
-                                isBusy = false,
-                                step = SyncSetupStep.CREATED,
-                                createdVaultId = result.vaultId,
-                                // Clear sensitive credential input fields once wrapped into morsel_sync.key.
-                                passwordOrToken = "",
-                                passwordVisible = false,
-                                error = null
-                            )
+                credentials.use { creds ->
+                    when (val result = engine.createVault(creds)) {
+                        is CreateVaultResult.Created -> {
+                            syncScheduler?.refreshPeriodicSchedule()
+                            _uiState.update {
+                                it.copy(
+                                    isBusy = false,
+                                    step = SyncSetupStep.CREATED,
+                                    createdVaultId = result.vaultId,
+                                    // Clear sensitive credential input fields once wrapped into morsel_sync.key.
+                                    passwordOrToken = "",
+                                    passwordVisible = false,
+                                    error = null
+                                )
+                            }
+                        }
+
+                        is CreateVaultResult.ProbeFailed -> {
+                            _uiState.update {
+                                it.copy(isBusy = false, error = result.failure.reason.toSetupError())
+                            }
+                        }
+
+                        is CreateVaultResult.VaultAlreadyExists -> {
+                            _uiState.update {
+                                it.copy(
+                                    isBusy = false,
+                                    step = SyncSetupStep.EXISTING_VAULT_FOUND,
+                                    existingVaultIdPrefix = result.existingPointer?.vaultId?.take(8),
+                                    error = null
+                                )
+                            }
+                        }
+
+                        is CreateVaultResult.ConcurrentCreationLost -> {
+                            _uiState.update {
+                                it.copy(
+                                    isBusy = false,
+                                    step = SyncSetupStep.EXISTING_VAULT_FOUND,
+                                    existingVaultIdPrefix = result.winningPointer?.vaultId?.take(8),
+                                    error = null
+                                )
+                            }
+                        }
+
+                        is CreateVaultResult.Failed -> {
+                            _uiState.update {
+                                it.copy(isBusy = false, error = SyncSetupError.CREATE_FAILED)
+                            }
                         }
                     }
-
-                    is CreateVaultResult.ProbeFailed -> {
-                        _uiState.update {
-                            it.copy(isBusy = false, error = result.failure.reason.toSetupError())
-                        }
-                    }
-
-                    is CreateVaultResult.VaultAlreadyExists -> {
-                        _uiState.update {
-                            it.copy(
-                                isBusy = false,
-                                step = SyncSetupStep.EXISTING_VAULT_FOUND,
-                                existingVaultIdPrefix = result.existingPointer?.vaultId?.take(8),
-                                error = null
-                            )
-                        }
-                    }
-
-                    is CreateVaultResult.ConcurrentCreationLost -> {
-                        _uiState.update {
-                            it.copy(
-                                isBusy = false,
-                                step = SyncSetupStep.EXISTING_VAULT_FOUND,
-                                existingVaultIdPrefix = result.winningPointer?.vaultId?.take(8),
-                                error = null
-                            )
-                        }
-                    }
-
-                    is CreateVaultResult.Failed -> {
-                        _uiState.update {
-                            it.copy(isBusy = false, error = SyncSetupError.CREATE_FAILED)
-                        }
-                    }
+                    completed = true
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _uiState.update { it.copy(isBusy = false, error = SyncSetupError.CREATE_FAILED) }
+                completed = true
+            } finally {
+                if (!completed) {
+                    _uiState.update { it.copy(isBusy = false) }
                 }
             }
         }

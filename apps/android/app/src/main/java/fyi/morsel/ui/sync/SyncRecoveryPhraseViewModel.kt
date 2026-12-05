@@ -26,11 +26,16 @@ import fyi.morsel.ui.sync.SyncSetupViewModel.Companion.toSetupError
 import java.io.IOException
 import java.net.URI
 import kotlin.random.Random
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class SyncRecoveryPhraseStep {
     VIEW_WORDS,
@@ -55,6 +60,8 @@ enum class SyncPhraseError {
 data class SyncRecoveryPhraseUiState(
     val mode: SyncRecoveryPhraseMode = SyncRecoveryPhraseMode.VIEW_BACKUP,
     val step: SyncRecoveryPhraseStep = SyncRecoveryPhraseStep.VIEW_WORDS,
+    val isLoadingWords: Boolean = false,
+    val wordsLoadError: Boolean = false,
     val words: List<String> = emptyList(),
     val quizIndices: List<Int> = emptyList(), // 0-based indices of the 3 words to verify
     val quizAnswers: List<String> = listOf("", "", ""),
@@ -88,7 +95,8 @@ class SyncRecoveryPhraseViewModel(
     private val syncEngine: SyncEngine?,
     private val syncScheduler: SyncScheduler?,
     private val hasExistingUserData: suspend () -> Boolean = { false },
-    private val quizIndexSelector: () -> List<Int> = { defaultQuizIndices() }
+    private val quizIndexSelector: () -> List<Int> = { defaultQuizIndices() },
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -98,16 +106,24 @@ class SyncRecoveryPhraseViewModel(
                 SyncRecoveryPhraseStep.VIEW_WORDS
             } else {
                 SyncRecoveryPhraseStep.RESTORE_SERVER
-            }
+            },
+            isLoadingWords = initialMode == SyncRecoveryPhraseMode.VIEW_BACKUP
         )
     )
     val uiState: StateFlow<SyncRecoveryPhraseUiState> = _uiState.asStateFlow()
 
+    private var wordsJob: Job? = null
     private var remotePointer: SyncVaultPointer? = null
     private var verifiedVaultKey: ByteArray? = null
 
     init {
         if (initialMode == SyncRecoveryPhraseMode.VIEW_BACKUP) {
+            loadWordsOnDemand()
+        }
+    }
+
+    fun onRetryLoadWords() {
+        if (_uiState.value.mode == SyncRecoveryPhraseMode.VIEW_BACKUP) {
             loadWordsOnDemand()
         }
     }
@@ -137,25 +153,48 @@ class SyncRecoveryPhraseViewModel(
     }
 
     fun onSubmitQuiz() {
-        val state = _uiState.value
-        if (state.quizIndices.size != state.quizAnswers.size || state.words.size != Bip39Codec.WORD_COUNT) return
-        val allMatch = state.quizIndices.indices.all { slot ->
-            val expected = state.words[state.quizIndices[slot]]
-            state.quizAnswers[slot].trim().lowercase() == expected
+        var started = false
+        _uiState.update { state ->
+            if (state.isBusy || state.quizIndices.size != state.quizAnswers.size ||
+                state.words.size != Bip39Codec.WORD_COUNT
+            ) {
+                return@update state
+            }
+            val allMatch = state.quizIndices.indices.all { slot ->
+                val expected = state.words[state.quizIndices[slot]]
+                state.quizAnswers[slot].trim().lowercase() == expected
+            }
+            if (!allMatch) {
+                return@update state.copy(phraseError = SyncPhraseError.QUIZ_MISMATCH)
+            }
+            started = true
+            state.copy(isBusy = true, phraseError = null)
         }
-        if (!allMatch) {
-            _uiState.update { it.copy(phraseError = SyncPhraseError.QUIZ_MISMATCH) }
-            return
-        }
+        if (!started) return
+
         viewModelScope.launch {
-            preferencesStore.setRecoveryPhraseBackedUp(true)
-            _uiState.update {
-                it.copy(
-                    step = SyncRecoveryPhraseStep.VERIFIED,
-                    words = emptyList(),
-                    quizAnswers = listOf("", "", ""),
-                    phraseError = null
-                )
+            var completed = false
+            try {
+                preferencesStore.setRecoveryPhraseBackedUp(true)
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        step = SyncRecoveryPhraseStep.VERIFIED,
+                        words = emptyList(),
+                        quizAnswers = listOf("", "", ""),
+                        phraseError = null
+                    )
+                }
+                completed = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _uiState.update { it.copy(isBusy = false, phraseError = SyncPhraseError.JOIN_FAILED) }
+                completed = true
+            } finally {
+                if (!completed) {
+                    _uiState.update { it.copy(isBusy = false) }
+                }
             }
         }
     }
@@ -183,60 +222,86 @@ class SyncRecoveryPhraseViewModel(
     }
 
     fun onConnectServerForRestore() {
-        val snapshot = _uiState.value
-        if (snapshot.isBusy) return
-        val urlErr = SyncSetupViewModel.validateUrlInput(snapshot.baseUrl)
-        if (urlErr != null) {
-            _uiState.update { it.copy(setupError = urlErr) }
-            return
+        var snapshot: SyncRecoveryPhraseUiState? = null
+        _uiState.update { current ->
+            if (current.isBusy) return@update current
+            val urlErr = SyncSetupViewModel.validateUrlInput(current.baseUrl)
+            if (urlErr != null) {
+                return@update current.copy(setupError = urlErr)
+            }
+            snapshot = current
+            current.copy(isBusy = true, setupError = null, phraseError = null)
         }
-        val trimmedUrl = snapshot.baseUrl.trim()
+        val activeSnapshot = snapshot ?: return
+
+        val trimmedUrl = activeSnapshot.baseUrl.trim()
         val host = runCatching { URI(trimmedUrl).host }.getOrNull().orEmpty()
-        _uiState.update { it.copy(isBusy = true, setupError = null, phraseError = null) }
 
         viewModelScope.launch {
-            val creds = try {
-                SyncWebDavCredentials.fromStrings(trimmedUrl, snapshot.username, snapshot.passwordOrToken)
-            } catch (_: IllegalArgumentException) {
-                _uiState.update { it.copy(isBusy = false, setupError = SyncSetupError.INVALID_URL) }
-                return@launch
-            }
-            creds.use { active ->
-                val storage = storageFactory(active)
-                when (val probe = storage.probe()) {
-                    is SyncProbeResult.Failure -> {
-                        _uiState.update { it.copy(isBusy = false, setupError = probe.reason.toSetupError()) }
+            var completed = false
+            try {
+                val creds = try {
+                    SyncWebDavCredentials.fromStrings(
+                        trimmedUrl,
+                        activeSnapshot.username,
+                        activeSnapshot.passwordOrToken
+                    )
+                } catch (_: IllegalArgumentException) {
+                    _uiState.update { it.copy(isBusy = false, setupError = SyncSetupError.INVALID_URL) }
+                    completed = true
+                    return@launch
+                }
+                creds.use { active ->
+                    val storage = storageFactory(active)
+                    when (val probe = storage.probe()) {
+                        is SyncProbeResult.Failure -> {
+                            _uiState.update { it.copy(isBusy = false, setupError = probe.reason.toSetupError()) }
+                            completed = true
+                            return@launch
+                        }
+
+                        is SyncProbeResult.Success -> Unit
+                    }
+                    val pointerBytes = try {
+                        storage.get(SyncStoragePaths.VAULT_POINTER_PATH)
+                    } catch (_: IOException) {
+                        _uiState.update { it.copy(isBusy = false, setupError = SyncSetupError.NETWORK_ERROR) }
+                        completed = true
                         return@launch
                     }
-
-                    is SyncProbeResult.Success -> Unit
+                    if (pointerBytes == null) {
+                        _uiState.update { it.copy(isBusy = false, phraseError = SyncPhraseError.VAULT_NOT_FOUND) }
+                        completed = true
+                        return@launch
+                    }
+                    val pointer = try {
+                        SyncVaultPointer.fromCanonicalBytes(pointerBytes)
+                    } catch (_: IllegalArgumentException) {
+                        _uiState.update { it.copy(isBusy = false, phraseError = SyncPhraseError.VAULT_NOT_FOUND) }
+                        completed = true
+                        return@launch
+                    }
+                    remotePointer = pointer
+                    _uiState.update {
+                        it.copy(
+                            isBusy = false,
+                            step = SyncRecoveryPhraseStep.RESTORE_PHRASE,
+                            connectedHost = host,
+                            targetVaultIdPrefix = pointer.vaultId.take(8),
+                            setupError = null,
+                            phraseError = null
+                        )
+                    }
+                    completed = true
                 }
-                val pointerBytes = try {
-                    storage.get(SyncStoragePaths.VAULT_POINTER_PATH)
-                } catch (_: IOException) {
-                    _uiState.update { it.copy(isBusy = false, setupError = SyncSetupError.NETWORK_ERROR) }
-                    return@launch
-                }
-                if (pointerBytes == null) {
-                    _uiState.update { it.copy(isBusy = false, phraseError = SyncPhraseError.VAULT_NOT_FOUND) }
-                    return@launch
-                }
-                val pointer = try {
-                    SyncVaultPointer.fromCanonicalBytes(pointerBytes)
-                } catch (_: IllegalArgumentException) {
-                    _uiState.update { it.copy(isBusy = false, phraseError = SyncPhraseError.VAULT_NOT_FOUND) }
-                    return@launch
-                }
-                remotePointer = pointer
-                _uiState.update {
-                    it.copy(
-                        isBusy = false,
-                        step = SyncRecoveryPhraseStep.RESTORE_PHRASE,
-                        connectedHost = host,
-                        targetVaultIdPrefix = pointer.vaultId.take(8),
-                        setupError = null,
-                        phraseError = null
-                    )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _uiState.update { it.copy(isBusy = false, setupError = SyncSetupError.NETWORK_ERROR) }
+                completed = true
+            } finally {
+                if (!completed) {
+                    _uiState.update { it.copy(isBusy = false) }
                 }
             }
         }
@@ -306,19 +371,42 @@ class SyncRecoveryPhraseViewModel(
         clearVerifiedVaultKey()
         verifiedVaultKey = decodedKey
 
-        _uiState.update { it.copy(isBusy = true, phraseError = null) }
+        var started = false
+        _uiState.update {
+            if (it.isBusy) {
+                it
+            } else {
+                started = true
+                it.copy(isBusy = true, phraseError = null)
+            }
+        }
+        if (!started) return
+
         viewModelScope.launch {
-            val hasData = hasExistingUserData()
-            _uiState.update {
-                it.copy(
-                    isBusy = false,
-                    step = SyncRecoveryPhraseStep.RESTORE_CONFIRM,
-                    hasExistingLocalData = hasData,
-                    selectedJoinMode = SyncJoinMode.MERGE,
-                    phraseInput = "",
-                    suggestions = emptyList(),
-                    phraseError = null
-                )
+            var completed = false
+            try {
+                val hasData = hasExistingUserData()
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        step = SyncRecoveryPhraseStep.RESTORE_CONFIRM,
+                        hasExistingLocalData = hasData,
+                        selectedJoinMode = SyncJoinMode.MERGE,
+                        phraseInput = "",
+                        suggestions = emptyList(),
+                        phraseError = null
+                    )
+                }
+                completed = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _uiState.update { it.copy(isBusy = false, phraseError = SyncPhraseError.JOIN_FAILED) }
+                completed = true
+            } finally {
+                if (!completed) {
+                    _uiState.update { it.copy(isBusy = false) }
+                }
             }
         }
     }
@@ -329,27 +417,42 @@ class SyncRecoveryPhraseViewModel(
 
     fun onConfirmRestoreJoin() {
         val key = verifiedVaultKey ?: return
-        val snapshot = _uiState.value
-        if (snapshot.isBusy) return
         val engine = syncEngine
         if (engine == null) {
             _uiState.update { it.copy(phraseError = SyncPhraseError.JOIN_FAILED) }
             return
         }
-        val joinMode = if (snapshot.hasExistingLocalData) snapshot.selectedJoinMode else SyncJoinMode.REPLACE
+        var snapshot: SyncRecoveryPhraseUiState? = null
+        _uiState.update { current ->
+            if (current.isBusy) return@update current
+            val resolvedMode = if (current.hasExistingLocalData) current.selectedJoinMode else SyncJoinMode.REPLACE
+            if (resolvedMode == SyncJoinMode.CANCEL) {
+                snapshot = current
+                return@update current
+            }
+            snapshot = current
+            current.copy(isBusy = true, phraseError = null)
+        }
+        val activeSnapshot = snapshot ?: return
+
+        val joinMode = if (activeSnapshot.hasExistingLocalData) {
+            activeSnapshot.selectedJoinMode
+        } else {
+            SyncJoinMode.REPLACE
+        }
         if (joinMode == SyncJoinMode.CANCEL) {
             onCancelRestore()
             return
         }
 
-        _uiState.update { it.copy(isBusy = true, phraseError = null) }
         viewModelScope.launch {
+            var completed = false
             val keyCopy = key.copyOf()
             try {
                 SyncWebDavCredentials.fromStrings(
-                    baseUrl = snapshot.baseUrl.trim(),
-                    username = snapshot.username,
-                    passwordOrToken = snapshot.passwordOrToken
+                    baseUrl = activeSnapshot.baseUrl.trim(),
+                    username = activeSnapshot.username,
+                    passwordOrToken = activeSnapshot.passwordOrToken
                 ).use { creds ->
                     when (engine.joinVault(creds, keyCopy, joinMode)) {
                         is JoinVaultResult.Joined -> {
@@ -382,9 +485,18 @@ class SyncRecoveryPhraseViewModel(
                             _uiState.update { it.copy(isBusy = false, phraseError = SyncPhraseError.JOIN_FAILED) }
                         }
                     }
+                    completed = true
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _uiState.update { it.copy(isBusy = false, phraseError = SyncPhraseError.JOIN_FAILED) }
+                completed = true
             } finally {
                 keyCopy.fill(0)
+                if (!completed) {
+                    _uiState.update { it.copy(isBusy = false) }
+                }
             }
         }
     }
@@ -407,17 +519,31 @@ class SyncRecoveryPhraseViewModel(
     }
 
     private fun loadWordsOnDemand() {
-        val derivedWords = runCatching {
-            keyManager?.withBundle { bundle ->
-                val keyCopy = bundle.vaultKeyCopy()
+        wordsJob?.cancel()
+        _uiState.update { it.copy(isLoadingWords = true, wordsLoadError = false, words = emptyList()) }
+        wordsJob = viewModelScope.launch {
+            val derivedWords = withContext(ioDispatcher) {
                 try {
-                    Bip39Codec.encode(keyCopy)
-                } finally {
-                    keyCopy.fill(0)
+                    keyManager?.withBundle { bundle ->
+                        val keyCopy = bundle.vaultKeyCopy()
+                        try {
+                            Bip39Codec.encode(keyCopy)
+                        } finally {
+                            keyCopy.fill(0)
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
                 }
             }
-        }.getOrNull().orEmpty()
-        _uiState.update { it.copy(words = derivedWords) }
+            if (derivedWords.isNullOrEmpty()) {
+                _uiState.update { it.copy(isLoadingWords = false, wordsLoadError = true, words = emptyList()) }
+            } else {
+                _uiState.update { it.copy(isLoadingWords = false, wordsLoadError = false, words = derivedWords) }
+            }
+        }
     }
 
     private fun clearVerifiedVaultKey() {
@@ -426,6 +552,8 @@ class SyncRecoveryPhraseViewModel(
     }
 
     public override fun onCleared() {
+        wordsJob?.cancel()
+        wordsJob = null
         clearVerifiedVaultKey()
         remotePointer = null
         _uiState.value = SyncRecoveryPhraseUiState()

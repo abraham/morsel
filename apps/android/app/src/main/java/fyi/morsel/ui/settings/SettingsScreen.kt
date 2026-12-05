@@ -35,6 +35,8 @@ import fyi.morsel.R
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.LegalDocument
 import fyi.morsel.ui.common.LegalDocumentSheet
+import fyi.morsel.ui.common.MorselDelayedLoadingIndicator
+import fyi.morsel.ui.common.MorselLoadErrorState
 import fyi.morsel.ui.common.morselScaffoldWindowInsets
 import fyi.morsel.ui.theme.MorselPreviewLightDark
 import java.time.Instant
@@ -71,6 +73,9 @@ fun SettingsScreen(
     onOpenAiSettings: () -> Unit,
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
+    isLoading: Boolean = false,
+    loadError: Boolean = false,
+    onRetryLoad: () -> Unit = {},
     signalsActionCollectionEnabled: Boolean = true,
     activeGoalCount: Int = 0,
     savedPlaceCount: Int = 0,
@@ -252,6 +257,23 @@ fun SettingsScreen(
             )
         }
     ) { innerPadding ->
+        if (isLoading) {
+            MorselDelayedLoadingIndicator(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            )
+            return@Scaffold
+        }
+        if (loadError) {
+            MorselLoadErrorState(
+                onRetry = onRetryLoad,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            )
+            return@Scaffold
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()

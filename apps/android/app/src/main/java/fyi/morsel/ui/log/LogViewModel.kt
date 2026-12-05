@@ -35,6 +35,9 @@ import fyi.morsel.data.signals.NoOpSignalEventCollector
 import fyi.morsel.data.signals.SignalEntrySource
 import fyi.morsel.data.signals.SignalEventCollector
 import fyi.morsel.data.signals.SignalEventDraft
+import fyi.morsel.data.sync.SinglePhotoDownloadResult
+import fyi.morsel.data.sync.SyncEngine
+import fyi.morsel.ui.common.PendingPhotoUiStatus
 import fyi.morsel.ui.goals.PendingGoalUndo
 import java.time.Clock
 import java.time.Duration
@@ -50,6 +53,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -105,6 +109,8 @@ sealed interface PendingPlanUndo {
 
 data class LogUiState(
     val isLoading: Boolean = true,
+    val loadError: Boolean = false,
+    val actionError: Boolean = false,
     val today: LocalDate = LocalDate.EPOCH,
     val zoomLevel: CalendarZoomLevel = CalendarZoomLevel.DAY,
     val anchorDate: LocalDate = LocalDate.EPOCH,
@@ -119,6 +125,8 @@ data class LogUiState(
     val pendingUndo: PendingUndoDelete? = null,
     val pendingPlanUndo: PendingPlanUndo? = null,
     val pendingGoalUndo: PendingGoalUndo? = null,
+    val pendingPhotoStates: Map<String, PendingPhotoUiStatus> = emptyMap(),
+    val pendingPhotoDownloadError: PendingPhotoDownloadError? = null,
     val scrollCommand: CalendarScrollCommand? = null,
     val canAnalyzeBalanceWithGemma: Boolean = false,
     val isAnalyzingBalanceWithGemma: Boolean = false,
@@ -140,8 +148,13 @@ class LogViewModel(
     locale: Locale = Locale.getDefault(),
     private val computationDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val signalEventCollector: SignalEventCollector = NoOpSignalEventCollector,
-    private val onFinalizeDelete: suspend (LogEntry) -> Unit = {}
+    private val onFinalizeDelete: suspend (LogEntry) -> Unit = {},
+    downloadPendingPhotoNow: (suspend (String) -> SinglePhotoDownloadResult)? = null
 ) : ViewModel() {
+    private val pendingPhotoController = LogPendingPhotoController(
+        scope = viewModelScope,
+        downloadPhotoNow = downloadPendingPhotoNow
+    )
     private var nextUndoEventId = 0L
     private var nextScrollCommandId = 0L
     private var gemmaBalanceJob: Job? = null
@@ -154,6 +167,8 @@ class LogViewModel(
     private val canAnalyzeBalanceWithGemma = MutableStateFlow(false)
     private val isAnalyzingBalanceWithGemma = MutableStateFlow(false)
     private val gemmaBalanceError = MutableStateFlow(false)
+    private val actionError = MutableStateFlow(false)
+    private val retryTrigger = MutableStateFlow(0L)
 
     // A new value (even with the same zone) re-evaluates "today", e.g. after midnight.
     private val timeContext = MutableStateFlow(TimeContext(zoneId, locale, revision = 0))
@@ -209,8 +224,14 @@ class LogViewModel(
     init {
         if (mealBalanceEngine != null) {
             viewModelScope.launch {
-                mealBalancePreferencesStore.getPreferences()
-                mealBalanceEngine.warmUp()
+                try {
+                    mealBalancePreferencesStore.getPreferences()
+                    mealBalanceEngine.warmUp()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Best-effort balance warm-up; log stays functional without highlights.
+                }
             }
         }
         val aiParser = mealBalanceAiParser
@@ -227,153 +248,185 @@ class LogViewModel(
         }
     }
 
-    val uiState: StateFlow<LogUiState> = combine(
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val uiState: StateFlow<LogUiState> = retryTrigger.flatMapLatest {
         combine(
-            entryRepository.observeEntries(),
-            visiblePlannedEntries,
-            shoppingListRepository?.observeUncheckedCount() ?: flowOf(0),
-            pinnedGoalInputs,
-            balanceInputs
-        ) { entries, planned, uncheckedShoppingCount, goalInputs, balance ->
-            LogDataInputs(entries, planned, uncheckedShoppingCount, goalInputs, balance)
-        },
-        selectedFilter,
-        calendarState,
-        combine(pendingUndo, pendingPlanUndo, pendingGoalUndo) { entryUndo, planUndo, goalUndo ->
-            Triple(entryUndo, planUndo, goalUndo)
-        },
-        timeContext
-    ) { inputs, filter, calendar, undos, time ->
-        val entries = inputs.entries
-        val plannedEntries = inputs.plannedEntries
-        val uncheckedShoppingCount = inputs.uncheckedShoppingCount
-        val (pinnedGoals, allPlannedEntries, reminderSchedule) = inputs.pinnedGoalInputs
-        val (undo, planUndo, goalUndo) = undos
-        val now = clock.instant()
-        val today = now.atZone(time.zoneId).toLocalDate()
-        val firstDayOfWeek = WeekFields.of(time.locale).firstDayOfWeek
-        val balanceParserForGoals = inputs.balance.parser ?: MealBalanceParser()
-        val loggedDescriptionsForGoals = entries.flatMap { it.items }.associate { it.id to it.description }
-        val loggedOverridesForGoals = inputs.balance.overrides.forLoggedItems(loggedDescriptionsForGoals)
-        val evaluatedPinnedGoals = if (pinnedGoals.isEmpty()) {
-            emptyList()
-        } else {
-            pinnedGoals.map { goal ->
-                GoalsEvaluator.evaluate(
-                    goal = goal,
-                    entries = entries,
-                    plannedEntries = allPlannedEntries,
-                    reminderSchedule = reminderSchedule,
-                    zoneId = time.zoneId,
-                    locale = time.locale,
-                    now = now,
-                    balanceParser = balanceParserForGoals,
-                    balanceOverrides = loggedOverridesForGoals
-                )
-            }
-        }
-        val hasFood = entries.any { it.hasFood } || plannedEntries.any { it.hasFood }
-        val hasDrink = entries.any { it.hasDrink } || plannedEntries.any { it.hasDrink }
-        val filteredEntries = if (filter == null) {
-            entries
-        } else {
-            entries.mapNotNull { entry ->
-                val matchingItems = entry.items.filter { it.type == filter }
-                if (matchingItems.isEmpty()) null else entry.copy(items = matchingItems)
-            }
-        }
-        val filteredPlanned = if (filter == null) {
-            plannedEntries
-        } else {
-            plannedEntries.mapNotNull { plan ->
-                val matchingItems = plan.items.filter { it.type == filter }
-                if (matchingItems.isEmpty()) null else plan.copy(items = matchingItems)
-            }
-        }
-        val includeEmptyToday = filteredEntries.isNotEmpty() || filteredPlanned.isNotEmpty()
-        val rawDaySections = CalendarProjector.buildDaySections(
-            entries = filteredEntries,
-            today = today,
-            zoneId = time.zoneId,
-            includeEmptyTodayAnchor = includeEmptyToday,
-            plannedEntries = filteredPlanned
-        )
-        val balanceParser = inputs.balance.parser
-        val storedOverrides = inputs.balance.overrides
-        val enrichedDaySections = if (balanceParser == null) {
-            rawDaySections
-        } else {
-            val allLoggedDescriptions = entries.flatMap { it.items }.associate { it.id to it.description }
-            val loggedOverrides = storedOverrides.forLoggedItems(allLoggedDescriptions)
-            val allPlannedDescriptions = filteredPlanned.flatMap { it.items }.associate { it.id to it.description }
-            val plannedOverrides = storedOverrides.forPlannedItems(allPlannedDescriptions)
-            val allEntriesByDate = entries.groupBy { it.localDate }
-            rawDaySections.map { section ->
-                val fullDayEntries = allEntriesByDate[section.date].orEmpty()
-                val dayBalance = if (fullDayEntries.isNotEmpty()) {
-                    MealBalanceCalculator.evaluateDayEntries(
-                        date = section.date,
-                        dayEntries = fullDayEntries,
-                        parser = balanceParser,
-                        overrides = loggedOverrides
+            combine(
+                entryRepository.observeEntries(),
+                visiblePlannedEntries,
+                shoppingListRepository?.observeUncheckedCount() ?: flowOf(0),
+                pinnedGoalInputs,
+                balanceInputs
+            ) { entries, planned, uncheckedShoppingCount, goalInputs, balance ->
+                LogDataInputs(entries, planned, uncheckedShoppingCount, goalInputs, balance)
+            },
+            selectedFilter,
+            calendarState,
+            combine(pendingUndo, pendingPlanUndo, pendingGoalUndo) { entryUndo, planUndo, goalUndo ->
+                Triple(entryUndo, planUndo, goalUndo)
+            },
+            timeContext
+        ) { inputs, filter, calendar, undos, time ->
+            val entries = inputs.entries
+            val plannedEntries = inputs.plannedEntries
+            val uncheckedShoppingCount = inputs.uncheckedShoppingCount
+            val (pinnedGoals, allPlannedEntries, reminderSchedule) = inputs.pinnedGoalInputs
+            val (undo, planUndo, goalUndo) = undos
+            val now = clock.instant()
+            val today = now.atZone(time.zoneId).toLocalDate()
+            val firstDayOfWeek = WeekFields.of(time.locale).firstDayOfWeek
+            val balanceParserForGoals = inputs.balance.parser ?: MealBalanceParser()
+            val loggedDescriptionsForGoals = entries.flatMap { it.items }.associate { it.id to it.description }
+            val loggedOverridesForGoals = inputs.balance.overrides.forLoggedItems(loggedDescriptionsForGoals)
+            val evaluatedPinnedGoals = if (pinnedGoals.isEmpty()) {
+                emptyList()
+            } else {
+                pinnedGoals.map { goal ->
+                    GoalsEvaluator.evaluate(
+                        goal = goal,
+                        entries = entries,
+                        plannedEntries = allPlannedEntries,
+                        reminderSchedule = reminderSchedule,
+                        zoneId = time.zoneId,
+                        locale = time.locale,
+                        now = now,
+                        balanceParser = balanceParserForGoals,
+                        balanceOverrides = loggedOverridesForGoals
                     )
-                } else {
-                    null
                 }
-                val entryBalances = section.entries.associate { entry ->
-                    entry.id to MealBalanceCalculator.evaluateEntry(entry, balanceParser, loggedOverrides)
+            }
+            val hasFood = entries.any { it.hasFood } || plannedEntries.any { it.hasFood }
+            val hasDrink = entries.any { it.hasDrink } || plannedEntries.any { it.hasDrink }
+            val filteredEntries = if (filter == null) {
+                entries
+            } else {
+                entries.mapNotNull { entry ->
+                    val matchingItems = entry.items.filter { it.type == filter }
+                    if (matchingItems.isEmpty()) null else entry.copy(items = matchingItems)
                 }
-                val plannedBalances = section.plannedEntries.associate { plan ->
-                    plan.id to MealBalanceCalculator.evaluatePlannedEntry(plan, balanceParser, plannedOverrides)
+            }
+            val filteredPlanned = if (filter == null) {
+                plannedEntries
+            } else {
+                plannedEntries.mapNotNull { plan ->
+                    val matchingItems = plan.items.filter { it.type == filter }
+                    if (matchingItems.isEmpty()) null else plan.copy(items = matchingItems)
                 }
-                section.copy(
-                    dayBalance = dayBalance,
-                    entryBalances = entryBalances,
-                    plannedBalances = plannedBalances
+            }
+            val includeEmptyToday = filteredEntries.isNotEmpty() || filteredPlanned.isNotEmpty()
+            val rawDaySections = CalendarProjector.buildDaySections(
+                entries = filteredEntries,
+                today = today,
+                zoneId = time.zoneId,
+                includeEmptyTodayAnchor = includeEmptyToday,
+                plannedEntries = filteredPlanned
+            )
+            val balanceParser = inputs.balance.parser
+            val storedOverrides = inputs.balance.overrides
+            val enrichedDaySections = if (balanceParser == null) {
+                rawDaySections
+            } else {
+                val allLoggedDescriptions = entries.flatMap { it.items }.associate { it.id to it.description }
+                val loggedOverrides = storedOverrides.forLoggedItems(allLoggedDescriptions)
+                val allPlannedDescriptions = filteredPlanned.flatMap { it.items }.associate { it.id to it.description }
+                val plannedOverrides = storedOverrides.forPlannedItems(allPlannedDescriptions)
+                val allEntriesByDate = entries.groupBy { it.localDate }
+                rawDaySections.map { section ->
+                    val fullDayEntries = allEntriesByDate[section.date].orEmpty()
+                    val dayBalance = if (fullDayEntries.isNotEmpty()) {
+                        MealBalanceCalculator.evaluateDayEntries(
+                            date = section.date,
+                            dayEntries = fullDayEntries,
+                            parser = balanceParser,
+                            overrides = loggedOverrides
+                        )
+                    } else {
+                        null
+                    }
+                    val entryBalances = section.entries.associate { entry ->
+                        entry.id to MealBalanceCalculator.evaluateEntry(entry, balanceParser, loggedOverrides)
+                    }
+                    val plannedBalances = section.plannedEntries.associate { plan ->
+                        plan.id to MealBalanceCalculator.evaluatePlannedEntry(plan, balanceParser, plannedOverrides)
+                    }
+                    section.copy(
+                        dayBalance = dayBalance,
+                        entryBalances = entryBalances,
+                        plannedBalances = plannedBalances
+                    )
+                }
+            }
+            LogUiState(
+                isLoading = false,
+                today = today,
+                zoomLevel = calendar.zoomLevel,
+                anchorDate = calendar.anchorDate,
+                daySections = enrichedDaySections,
+                weekSections = CalendarProjector.buildWeekSections(
+                    entries = filteredEntries,
+                    today = today,
+                    zoneId = time.zoneId,
+                    firstDayOfWeek = firstDayOfWeek,
+                    includeEmptyCurrentWeek = includeEmptyToday,
+                    plannedEntries = filteredPlanned
+                ),
+                monthSections = CalendarProjector.buildMonthSections(
+                    entries = filteredEntries,
+                    today = today,
+                    zoneId = time.zoneId,
+                    firstDayOfWeek = firstDayOfWeek,
+                    plannedEntries = filteredPlanned
+                ),
+                selectedFilter = filter,
+                showTypeFilter = (hasFood && hasDrink) || filter != null,
+                hasAnyItems = entries.isNotEmpty() || plannedEntries.isNotEmpty(),
+                activeShoppingListUncheckedCount = uncheckedShoppingCount,
+                pinnedGoals = evaluatedPinnedGoals,
+                pendingUndo = undo,
+                pendingPlanUndo = planUndo,
+                pendingGoalUndo = goalUndo,
+                scrollCommand = calendar.scrollCommand,
+                canAnalyzeBalanceWithGemma = inputs.balance.canAnalyzeWithGemma,
+                isAnalyzingBalanceWithGemma = inputs.balance.isAnalyzingWithGemma,
+                gemmaBalanceError = inputs.balance.gemmaError
+            )
+        }
+            .flowOn(computationDispatcher)
+            .catch { e ->
+                if (e is CancellationException) throw e
+                emit(LogUiState(isLoading = false, loadError = true, today = initialToday, anchorDate = initialToday))
+            }
+            .combine(pendingPhotoController.state) { state, pendingPhotos ->
+                state.copy(
+                    pendingPhotoStates = pendingPhotos.states,
+                    pendingPhotoDownloadError = pendingPhotos.error
                 )
             }
-        }
-        LogUiState(
-            isLoading = false,
-            today = today,
-            zoomLevel = calendar.zoomLevel,
-            anchorDate = calendar.anchorDate,
-            daySections = enrichedDaySections,
-            weekSections = CalendarProjector.buildWeekSections(
-                entries = filteredEntries,
-                today = today,
-                zoneId = time.zoneId,
-                firstDayOfWeek = firstDayOfWeek,
-                includeEmptyCurrentWeek = includeEmptyToday,
-                plannedEntries = filteredPlanned
-            ),
-            monthSections = CalendarProjector.buildMonthSections(
-                entries = filteredEntries,
-                today = today,
-                zoneId = time.zoneId,
-                firstDayOfWeek = firstDayOfWeek,
-                plannedEntries = filteredPlanned
-            ),
-            selectedFilter = filter,
-            showTypeFilter = (hasFood && hasDrink) || filter != null,
-            hasAnyItems = entries.isNotEmpty() || plannedEntries.isNotEmpty(),
-            activeShoppingListUncheckedCount = uncheckedShoppingCount,
-            pinnedGoals = evaluatedPinnedGoals,
-            pendingUndo = undo,
-            pendingPlanUndo = planUndo,
-            pendingGoalUndo = goalUndo,
-            scrollCommand = calendar.scrollCommand,
-            canAnalyzeBalanceWithGemma = inputs.balance.canAnalyzeWithGemma,
-            isAnalyzingBalanceWithGemma = inputs.balance.isAnalyzingWithGemma,
-            gemmaBalanceError = inputs.balance.gemmaError
-        )
+            .combine(actionError) { state, hasActionError ->
+                state.copy(actionError = hasActionError)
+            }
     }
-        .flowOn(computationDispatcher)
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000L),
             initialValue = LogUiState(isLoading = true, today = initialToday, anchorDate = initialToday)
         )
+
+    fun retryLoad() {
+        retryTrigger.update { it + 1L }
+    }
+
+    fun dismissActionError() {
+        actionError.value = false
+    }
+
+    fun downloadPendingPhoto(photoUuid: String) {
+        pendingPhotoController.download(photoUuid)
+    }
+
+    fun dismissPendingPhotoError(eventId: Long) {
+        pendingPhotoController.dismissError(eventId)
+    }
 
     fun onFilterChange(filter: ItemType?) {
         selectedFilter.value = filter
@@ -449,8 +502,8 @@ class LogViewModel(
     }
 
     fun deleteEntry(entryId: Long) {
-        viewModelScope.launch {
-            val deleted = entryRepository.deleteEntry(entryId) ?: return@launch
+        launchMutation {
+            val deleted = entryRepository.deleteEntry(entryId) ?: return@launchMutation
             signalEventCollector.record(
                 SignalEventDraft.entryDeleted(
                     primaryItemType = deleted.items.firstOrNull()?.type ?: ItemType.FOOD,
@@ -469,7 +522,7 @@ class LogViewModel(
     fun undoDelete() {
         val current = pendingUndo.value ?: return
         pendingUndo.value = null
-        viewModelScope.launch {
+        launchMutation {
             entryRepository.restoreEntry(current.entry)
             signalEventCollector.record(
                 SignalEventDraft.entryDeleteUndone(
@@ -492,7 +545,7 @@ class LogViewModel(
     fun logPlannedEntry(plannedEntryId: Long) {
         val repo = plannedEntryRepository ?: return
         val zone = timeContext.value.zoneId
-        viewModelScope.launch {
+        launchMutation {
             try {
                 val result = repo.logPlannedEntry(plannedEntryId = plannedEntryId, zoneId = zone)
                 val loggedEntry = entryRepository.getEntry(result.entryId)
@@ -525,7 +578,7 @@ class LogViewModel(
 
     fun skipPlannedEntry(plannedEntryId: Long) {
         val repo = plannedEntryRepository ?: return
-        viewModelScope.launch {
+        launchMutation {
             if (repo.skipPlannedEntry(plannedEntryId)) {
                 nextUndoEventId += 1
                 pendingPlanUndo.value = PendingPlanUndo.SkippedPlannedEntry(
@@ -538,8 +591,8 @@ class LogViewModel(
 
     fun deletePlannedEntry(plannedEntryId: Long) {
         val repo = plannedEntryRepository ?: return
-        viewModelScope.launch {
-            val deleted = repo.deletePlannedEntry(plannedEntryId) ?: return@launch
+        launchMutation {
+            val deleted = repo.deletePlannedEntry(plannedEntryId) ?: return@launchMutation
             onPlannedEntryDeletedExternally(deleted)
         }
     }
@@ -583,7 +636,7 @@ class LogViewModel(
         val current = pendingPlanUndo.value ?: return
         val repo = plannedEntryRepository ?: return
         pendingPlanUndo.value = null
-        viewModelScope.launch {
+        launchMutation {
             when (current) {
                 is PendingPlanUndo.BatchCreated -> repo.deleteBatch(current.batchId)
 
@@ -617,7 +670,7 @@ class LogViewModel(
         val current = pendingGoalUndo.value ?: return
         val repo = goalRepository ?: return
         pendingGoalUndo.value = null
-        viewModelScope.launch {
+        launchMutation {
             repo.restoreGoal(current.goal)
         }
     }
@@ -639,13 +692,13 @@ class LogViewModel(
         rememberForPhrase: Boolean
     ) {
         val repo = mealBalanceOverrideRepository ?: return
-        viewModelScope.launch {
+        launchMutation {
             if (rememberForPhrase) {
                 repo.savePhraseOverride(phrase = phrase, categories = categories)
                 // Clear any existing per-item override if user opted into a global phrase rule
                 // only if no other custom spans exist; otherwise update the item override too.
             }
-            val targetId = item.itemId ?: return@launch
+            val targetId = item.itemId ?: return@launchMutation
             if (!rememberForPhrase) {
                 val safeStart = startIndex.coerceIn(0, item.description.length)
                 val safeEnd = endIndex.coerceIn(safeStart, item.description.length)
@@ -686,7 +739,7 @@ class LogViewModel(
 
     fun resetBalanceItemOverride(isPlanned: Boolean, itemId: Long) {
         val repo = mealBalanceOverrideRepository ?: return
-        viewModelScope.launch {
+        launchMutation {
             if (isPlanned) {
                 repo.clearPlannedItemOverride(itemId)
             } else {
@@ -703,7 +756,8 @@ class LogViewModel(
         gemmaBalanceJob?.cancel()
         gemmaBalanceError.value = false
         isAnalyzingBalanceWithGemma.value = true
-        gemmaBalanceJob = viewModelScope.launch {
+        var job: Job? = null
+        job = viewModelScope.launch {
             try {
                 var anySuccess = false
                 for (item in items) {
@@ -740,9 +794,13 @@ class LogViewModel(
             } catch (_: Exception) {
                 gemmaBalanceError.value = true
             } finally {
-                isAnalyzingBalanceWithGemma.value = false
+                if (gemmaBalanceJob === job) {
+                    gemmaBalanceJob = null
+                    isAnalyzingBalanceWithGemma.value = false
+                }
             }
         }
+        gemmaBalanceJob = job
     }
 
     fun cancelGemmaBalanceAnalysis() {
@@ -764,10 +822,28 @@ class LogViewModel(
         }
     }
 
+    private fun launchMutation(block: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                actionError.value = true
+            }
+        }
+    }
+
     private fun finalizeDelete(entry: LogEntry) {
         if (entry.allPhotoFileNames.isEmpty()) return
         viewModelScope.launch {
-            onFinalizeDelete(entry)
+            try {
+                onFinalizeDelete(entry)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Best-effort photo cleanup; orphan sweep retries on next launch.
+            }
         }
     }
 
@@ -786,7 +862,8 @@ class LogViewModel(
             zoneId: ZoneId = ZoneId.systemDefault(),
             locale: Locale = Locale.getDefault(),
             signalEventCollector: SignalEventCollector = NoOpSignalEventCollector,
-            onFinalizeDelete: suspend (LogEntry) -> Unit = {}
+            onFinalizeDelete: suspend (LogEntry) -> Unit = {},
+            syncEngine: SyncEngine? = null
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 LogViewModel(
@@ -803,7 +880,8 @@ class LogViewModel(
                     zoneId = zoneId,
                     locale = locale,
                     signalEventCollector = signalEventCollector,
-                    onFinalizeDelete = onFinalizeDelete
+                    onFinalizeDelete = onFinalizeDelete,
+                    downloadPendingPhotoNow = syncEngine?.let { engine -> { uuid -> engine.downloadPhotoNow(uuid) } }
                 )
             }
         }

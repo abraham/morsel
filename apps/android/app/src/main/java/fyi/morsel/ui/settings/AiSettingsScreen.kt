@@ -56,6 +56,9 @@ import fyi.morsel.data.ai.NpuCapability
 import fyi.morsel.data.ai.NpuVendor
 import fyi.morsel.data.ai.UnsupportedReason
 import fyi.morsel.ui.common.MaxContentWidth
+import fyi.morsel.ui.common.MorselDelayedLoadingIndicator
+import fyi.morsel.ui.common.MorselErrorBanner
+import fyi.morsel.ui.common.MorselLoadErrorState
 import fyi.morsel.ui.common.morselScaffoldWindowInsets
 import fyi.morsel.ui.theme.MorselPreviewLightDark
 import java.io.File
@@ -74,7 +77,9 @@ fun AiSettingsScreen(
     onDismissDeleteDialog: () -> Unit,
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
-    onRefreshStorage: () -> Unit = {}
+    onRefreshStorage: () -> Unit = {},
+    onRetryLoad: () -> Unit = {},
+    onDismissActionError: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -111,6 +116,23 @@ fun AiSettingsScreen(
             )
         }
     ) { innerPadding ->
+        if (uiState.isLoading) {
+            MorselDelayedLoadingIndicator(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            )
+            return@Scaffold
+        }
+        if (uiState.loadError) {
+            MorselLoadErrorState(
+                onRetry = onRetryLoad,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            )
+            return@Scaffold
+        }
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -118,8 +140,18 @@ fun AiSettingsScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             contentPadding = PaddingValues(vertical = 8.dp)
         ) {
-            if (uiState.isLoading) {
-                return@LazyColumn
+            if (uiState.actionError) {
+                item(key = "action_error") {
+                    MorselErrorBanner(
+                        message = stringResource(R.string.action_error_generic),
+                        actionLabel = stringResource(R.string.action_confirm),
+                        onAction = onDismissActionError,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = MaxContentWidth)
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                }
             }
 
             when (val capability = uiState.capability) {

@@ -150,7 +150,8 @@ class SyncManagementActionsTest {
             syncPeerDao = peerDao,
             syncLocalStateDao = localDao,
             syncBlobQueueDao = blobDao,
-            deviceDisplayName = name
+            deviceDisplayName = name,
+            ioDispatcher = testDispatcher
         )
     }
 
@@ -174,6 +175,7 @@ class SyncManagementActionsTest {
 
         // 1. Update WebDAV credentials: probe failure rejects without overwriting; valid credentials update host!
         devA.viewModel.onOpenWebDavDialog()
+        advanceUntilIdle()
         devA.viewModel.onWebDavUrlChanged("https://dav2.example.com/morsel/")
         devA.viewModel.onWebDavPasswordChanged("bad-pw")
         storage.probeFailure = SyncProbeResult.Failure(SyncProbeFailureReason.AUTH_FAILED)

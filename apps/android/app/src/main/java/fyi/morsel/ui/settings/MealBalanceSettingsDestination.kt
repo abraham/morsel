@@ -21,6 +21,9 @@ internal fun MealBalanceSettingsDestination(dependencies: AppDependencies, onNav
         onMealBalanceHighlightsChange = viewModel::onMealBalanceHighlightsChanged,
         personalPlateRules = uiState.personalPlateRules,
         onDeletePersonalPlateRule = viewModel::onDeletePersonalPlateRule,
-        onNavigateBack = onNavigateBack
+        onNavigateBack = onNavigateBack,
+        isLoading = uiState.isLoading,
+        loadError = uiState.loadError,
+        onRetryLoad = viewModel::onRetryLoad
     )
 }

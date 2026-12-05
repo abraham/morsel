@@ -35,6 +35,8 @@ import fyi.morsel.data.balance.PersonalPhraseOverride
 import fyi.morsel.data.balance.PlateCategory
 import fyi.morsel.ui.balance.HealthyEatingPlateAboutSheet
 import fyi.morsel.ui.balance.labelRes
+import fyi.morsel.ui.common.MorselDelayedLoadingIndicator
+import fyi.morsel.ui.common.MorselLoadErrorState
 import fyi.morsel.ui.common.morselScaffoldWindowInsets
 import fyi.morsel.ui.theme.MorselPreviewLightDark
 import java.time.Instant
@@ -46,7 +48,10 @@ fun MealBalanceSettingsScreen(
     personalPlateRules: List<PersonalPhraseOverride>,
     onDeletePersonalPlateRule: (PersonalPhraseOverride) -> Unit,
     onNavigateBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isLoading: Boolean = false,
+    loadError: Boolean = false,
+    onRetryLoad: () -> Unit = {}
 ) {
     var showAboutSheet by rememberSaveable { mutableStateOf(false) }
 
@@ -78,6 +83,23 @@ fun MealBalanceSettingsScreen(
             )
         }
     ) { innerPadding ->
+        if (isLoading) {
+            MorselDelayedLoadingIndicator(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            )
+            return@Scaffold
+        }
+        if (loadError) {
+            MorselLoadErrorState(
+                onRetry = onRetryLoad,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            )
+            return@Scaffold
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()

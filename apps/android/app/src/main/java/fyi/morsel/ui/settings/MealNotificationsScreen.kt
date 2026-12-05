@@ -67,6 +67,8 @@ import fyi.morsel.data.notifications.MealReminderSchedule
 import fyi.morsel.data.notifications.MealReminderSlot
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.MaxContentWidth
+import fyi.morsel.ui.common.MorselDelayedLoadingIndicator
+import fyi.morsel.ui.common.MorselErrorBanner
 import fyi.morsel.ui.common.morselScaffoldWindowInsets
 import fyi.morsel.ui.theme.MorselPreviewLightDark
 import java.time.LocalTime
@@ -82,6 +84,7 @@ fun MealNotificationsScreen(
     onOpenExactAlarmSettings: () -> Unit,
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
+    onDismissActionError: () -> Unit = {},
     canScheduleExactAlarmsProvider: (Context) -> Boolean = { context ->
         context.getSystemService(android.app.AlarmManager::class.java)?.canScheduleExactAlarms() == true
     }
@@ -133,6 +136,14 @@ fun MealNotificationsScreen(
             )
         }
     ) { innerPadding ->
+        if (uiState.isLoading) {
+            MorselDelayedLoadingIndicator(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            )
+            return@Scaffold
+        }
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -140,6 +151,19 @@ fun MealNotificationsScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             contentPadding = PaddingValues(vertical = 8.dp)
         ) {
+            if (uiState.actionError) {
+                item(key = "action_error") {
+                    MorselErrorBanner(
+                        message = stringResource(R.string.action_error_generic),
+                        actionLabel = stringResource(R.string.action_confirm),
+                        onAction = onDismissActionError,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = MaxContentWidth)
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                }
+            }
             if (uiState.showNotificationsBlockedBanner) {
                 item(key = "permission_banner") {
                     NotificationBlockedBanner(

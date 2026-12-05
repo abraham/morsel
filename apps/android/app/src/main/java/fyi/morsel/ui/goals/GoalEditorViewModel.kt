@@ -52,6 +52,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -78,6 +79,7 @@ class GoalEditorViewModel(
 ) : ViewModel() {
     private val initialToday = clock.instant().atZone(zoneId).toLocalDate()
     private var creationSource: GoalCreationSource = GoalCreationSource.FORM
+    private var loadJob: Job? = null
     private var aiJob: Job? = null
     private var baselineJob: Job? = null
     private var initialSnapshot: GoalInput? = null
@@ -105,8 +107,25 @@ class GoalEditorViewModel(
 
     init {
         observeKeywordAutocomplete()
-        viewModelScope.launch {
-            val pinnedCount = goalRepository.countPinnedActiveGoals()
+        loadInitialData()
+    }
+
+    fun retryLoad() {
+        if (!_uiState.value.loadError) return
+        _uiState.update { it.copy(isLoading = goalId != null, loadError = false) }
+        loadInitialData()
+    }
+
+    private fun loadInitialData() {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
+            val pinnedCount = try {
+                goalRepository.countPinnedActiveGoals()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                0
+            }
             val aiReady = try {
                 goalAiParser?.isAvailable() == true
             } catch (e: CancellationException) {
@@ -115,8 +134,16 @@ class GoalEditorViewModel(
                 false
             }
             if (goalId != null) {
-                val loaded = goalRepository.getGoal(goalId)
+                val loaded = try {
+                    goalRepository.getGoal(goalId)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    _uiState.update { it.copy(isLoading = false, loadError = true) }
+                    return@launch
+                }
                 if (loaded == null) {
+                    _uiState.update { it.copy(isLoading = false, loadError = false) }
                     _events.send(GoalEditorEvent.NotFound)
                     return@launch
                 }
@@ -130,6 +157,7 @@ class GoalEditorViewModel(
             } else {
                 _uiState.update {
                     it.copy(
+                        loadError = false,
                         canParseWithAi = aiReady,
                         canPinMore = pinnedCount < GoalRepository.MAX_PINNED_GOALS
                     )
@@ -172,7 +200,8 @@ class GoalEditorViewModel(
         aiJob?.cancel()
         _uiState.update { it.copy(isParsingWithAi = true, aiParseError = false) }
         val today = clock.instant().atZone(zoneId).toLocalDate()
-        aiJob = viewModelScope.launch {
+        var job: Job? = null
+        job = viewModelScope.launch {
             try {
                 when (val result = parser.parse(phrase, today)) {
                     is GoalAiParseResult.Success -> {
@@ -190,9 +219,13 @@ class GoalEditorViewModel(
             } catch (_: Exception) {
                 _uiState.update { it.copy(aiParseError = true) }
             } finally {
-                _uiState.update { it.copy(isParsingWithAi = false) }
+                if (aiJob === job) {
+                    aiJob = null
+                    _uiState.update { it.copy(isParsingWithAi = false) }
+                }
             }
         }
+        aiJob = job
     }
 
     fun cancelAiParse() {
@@ -280,11 +313,20 @@ class GoalEditorViewModel(
                     )
                 }
             }
-            repo.observeSuggestionsFor(requestFlow).collect { suggestions ->
-                _uiState.update { state ->
-                    if (state.keywordSuggestions == suggestions) state else state.copy(keywordSuggestions = suggestions)
+            repo.observeSuggestionsFor(requestFlow)
+                .catch { e ->
+                    if (e is CancellationException) throw e
+                    emit(emptyList())
                 }
-            }
+                .collect { suggestions ->
+                    _uiState.update { state ->
+                        if (state.keywordSuggestions == suggestions) {
+                            state
+                        } else {
+                            state.copy(keywordSuggestions = suggestions)
+                        }
+                    }
+                }
         }
     }
 
@@ -349,11 +391,18 @@ class GoalEditorViewModel(
     }
 
     fun save() {
-        val state = _uiState.value
-        if (!state.canSave) return
+        var snapshot: GoalEditorUiState? = null
+        _uiState.update { current ->
+            if (!current.canSave) {
+                current
+            } else {
+                snapshot = current
+                current.copy(isSaving = true, actionError = null)
+            }
+        }
+        val state = snapshot ?: return
 
         aiJob?.cancel()
-        _uiState.update { it.copy(isSaving = true, actionError = null) }
         val input = GoalRuleDefaults.toGoalInput(state)
         viewModelScope.launch {
             try {
@@ -382,47 +431,93 @@ class GoalEditorViewModel(
 
     fun togglePauseResume() {
         val targetId = goalId ?: return
-        val nextStatus = if (_uiState.value.status == GoalStatus.PAUSED) GoalStatus.ACTIVE else GoalStatus.PAUSED
+        var nextStatus: GoalStatus? = null
+        _uiState.update { current ->
+            if (current.isSaving || current.isLoading || current.loadError) {
+                current
+            } else {
+                nextStatus = if (current.status == GoalStatus.PAUSED) GoalStatus.ACTIVE else GoalStatus.PAUSED
+                current.copy(isSaving = true, actionError = null)
+            }
+        }
+        val statusToApply = nextStatus ?: return
+
         viewModelScope.launch {
-            if (goalRepository.setStatus(targetId, nextStatus)) {
-                val action = if (nextStatus == GoalStatus.PAUSED) {
-                    GoalStatusChangeAction.PAUSED
-                } else {
-                    GoalStatusChangeAction.RESUMED
-                }
-                signalEventCollector.record(SignalEventDraft.goalStatusChanged(action))
-                initialSnapshot = initialSnapshot?.copy(
-                    status = nextStatus,
-                    pinnedToHome = if (nextStatus == GoalStatus.ACTIVE) {
-                        initialSnapshot?.pinnedToHome == true
+            try {
+                if (goalRepository.setStatus(targetId, statusToApply)) {
+                    val action = if (statusToApply == GoalStatus.PAUSED) {
+                        GoalStatusChangeAction.PAUSED
                     } else {
-                        false
+                        GoalStatusChangeAction.RESUMED
                     }
-                )
-                updateEditorState {
-                    it.copy(
-                        status = nextStatus,
-                        pinnedToHome = if (nextStatus == GoalStatus.ACTIVE) it.pinnedToHome else false
+                    signalEventCollector.record(SignalEventDraft.goalStatusChanged(action))
+                    initialSnapshot = initialSnapshot?.copy(
+                        status = statusToApply,
+                        pinnedToHome = if (statusToApply == GoalStatus.ACTIVE) {
+                            initialSnapshot?.pinnedToHome == true
+                        } else {
+                            false
+                        }
                     )
+                    updateEditorState {
+                        it.copy(
+                            status = statusToApply,
+                            pinnedToHome = if (statusToApply == GoalStatus.ACTIVE) it.pinnedToHome else false
+                        )
+                    }
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _uiState.update { it.copy(actionError = GoalEditorActionError.SaveFailed) }
+            } finally {
+                _uiState.update { it.copy(isSaving = false) }
             }
         }
     }
 
     fun archive() {
         val targetId = goalId ?: return
+        var started = false
+        _uiState.update { current ->
+            if (current.isSaving || current.isLoading || current.loadError) {
+                current
+            } else {
+                started = true
+                current.copy(isSaving = true, actionError = null)
+            }
+        }
+        if (!started) return
+
         viewModelScope.launch {
-            if (goalRepository.setStatus(targetId, GoalStatus.ARCHIVED)) {
-                signalEventCollector.record(SignalEventDraft.goalStatusChanged(GoalStatusChangeAction.ARCHIVED))
-                _events.send(GoalEditorEvent.Saved)
+            try {
+                if (goalRepository.setStatus(targetId, GoalStatus.ARCHIVED)) {
+                    signalEventCollector.record(SignalEventDraft.goalStatusChanged(GoalStatusChangeAction.ARCHIVED))
+                    _events.send(GoalEditorEvent.Saved)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _uiState.update { it.copy(actionError = GoalEditorActionError.SaveFailed) }
+            } finally {
+                _uiState.update { it.copy(isSaving = false) }
             }
         }
     }
 
     fun delete() {
         val targetId = goalId ?: return
-        if (_uiState.value.isSaving) return
-        _uiState.update { it.copy(isSaving = true, actionError = null) }
+        var started = false
+        _uiState.update { current ->
+            if (current.isSaving || current.isLoading || current.loadError) {
+                current
+            } else {
+                started = true
+                current.copy(isSaving = true, actionError = null)
+            }
+        }
+        if (!started) return
+
         viewModelScope.launch {
             try {
                 val deleted = goalRepository.deleteGoal(targetId)

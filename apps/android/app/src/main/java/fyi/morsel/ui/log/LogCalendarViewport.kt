@@ -182,7 +182,7 @@ internal fun LogCalendarViewport(
                     onOpenDayBalance = onOpenDayBalance,
                     onOpenEntryBalance = onOpenEntryBalance,
                     onOpenPlannedBalance = onOpenPlannedBalance,
-                    pendingPhotoStates = callbacks.pendingPhotoStates,
+                    pendingPhotoStates = uiState.pendingPhotoStates,
                     onDownloadPendingPhoto = callbacks.onDownloadPendingPhoto,
                     modifier = Modifier.fillMaxSize()
                 )

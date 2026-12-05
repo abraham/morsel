@@ -27,12 +27,16 @@ import fyi.morsel.data.signals.SignalEventDraft
 import java.time.Clock
 import java.time.ZoneId
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
@@ -44,6 +48,8 @@ private data class GoalsTimeContext(val zoneId: ZoneId, val locale: Locale, val 
 private data class GoalsTransientState(
     val pausedSectionExpanded: Boolean = false,
     val pinLimitReached: Boolean = false,
+    val isCreatingTemplate: Boolean = false,
+    val actionError: Boolean = false,
     val pendingUndoDelete: PendingGoalUndo? = null
 )
 
@@ -54,6 +60,8 @@ data class PendingGoalUndo(val eventId: Long, val goal: Goal)
  */
 data class GoalsUiState(
     val isLoading: Boolean = true,
+    val loadError: Boolean = false,
+    val actionError: Boolean = false,
     val activeGoals: List<GoalEvaluation> = emptyList(),
     val pausedAndCompletedGoals: List<GoalEvaluation> = emptyList(),
     val pausedSectionExpanded: Boolean = false,
@@ -79,110 +87,170 @@ class GoalsViewModel(
 ) : ViewModel() {
     private val timeContext = MutableStateFlow(GoalsTimeContext(initialZoneId, initialLocale, revision = 0L))
     private val transientState = MutableStateFlow(GoalsTransientState())
+    private val retryTrigger = MutableStateFlow(0L)
     private var nextUndoEventId = 0L
 
-    val uiState: StateFlow<GoalsUiState> = combine(
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val uiState: StateFlow<GoalsUiState> = retryTrigger.flatMapLatest {
         combine(
-            goalRepository.observeAllGoals(),
-            entryRepository.observeEntries(),
-            plannedEntryRepository?.observeAllPlannedEntries() ?: flowOf(emptyList())
-        ) { goals, entries, plans -> Triple(goals, entries, plans) },
-        combine(
-            mealReminderStore.schedule,
-            mealBalanceEngine?.parser ?: flowOf(MealBalanceParser()),
-            mealBalanceOverrideRepository?.observeOverrides() ?: flowOf(StoredMealBalanceOverrides())
-        ) { reminderSchedule, balanceParser, storedOverrides ->
-            Triple(reminderSchedule, balanceParser, storedOverrides)
-        },
-        transientState,
-        timeContext
-    ) { (goals, entries, plans), (reminderSchedule, balanceParser, storedOverrides), transient, time ->
-        val now = clock.instant()
-        val loggedOverrides = storedOverrides.forLoggedItems(
-            entries.flatMap { it.items }.associate { it.id to it.description }
-        )
-        val evaluated = goals.map { goal ->
-            GoalsEvaluator.evaluate(
-                goal = goal,
-                entries = entries,
-                plannedEntries = plans,
-                reminderSchedule = reminderSchedule,
-                zoneId = time.zoneId,
-                locale = time.locale,
-                now = now,
-                balanceParser = balanceParser,
-                balanceOverrides = loggedOverrides
+            combine(
+                goalRepository.observeAllGoals(),
+                entryRepository.observeEntries(),
+                plannedEntryRepository?.observeAllPlannedEntries() ?: flowOf(emptyList())
+            ) { goals, entries, plans -> Triple(goals, entries, plans) },
+            combine(
+                mealReminderStore.schedule,
+                mealBalanceEngine?.parser ?: flowOf(MealBalanceParser()),
+                mealBalanceOverrideRepository?.observeOverrides() ?: flowOf(StoredMealBalanceOverrides())
+            ) { reminderSchedule, balanceParser, storedOverrides ->
+                Triple(reminderSchedule, balanceParser, storedOverrides)
+            },
+            transientState,
+            timeContext
+        ) { (goals, entries, plans), (reminderSchedule, balanceParser, storedOverrides), transient, time ->
+            val now = clock.instant()
+            val loggedOverrides = storedOverrides.forLoggedItems(
+                entries.flatMap { it.items }.associate { it.id to it.description }
+            )
+            val evaluated = goals.map { goal ->
+                GoalsEvaluator.evaluate(
+                    goal = goal,
+                    entries = entries,
+                    plannedEntries = plans,
+                    reminderSchedule = reminderSchedule,
+                    zoneId = time.zoneId,
+                    locale = time.locale,
+                    now = now,
+                    balanceParser = balanceParser,
+                    balanceOverrides = loggedOverrides
+                )
+            }
+            val active = evaluated.filter { it.goal.status == GoalStatus.ACTIVE && !it.isCompleted }
+            val pausedAndCompleted = evaluated.filter { it.goal.status != GoalStatus.ACTIVE || it.isCompleted }
+
+            GoalsUiState(
+                isLoading = false,
+                loadError = false,
+                actionError = transient.actionError,
+                activeGoals = active,
+                pausedAndCompletedGoals = pausedAndCompleted,
+                pausedSectionExpanded = transient.pausedSectionExpanded,
+                pinLimitReached = transient.pinLimitReached,
+                pendingUndoDelete = transient.pendingUndoDelete
             )
         }
-        val active = evaluated.filter { it.goal.status == GoalStatus.ACTIVE && !it.isCompleted }
-        val pausedAndCompleted = evaluated.filter { it.goal.status != GoalStatus.ACTIVE || it.isCompleted }
-
-        GoalsUiState(
-            isLoading = false,
-            activeGoals = active,
-            pausedAndCompletedGoals = pausedAndCompleted,
-            pausedSectionExpanded = transient.pausedSectionExpanded,
-            pinLimitReached = transient.pinLimitReached,
-            pendingUndoDelete = transient.pendingUndoDelete
-        )
-    }
-        .flowOn(computationDispatcher)
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-            initialValue = GoalsUiState(isLoading = true)
-        )
+            .flowOn(computationDispatcher)
+            .catch { e ->
+                if (e is CancellationException) throw e
+                emit(GoalsUiState(isLoading = false, loadError = true))
+            }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        initialValue = GoalsUiState(isLoading = true)
+    )
 
     init {
         viewModelScope.launch {
-            mealReminderStore.getSchedule()
+            try {
+                mealReminderStore.getSchedule()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Best-effort schedule warm-up; goals still evaluate with defaults.
+            }
         }
     }
 
+    fun retryLoad() {
+        retryTrigger.update { it + 1L }
+    }
+
+    fun dismissActionError() {
+        transientState.update { it.copy(actionError = false) }
+    }
+
     fun createFromTemplate(template: GoalStarterTemplate) {
+        var started = false
+        transientState.update { state ->
+            if (state.isCreatingTemplate) {
+                state
+            } else {
+                started = true
+                state.copy(isCreatingTemplate = true, actionError = false)
+            }
+        }
+        if (!started) return
+
         val today = clock.instant().atZone(timeContext.value.zoneId).toLocalDate()
         val input = template.input(today)
         viewModelScope.launch {
-            goalRepository.createGoal(input)
-            signalEventCollector.record(
-                SignalEventDraft.goalCreated(
-                    source = GoalCreationSource.TEMPLATE,
-                    targetCount = input.targetCount
+            try {
+                goalRepository.createGoal(input)
+                signalEventCollector.record(
+                    SignalEventDraft.goalCreated(
+                        source = GoalCreationSource.TEMPLATE,
+                        targetCount = input.targetCount
+                    )
                 )
-            )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                transientState.update { it.copy(actionError = true) }
+            } finally {
+                transientState.update { it.copy(isCreatingTemplate = false) }
+            }
         }
     }
 
     fun togglePinned(goalId: Long, pinned: Boolean) {
         viewModelScope.launch {
-            when (goalRepository.setPinned(goalId, pinned)) {
-                PinGoalResult.LimitReached -> transientState.update { it.copy(pinLimitReached = true) }
+            try {
+                when (goalRepository.setPinned(goalId, pinned)) {
+                    PinGoalResult.LimitReached -> transientState.update { it.copy(pinLimitReached = true) }
 
-                PinGoalResult.Updated,
-                PinGoalResult.NotFound -> transientState.update { it.copy(pinLimitReached = false) }
+                    PinGoalResult.Updated,
+                    PinGoalResult.NotFound -> transientState.update { it.copy(pinLimitReached = false) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                transientState.update { it.copy(actionError = true) }
             }
         }
     }
 
     fun setStatus(goalId: Long, status: GoalStatus) {
         viewModelScope.launch {
-            if (goalRepository.setStatus(goalId, status)) {
-                val action = when (status) {
-                    GoalStatus.ACTIVE -> GoalStatusChangeAction.RESUMED
-                    GoalStatus.PAUSED -> GoalStatusChangeAction.PAUSED
-                    GoalStatus.ARCHIVED -> GoalStatusChangeAction.ARCHIVED
+            try {
+                if (goalRepository.setStatus(goalId, status)) {
+                    val action = when (status) {
+                        GoalStatus.ACTIVE -> GoalStatusChangeAction.RESUMED
+                        GoalStatus.PAUSED -> GoalStatusChangeAction.PAUSED
+                        GoalStatus.ARCHIVED -> GoalStatusChangeAction.ARCHIVED
+                    }
+                    signalEventCollector.record(SignalEventDraft.goalStatusChanged(action))
                 }
-                signalEventCollector.record(SignalEventDraft.goalStatusChanged(action))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                transientState.update { it.copy(actionError = true) }
             }
         }
     }
 
     fun deleteGoal(goalId: Long) {
         viewModelScope.launch {
-            val deleted = goalRepository.deleteGoal(goalId) ?: return@launch
-            signalEventCollector.record(SignalEventDraft.goalStatusChanged(GoalStatusChangeAction.DELETED))
-            nextUndoEventId += 1L
-            transientState.update { it.copy(pendingUndoDelete = PendingGoalUndo(nextUndoEventId, deleted)) }
+            try {
+                val deleted = goalRepository.deleteGoal(goalId) ?: return@launch
+                signalEventCollector.record(SignalEventDraft.goalStatusChanged(GoalStatusChangeAction.DELETED))
+                nextUndoEventId += 1L
+                transientState.update { it.copy(pendingUndoDelete = PendingGoalUndo(nextUndoEventId, deleted)) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                transientState.update { it.copy(actionError = true) }
+            }
         }
     }
 
@@ -195,7 +263,13 @@ class GoalsViewModel(
         val pending = transientState.value.pendingUndoDelete ?: return
         transientState.update { it.copy(pendingUndoDelete = null) }
         viewModelScope.launch {
-            goalRepository.restoreGoal(pending.goal)
+            try {
+                goalRepository.restoreGoal(pending.goal)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                transientState.update { it.copy(actionError = true) }
+            }
         }
     }
 

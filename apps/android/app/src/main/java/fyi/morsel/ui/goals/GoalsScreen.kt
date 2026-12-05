@@ -79,6 +79,7 @@ import fyi.morsel.data.goals.GoalTargetUnit
 import fyi.morsel.ui.common.MaxContentWidth
 import fyi.morsel.ui.common.MorselCard
 import fyi.morsel.ui.common.MorselEmptyState
+import fyi.morsel.ui.common.MorselLoadErrorState
 import fyi.morsel.ui.common.MorselSectionHeader
 import fyi.morsel.ui.common.MorselSpacing
 import fyi.morsel.ui.common.labelRes
@@ -98,6 +99,8 @@ data class GoalsCallbacks(
     val onUndoDelete: () -> Unit = {},
     val onDismissUndo: (Long) -> Unit = {},
     val onDismissPinLimit: () -> Unit = {},
+    val onDismissActionError: () -> Unit = {},
+    val onRetryLoad: () -> Unit = {},
     val onNavigateBack: () -> Unit = {}
 )
 
@@ -107,6 +110,7 @@ fun GoalsScreen(uiState: GoalsUiState, callbacks: GoalsCallbacks, modifier: Modi
     val deletedMessage = stringResource(R.string.goals_deleted_snackbar)
     val undoLabel = stringResource(R.string.action_undo)
     val pinLimitMessage = stringResource(R.string.goals_pin_limit_snackbar)
+    val actionErrorMessage = stringResource(R.string.action_error_generic)
 
     LaunchedEffect(uiState.pendingUndoDelete?.eventId) {
         val pending = uiState.pendingUndoDelete ?: return@LaunchedEffect
@@ -129,6 +133,15 @@ fun GoalsScreen(uiState: GoalsUiState, callbacks: GoalsCallbacks, modifier: Modi
             duration = SnackbarDuration.Short
         )
         callbacks.onDismissPinLimit()
+    }
+
+    LaunchedEffect(uiState.actionError) {
+        if (!uiState.actionError) return@LaunchedEffect
+        snackbarHostState.showSnackbar(
+            message = actionErrorMessage,
+            duration = SnackbarDuration.Short
+        )
+        callbacks.onDismissActionError()
     }
 
     Scaffold(
@@ -169,6 +182,15 @@ fun GoalsScreen(uiState: GoalsUiState, callbacks: GoalsCallbacks, modifier: Modi
                 ) {
                     CircularProgressIndicator()
                 }
+            }
+
+            uiState.loadError -> {
+                MorselLoadErrorState(
+                    onRetry = callbacks.onRetryLoad,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                )
             }
 
             uiState.isEmpty -> {

@@ -63,6 +63,7 @@ import fyi.morsel.ui.common.MaxContentWidth
 import fyi.morsel.ui.common.MorselEmptyState
 import fyi.morsel.ui.common.MorselFloatingTab
 import fyi.morsel.ui.common.MorselFloatingToolbar
+import fyi.morsel.ui.common.MorselLoadErrorState
 import fyi.morsel.ui.common.MorselSpacing
 import fyi.morsel.ui.common.morselScaffoldWindowInsets
 import fyi.morsel.ui.theme.MorselPreviewLightDark
@@ -86,6 +87,8 @@ data class ShoppingListCallbacks(
     val onOrganizeWithAi: () -> Unit = {},
     val onCancelAiOrganization: () -> Unit = {},
     val onDismissAiError: () -> Unit = {},
+    val onDismissActionError: () -> Unit = {},
+    val onRetryLoad: () -> Unit = {},
     val onToggleCheckedSectionExpanded: () -> Unit = {},
     val onPlanMeal: (() -> Unit)? = null,
     val onPlanNextWeek: (() -> Unit)? = null,
@@ -100,6 +103,7 @@ fun ShoppingListScreen(uiState: ShoppingListUiState, callbacks: ShoppingListCall
     val snackbarHostState = remember { SnackbarHostState() }
     val undoLabel = stringResource(R.string.action_undo)
     val itemRemovedMessage = stringResource(R.string.shopping_list_snackbar_item_removed)
+    val actionErrorMessage = stringResource(R.string.action_error_generic)
 
     // Manual input stays in RAM only (not rememberSaveable) to avoid putting grocery text in SavedStateHandle.
     var manualInput by remember { mutableStateOf("") }
@@ -130,6 +134,15 @@ fun ShoppingListScreen(uiState: ShoppingListUiState, callbacks: ShoppingListCall
             SnackbarResult.ActionPerformed -> callbacks.onUndo()
             SnackbarResult.Dismissed -> callbacks.onDismissUndo(pending.eventId)
         }
+    }
+
+    LaunchedEffect(uiState.actionError) {
+        if (!uiState.actionError) return@LaunchedEffect
+        snackbarHostState.showSnackbar(
+            message = actionErrorMessage,
+            duration = SnackbarDuration.Short
+        )
+        callbacks.onDismissActionError()
     }
 
     val requestClearList: () -> Unit = {
@@ -229,6 +242,15 @@ fun ShoppingListScreen(uiState: ShoppingListUiState, callbacks: ShoppingListCall
                     ) {
                         CircularProgressIndicator()
                     }
+                }
+
+                uiState.loadError -> {
+                    MorselLoadErrorState(
+                        onRetry = callbacks.onRetryLoad,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding)
+                    )
                 }
 
                 uiState.isEmpty -> {

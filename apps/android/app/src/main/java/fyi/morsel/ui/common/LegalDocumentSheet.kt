@@ -27,6 +27,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -155,8 +156,9 @@ fun LegalDocumentSheet(document: LegalDocument, onDismiss: () -> Unit) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var blocks by remember(document) { mutableStateOf<List<LegalMarkdownBlock>?>(null) }
     var loadError by remember(document) { mutableStateOf(false) }
+    var retryAttempt by remember(document) { mutableIntStateOf(0) }
 
-    LaunchedEffect(document) {
+    LaunchedEffect(document, retryAttempt) {
         loadError = false
         blocks = null
         try {
@@ -205,12 +207,24 @@ fun LegalDocumentSheet(document: LegalDocument, onDismiss: () -> Unit) {
 
             when {
                 loadError -> {
-                    Text(
-                        text = stringResource(R.string.legal_load_error),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 20.dp)
-                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.legal_load_error),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        TextButton(
+                            onClick = { retryAttempt += 1 },
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                        ) {
+                            Text(text = stringResource(R.string.action_retry))
+                        }
+                    }
                 }
 
                 blocks == null -> {

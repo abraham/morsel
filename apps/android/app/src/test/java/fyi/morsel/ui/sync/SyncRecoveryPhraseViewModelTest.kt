@@ -97,10 +97,14 @@ class SyncRecoveryPhraseViewModelTest {
             storageFactory = { InMemorySyncStorage() },
             syncEngine = null,
             syncScheduler = null,
-            quizIndexSelector = { listOf(2, 10, 21) }
+            quizIndexSelector = { listOf(2, 10, 21) },
+            ioDispatcher = testDispatcher
         )
+        advanceUntilIdle()
 
         assertEquals(SyncRecoveryPhraseStep.VIEW_WORDS, vm.uiState.value.step)
+        assertFalse(vm.uiState.value.isLoadingWords)
+        assertFalse(vm.uiState.value.wordsLoadError)
         assertEquals(expectedWords, vm.uiState.value.words)
 
         vm.onStartVerify3Words()
@@ -242,5 +246,42 @@ class SyncRecoveryPhraseViewModelTest {
         assertEquals(SyncRecoveryPhraseStep.RESTORED, vm.uiState.value.step)
         assertTrue(keyManager.hasBundle())
         assertTrue(prefs.preferences.value.enabled)
+    }
+
+    @Test
+    fun viewBackup_surfacesLoadErrorAndRecoversOnRetry() = runTest(testDispatcher) {
+        val keyManager = SyncKeyManager(
+            WrappedKeyFile(
+                file = lazyOf(File(tempFolder.root, "retry.key")),
+                domain = "sync-state",
+                keks = InMemoryKeyEncryptionKeys()
+            )
+        )
+        val vm = SyncRecoveryPhraseViewModel(
+            initialMode = SyncRecoveryPhraseMode.VIEW_BACKUP,
+            keyManager = keyManager,
+            preferencesStore = InMemorySyncPreferencesStore(),
+            storageFactory = { InMemorySyncStorage() },
+            syncEngine = null,
+            syncScheduler = null,
+            ioDispatcher = testDispatcher
+        )
+        advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.isLoadingWords)
+        assertTrue(vm.uiState.value.wordsLoadError)
+        assertTrue(vm.uiState.value.words.isEmpty())
+
+        SyncWebDavCredentials.fromStrings("https://files.example.com/dav/morsel/", "abraham", "pw").use { creds ->
+            SyncSecretBundle(vaultId, rightKey, deviceId, creds).use { bundle ->
+                keyManager.write(bundle)
+            }
+        }
+        vm.onRetryLoadWords()
+        advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.isLoadingWords)
+        assertFalse(vm.uiState.value.wordsLoadError)
+        assertEquals(Bip39Codec.encode(rightKey), vm.uiState.value.words)
     }
 }

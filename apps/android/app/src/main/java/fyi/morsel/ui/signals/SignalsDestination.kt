@@ -47,6 +47,8 @@ internal fun SignalsDestination(
             onActionCollectionChange = viewModel::setActionCollectionEnabled,
             onLateNightHourChange = viewModel::setLateNightHour,
             onClearRecordedActions = viewModel::clearRecordedActions,
+            onDismissActionError = viewModel::dismissActionError,
+            onRetryLoad = viewModel::retryLoad,
             onOpenGoals = if (dependencies.goalRepository != null) onOpenGoals else null,
             onNavigateBack = onNavigateBack
         )

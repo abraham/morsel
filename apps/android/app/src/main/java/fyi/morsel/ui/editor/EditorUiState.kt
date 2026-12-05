@@ -41,6 +41,7 @@ data class EditorItemUiState(
 data class EditorUiState(
     val isEditMode: Boolean,
     val isLoading: Boolean,
+    val loadError: Boolean = false,
     val isSaving: Boolean = false,
     val isImportingPhoto: Boolean = false,
     val photoImportError: Boolean = false,
@@ -66,12 +67,14 @@ data class EditorUiState(
         get() = items.size == 1
 
     fun canAddPhotoFor(itemIndex: Int): Boolean = !isLoading &&
+        !loadError &&
         !isSaving &&
         !isImportingPhoto &&
         (items.getOrNull(itemIndex)?.remainingPhotoSlots ?: 0) > 0
 
     val canSave: Boolean
         get() = !isLoading &&
+            !loadError &&
             !isSaving &&
             !isImportingPhoto &&
             items.isNotEmpty() &&

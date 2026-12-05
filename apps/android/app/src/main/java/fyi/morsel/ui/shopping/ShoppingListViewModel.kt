@@ -32,10 +32,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -48,6 +50,7 @@ private data class ShoppingTransientState(
     val isOrganizingWithAi: Boolean = false,
     val aiAvailable: Boolean = false,
     val aiError: Boolean = false,
+    val actionError: Boolean = false,
     val checkedSectionExpanded: Boolean = true,
     val pendingUndo: ShoppingListUndo? = null,
     val autocompleteSuggestions: List<FoodAutocompleteSuggestion> = emptyList()
@@ -68,6 +71,7 @@ sealed interface ShoppingListUndo {
  */
 data class ShoppingListUiState(
     val isLoading: Boolean = true,
+    val loadError: Boolean = false,
     val metadata: ShoppingListMetadata? = null,
     val uncheckedSections: List<ShoppingListCategorySection> = emptyList(),
     val checkedItems: List<ShoppingListItem> = emptyList(),
@@ -78,6 +82,7 @@ data class ShoppingListUiState(
     val isOrganizingWithAi: Boolean = false,
     val canOrganizeWithAi: Boolean = false,
     val aiError: Boolean = false,
+    val actionError: Boolean = false,
     val pendingUndo: ShoppingListUndo? = null,
     val autocompleteSuggestions: List<FoodAutocompleteSuggestion> = emptyList()
 ) {
@@ -108,6 +113,7 @@ class ShoppingListViewModel(
 ) : ViewModel() {
     private val timeContext = MutableStateFlow(ShoppingTimeContext(zoneId = initialZoneId, revision = 0L))
     private val transientState = MutableStateFlow(ShoppingTransientState())
+    private val retryTrigger = MutableStateFlow(0L)
     private val manualQueryFlow = MutableStateFlow("")
     private val manualInputFocused = MutableStateFlow(false)
     private val suppressedManualQuery = MutableStateFlow<String?>(null)
@@ -119,65 +125,58 @@ class ShoppingListViewModel(
     private var nextUndoEventId = 0L
     private var aiJob: Job? = null
     private var regenerateJob: Job? = null
+    private var autoGenerateObserverJob: Job? = null
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val upcomingPlansFlow = timeContext.flatMapLatest { time ->
         val today = clock.instant().atZone(time.zoneId).toLocalDate()
-        latestToday = today
         plannedEntryRepository?.observeUpcomingPlannedEntries(today) ?: flowOf(emptyList())
     }
 
-    val uiState: StateFlow<ShoppingListUiState> = combine(
-        shoppingListRepository.observeShoppingList(),
-        upcomingPlansFlow,
-        transientState,
-        timeContext
-    ) { snapshot, upcomingPlans, transient, time ->
-        val today = clock.instant().atZone(time.zoneId).toLocalDate()
-        latestToday = today
-        latestUpcomingPlans = upcomingPlans
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val uiState: StateFlow<ShoppingListUiState> = retryTrigger.flatMapLatest {
+        combine(
+            shoppingListRepository.observeShoppingList(),
+            upcomingPlansFlow,
+            transientState
+        ) { snapshot, upcomingPlans, transient ->
+            val currentFingerprint = ShoppingListOrganizer.computeSourceFingerprint(upcomingPlans)
+            val hasPlansDrifted = !snapshot.isEmpty &&
+                snapshot.metadata?.sourcePlanFingerprint != currentFingerprint &&
+                (currentFingerprint != null || snapshot.items.any { !it.isManual })
 
-        // First open with no saved list and available upcoming plans -> auto-generate once off main thread.
-        if (snapshot.isEmpty &&
-            snapshot.metadata == null &&
-            upcomingPlans.isNotEmpty() &&
-            !suppressAutoGenerate &&
-            !autoGenerateAttempted &&
-            !transient.isGenerating
-        ) {
-            autoGenerateAttempted = true
-            triggerDeterministicRegeneration(upcomingPlans, today)
+            val uncheckedByCategory = snapshot.items
+                .filter { !it.isChecked }
+                .groupBy { it.category }
+            val uncheckedSections = ShoppingCategory.entries.mapNotNull { category ->
+                val categoryItems = uncheckedByCategory[category] ?: return@mapNotNull null
+                ShoppingListCategorySection(category = category, items = categoryItems)
+            }
+            val checkedItems = snapshot.items.filter { it.isChecked }
+
+            ShoppingListUiState(
+                isLoading = false,
+                loadError = false,
+                metadata = snapshot.metadata,
+                uncheckedSections = uncheckedSections,
+                checkedItems = checkedItems,
+                checkedSectionExpanded = transient.checkedSectionExpanded,
+                upcomingPlannedMealCount = upcomingPlans.size,
+                hasPlansDrifted = hasPlansDrifted,
+                isGenerating = transient.isGenerating,
+                isOrganizingWithAi = transient.isOrganizingWithAi,
+                canOrganizeWithAi = transient.aiAvailable && upcomingPlans.isNotEmpty(),
+                aiError = transient.aiError,
+                actionError = transient.actionError,
+                pendingUndo = transient.pendingUndo,
+                autocompleteSuggestions = transient.autocompleteSuggestions
+            )
         }
-
-        val currentFingerprint = ShoppingListOrganizer.computeSourceFingerprint(upcomingPlans)
-        val hasPlansDrifted = !snapshot.isEmpty &&
-            snapshot.metadata?.sourcePlanFingerprint != currentFingerprint &&
-            (currentFingerprint != null || snapshot.items.any { !it.isManual })
-
-        val uncheckedByCategory = snapshot.items
-            .filter { !it.isChecked }
-            .groupBy { it.category }
-        val uncheckedSections = ShoppingCategory.entries.mapNotNull { category ->
-            val categoryItems = uncheckedByCategory[category] ?: return@mapNotNull null
-            ShoppingListCategorySection(category = category, items = categoryItems)
-        }
-        val checkedItems = snapshot.items.filter { it.isChecked }
-
-        ShoppingListUiState(
-            isLoading = false,
-            metadata = snapshot.metadata,
-            uncheckedSections = uncheckedSections,
-            checkedItems = checkedItems,
-            checkedSectionExpanded = transient.checkedSectionExpanded,
-            upcomingPlannedMealCount = upcomingPlans.size,
-            hasPlansDrifted = hasPlansDrifted,
-            isGenerating = transient.isGenerating,
-            isOrganizingWithAi = transient.isOrganizingWithAi,
-            canOrganizeWithAi = transient.aiAvailable && upcomingPlans.isNotEmpty(),
-            aiError = transient.aiError,
-            pendingUndo = transient.pendingUndo,
-            autocompleteSuggestions = transient.autocompleteSuggestions
-        )
+            .flowOn(computationDispatcher)
+            .catch { e ->
+                if (e is CancellationException) throw e
+                emit(ShoppingListUiState(isLoading = false, loadError = true))
+            }
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
@@ -198,7 +197,43 @@ class ShoppingListViewModel(
                 transientState.update { it.copy(aiAvailable = available) }
             }
         }
+        observeAutoGeneration()
         observeManualAutocomplete()
+    }
+
+    fun retryLoad() {
+        retryTrigger.update { it + 1L }
+        observeAutoGeneration()
+    }
+
+    private fun observeAutoGeneration() {
+        autoGenerateObserverJob?.cancel()
+        autoGenerateObserverJob = viewModelScope.launch {
+            combine(
+                shoppingListRepository.observeShoppingList(),
+                upcomingPlansFlow,
+                timeContext
+            ) { snapshot, upcomingPlans, time ->
+                Triple(snapshot, upcomingPlans, clock.instant().atZone(time.zoneId).toLocalDate())
+            }
+                .catch { e ->
+                    if (e is CancellationException) throw e
+                }
+                .collect { (snapshot, upcomingPlans, today) ->
+                    latestToday = today
+                    latestUpcomingPlans = upcomingPlans
+                    if (snapshot.isEmpty &&
+                        snapshot.metadata == null &&
+                        upcomingPlans.isNotEmpty() &&
+                        !suppressAutoGenerate &&
+                        !autoGenerateAttempted &&
+                        !transientState.value.isGenerating
+                    ) {
+                        autoGenerateAttempted = true
+                        triggerDeterministicRegeneration(upcomingPlans, today)
+                    }
+                }
+        }
     }
 
     private fun observeManualAutocomplete() {
@@ -224,9 +259,14 @@ class ShoppingListViewModel(
                     )
                 }
             }
-            repo.observeSuggestionsFor(requestFlow).collect { suggestions ->
-                transientState.update { it.copy(autocompleteSuggestions = suggestions) }
-            }
+            repo.observeSuggestionsFor(requestFlow)
+                .catch { e ->
+                    if (e is CancellationException) throw e
+                    emit(emptyList())
+                }
+                .collect { suggestions ->
+                    transientState.update { it.copy(autocompleteSuggestions = suggestions) }
+                }
         }
     }
 
@@ -268,14 +308,14 @@ class ShoppingListViewModel(
         aiJob?.cancel()
         transientState.update { it.copy(isOrganizingWithAi = true, isGenerating = false, aiError = false) }
 
-        aiJob = viewModelScope.launch {
+        var job: Job? = null
+        job = viewModelScope.launch {
             try {
                 val today = latestToday
                 val upcoming = withContext(computationDispatcher) {
                     ShoppingListOrganizer.filterUpcomingPlans(plans, today)
                 }
                 if (upcoming.isEmpty()) {
-                    transientState.update { it.copy(isOrganizingWithAi = false) }
                     return@launch
                 }
 
@@ -293,13 +333,13 @@ class ShoppingListViewModel(
                             )
                         }
                         shoppingListRepository.replaceFromOrganizedList(organized)
-                        transientState.update { it.copy(isOrganizingWithAi = false, aiError = false) }
+                        transientState.update { it.copy(aiError = false) }
                     }
 
                     ShoppingListAiResult.Unavailable,
                     ShoppingListAiResult.Failed -> {
                         // Non-destructive fallback: existing list and checkmarks remain completely intact.
-                        transientState.update { it.copy(isOrganizingWithAi = false, aiError = true) }
+                        transientState.update { it.copy(aiError = true) }
                     }
                 }
             } catch (e: CancellationException) {
@@ -307,9 +347,13 @@ class ShoppingListViewModel(
             } catch (_: Exception) {
                 transientState.update { it.copy(aiError = true) }
             } finally {
-                transientState.update { it.copy(isOrganizingWithAi = false) }
+                if (aiJob === job) {
+                    aiJob = null
+                    transientState.update { it.copy(isOrganizingWithAi = false) }
+                }
             }
         }
+        aiJob = job
     }
 
     fun cancelAiOrganization() {
@@ -322,9 +366,19 @@ class ShoppingListViewModel(
         transientState.update { it.copy(aiError = false) }
     }
 
+    fun dismissActionError() {
+        transientState.update { it.copy(actionError = false) }
+    }
+
     fun toggleItemChecked(itemId: Long, isChecked: Boolean) {
         viewModelScope.launch {
-            shoppingListRepository.setItemChecked(itemId, isChecked)
+            try {
+                shoppingListRepository.setItemChecked(itemId, isChecked)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                transientState.update { it.copy(actionError = true) }
+            }
         }
     }
 
@@ -333,33 +387,54 @@ class ShoppingListViewModel(
         suppressAutoGenerate = true
         suppressedManualQuery.value = null
         manualQueryFlow.value = ""
-        transientState.update { it.copy(autocompleteSuggestions = emptyList()) }
+        transientState.update { it.copy(autocompleteSuggestions = emptyList(), actionError = false) }
         viewModelScope.launch {
-            val catalogLookup = foodAutocompleteRepository?.getCatalogCategoryLookup() ?: { null }
-            shoppingListRepository.addManualItem(rawName, catalogLookup)
+            try {
+                val catalogLookup = foodAutocompleteRepository?.getCatalogCategoryLookup() ?: { null }
+                shoppingListRepository.addManualItem(rawName, catalogLookup)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                transientState.update { it.copy(actionError = true) }
+            }
         }
         return true
     }
 
     fun deleteItem(itemId: Long) {
         viewModelScope.launch {
-            val deleted = shoppingListRepository.deleteItem(itemId) ?: return@launch
-            suppressAutoGenerate = true
-            nextUndoEventId += 1L
-            transientState.update {
-                it.copy(pendingUndo = ShoppingListUndo.SingleItem(nextUndoEventId, deleted))
+            try {
+                val deleted = shoppingListRepository.deleteItem(itemId) ?: return@launch
+                suppressAutoGenerate = true
+                nextUndoEventId += 1L
+                transientState.update {
+                    it.copy(pendingUndo = ShoppingListUndo.SingleItem(nextUndoEventId, deleted), actionError = false)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                transientState.update { it.copy(actionError = true) }
             }
         }
     }
 
     fun clearCheckedItems() {
         viewModelScope.launch {
-            val cleared = shoppingListRepository.clearCheckedItems()
-            if (cleared.isEmpty()) return@launch
-            suppressAutoGenerate = true
-            nextUndoEventId += 1L
-            transientState.update {
-                it.copy(pendingUndo = ShoppingListUndo.ClearedChecked(nextUndoEventId, cleared))
+            try {
+                val cleared = shoppingListRepository.clearCheckedItems()
+                if (cleared.isEmpty()) return@launch
+                suppressAutoGenerate = true
+                nextUndoEventId += 1L
+                transientState.update {
+                    it.copy(
+                        pendingUndo = ShoppingListUndo.ClearedChecked(nextUndoEventId, cleared),
+                        actionError = false
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                transientState.update { it.copy(actionError = true) }
             }
         }
     }
@@ -368,9 +443,15 @@ class ShoppingListViewModel(
         val current = transientState.value.pendingUndo ?: return
         transientState.update { it.copy(pendingUndo = null) }
         viewModelScope.launch {
-            when (current) {
-                is ShoppingListUndo.SingleItem -> shoppingListRepository.restoreItem(current.item)
-                is ShoppingListUndo.ClearedChecked -> shoppingListRepository.restoreItems(current.items)
+            try {
+                when (current) {
+                    is ShoppingListUndo.SingleItem -> shoppingListRepository.restoreItem(current.item)
+                    is ShoppingListUndo.ClearedChecked -> shoppingListRepository.restoreItems(current.items)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                transientState.update { it.copy(actionError = true) }
             }
         }
     }
@@ -388,10 +469,22 @@ class ShoppingListViewModel(
         regenerateJob?.cancel()
         regenerateJob = null
         transientState.update {
-            it.copy(isGenerating = false, isOrganizingWithAi = false, aiError = false, pendingUndo = null)
+            it.copy(
+                isGenerating = false,
+                isOrganizingWithAi = false,
+                aiError = false,
+                actionError = false,
+                pendingUndo = null
+            )
         }
         viewModelScope.launch {
-            shoppingListRepository.clearAll()
+            try {
+                shoppingListRepository.clearAll()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                transientState.update { it.copy(actionError = true) }
+            }
         }
     }
 
@@ -405,18 +498,27 @@ class ShoppingListViewModel(
 
     private fun triggerDeterministicRegeneration(plans: List<PlannedEntry>, today: LocalDate) {
         regenerateJob?.cancel()
-        transientState.update { it.copy(isGenerating = true) }
-        regenerateJob = viewModelScope.launch {
+        transientState.update { it.copy(isGenerating = true, actionError = false) }
+        var job: Job? = null
+        job = viewModelScope.launch {
             try {
                 val catalogLookup = foodAutocompleteRepository?.getCatalogCategoryLookup() ?: { null }
                 val organized = withContext(computationDispatcher) {
                     ShoppingListOrganizer.organize(plans, today, catalogLookup)
                 }
                 shoppingListRepository.replaceFromOrganizedList(organized)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                transientState.update { it.copy(actionError = true) }
             } finally {
-                transientState.update { it.copy(isGenerating = false) }
+                if (regenerateJob === job) {
+                    regenerateJob = null
+                    transientState.update { it.copy(isGenerating = false) }
+                }
             }
         }
+        regenerateJob = job
     }
 
     companion object {

@@ -44,6 +44,22 @@ internal fun OnboardingDestination(
     )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
+    LaunchedEffect(viewModel) {
+        viewModel.events.collect { event ->
+            when (event) {
+                is OnboardingEvent.Completed -> when (event.action) {
+                    OnboardingFinishAction.OPEN_LOG -> {
+                        if (route.isReplay) onCloseReplay() else onFinishToLog()
+                    }
+
+                    OnboardingFinishAction.LOG_FIRST_MEAL -> onFinishToFirstMeal()
+
+                    OnboardingFinishAction.PLAN_MEAL -> onFinishToPlanMeal()
+                }
+            }
+        }
+    }
+
     OnboardingScreen(
         uiState = uiState,
         callbacks = OnboardingCallbacks(
@@ -51,26 +67,10 @@ internal fun OnboardingDestination(
             onToggleReminderSlot = viewModel::onToggleReminderSlot,
             onNotificationPermissionResult = viewModel::onNotificationPermissionResult,
             onSetReminderTime = viewModel::onSetReminderTime,
-            onSkip = {
-                if (route.isReplay) {
-                    onCloseReplay()
-                } else {
-                    viewModel.completeOnboarding(onFinishToLog)
-                }
-            },
-            onFinishToLog = {
-                if (route.isReplay) {
-                    onCloseReplay()
-                } else {
-                    viewModel.completeOnboarding(onFinishToLog)
-                }
-            },
-            onFinishToFirstMeal = {
-                viewModel.completeOnboarding(onFinishToFirstMeal)
-            },
-            onFinishToPlanMeal = {
-                viewModel.completeOnboarding(onFinishToPlanMeal)
-            }
+            onSkip = { viewModel.completeOnboarding(OnboardingFinishAction.OPEN_LOG) },
+            onFinishToLog = { viewModel.completeOnboarding(OnboardingFinishAction.OPEN_LOG) },
+            onFinishToFirstMeal = { viewModel.completeOnboarding(OnboardingFinishAction.LOG_FIRST_MEAL) },
+            onFinishToPlanMeal = { viewModel.completeOnboarding(OnboardingFinishAction.PLAN_MEAL) }
         )
     )
 }

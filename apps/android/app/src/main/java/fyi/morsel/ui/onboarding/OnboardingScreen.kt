@@ -134,6 +134,7 @@ fun OnboardingScreen(
             OnboardingTopBar(
                 currentStepIndex = pagerState.currentPage,
                 isReplay = uiState.isReplay,
+                isCompleting = uiState.isCompleting,
                 onSkipOrClose = callbacks.onSkip
             )
         },
@@ -141,6 +142,7 @@ fun OnboardingScreen(
             OnboardingBottomBar(
                 currentStepIndex = pagerState.currentPage,
                 isReplay = uiState.isReplay,
+                isCompleting = uiState.isCompleting,
                 onBack = { navigateToPage(pagerState.currentPage - 1) },
                 onNext = { navigateToPage(pagerState.currentPage + 1) },
                 onFinish = callbacks.onFinishToLog
@@ -201,6 +203,7 @@ fun OnboardingScreen(
 
                         else -> ReadyToBeginStep(
                             isReplay = uiState.isReplay,
+                            isCompleting = uiState.isCompleting,
                             canCapturePhotos = uiState.canCapturePhotos,
                             supportsOnDeviceAi = uiState.supportsOnDeviceAi,
                             onLogFirstMeal = callbacks.onFinishToFirstMeal,
@@ -268,7 +271,12 @@ fun OnboardingScreen(
 }
 
 @Composable
-private fun OnboardingTopBar(currentStepIndex: Int, isReplay: Boolean, onSkipOrClose: () -> Unit) {
+private fun OnboardingTopBar(
+    currentStepIndex: Int,
+    isReplay: Boolean,
+    isCompleting: Boolean,
+    onSkipOrClose: () -> Unit
+) {
     val progressCd = stringResource(R.string.onboarding_step_progress_cd, currentStepIndex + 1, STEP_COUNT)
     Box(
         modifier = Modifier
@@ -316,7 +324,7 @@ private fun OnboardingTopBar(currentStepIndex: Int, isReplay: Boolean, onSkipOrC
             }
 
             if (isReplay) {
-                IconButton(onClick = onSkipOrClose) {
+                IconButton(onClick = onSkipOrClose, enabled = !isCompleting) {
                     Icon(
                         imageVector = Icons.Filled.Close,
                         contentDescription = stringResource(R.string.onboarding_action_close)
@@ -325,6 +333,7 @@ private fun OnboardingTopBar(currentStepIndex: Int, isReplay: Boolean, onSkipOrC
             } else if (currentStepIndex < LAST_STEP_INDEX) {
                 TextButton(
                     onClick = onSkipOrClose,
+                    enabled = !isCompleting,
                     modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                 ) {
                     Text(text = stringResource(R.string.onboarding_action_skip))
@@ -340,6 +349,7 @@ private fun OnboardingTopBar(currentStepIndex: Int, isReplay: Boolean, onSkipOrC
 private fun OnboardingBottomBar(
     currentStepIndex: Int,
     isReplay: Boolean,
+    isCompleting: Boolean,
     onBack: () -> Unit,
     onNext: () -> Unit,
     onFinish: () -> Unit
@@ -362,6 +372,7 @@ private fun OnboardingBottomBar(
             if (currentStepIndex > 0) {
                 TextButton(
                     onClick = onBack,
+                    enabled = !isCompleting,
                     modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                 ) {
                     Text(text = stringResource(R.string.onboarding_action_back))
@@ -372,6 +383,7 @@ private fun OnboardingBottomBar(
 
             Button(
                 onClick = if (isLastStep) onFinish else onNext,
+                enabled = !isCompleting,
                 contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
                 modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             ) {

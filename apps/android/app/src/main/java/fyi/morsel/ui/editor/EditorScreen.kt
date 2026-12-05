@@ -61,7 +61,9 @@ import fyi.morsel.ui.balance.LiveMealBalancePreview
 import fyi.morsel.ui.balance.findParsedItem
 import fyi.morsel.ui.common.DateTimeFormatting
 import fyi.morsel.ui.common.MaxContentWidth
+import fyi.morsel.ui.common.MorselDelayedLoadingIndicator
 import fyi.morsel.ui.common.MorselErrorBanner
+import fyi.morsel.ui.common.MorselLoadErrorState
 import fyi.morsel.ui.common.morselScaffoldWindowInsets
 import fyi.morsel.ui.theme.MorselPreview
 import fyi.morsel.ui.theme.MorselPreviewLightDark
@@ -99,7 +101,8 @@ data class EditorCallbacks(
     val onDismissSuggestedItemType: (Int) -> Unit = {},
     val onUndoDescriptionReplace: () -> Unit = {},
     val onDismissDescriptionUndo: (Long) -> Unit = {},
-    val onLogPlannedNow: () -> Unit = {}
+    val onLogPlannedNow: () -> Unit = {},
+    val onRetryLoad: () -> Unit = {}
 )
 
 @Composable
@@ -248,13 +251,13 @@ fun EditorScreen(
                 isSingleEntry = isSingleEntry,
                 isSingleDrink = isSingleDrink,
                 hasSlot = uiState.slot != null,
-                canDelete = !uiState.isSaving && !uiState.isLoading,
+                canDelete = !uiState.isSaving && !uiState.isLoading && !uiState.loadError,
                 onBack = handleBack,
                 onDelete = callbacks.onDelete
             )
         },
         bottomBar = {
-            if (!uiState.isLoading) {
+            if (!uiState.isLoading && !uiState.loadError) {
                 EditorBottomActionBar(
                     selectedSlot = uiState.slot,
                     consumedAtLabel = consumedAtLabel,
@@ -272,7 +275,14 @@ fun EditorScreen(
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { innerPadding ->
         if (uiState.isLoading) {
-            Box(
+            MorselDelayedLoadingIndicator(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            )
+        } else if (uiState.loadError) {
+            MorselLoadErrorState(
+                onRetry = callbacks.onRetryLoad,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)

@@ -44,7 +44,8 @@ class AiSettingsViewModelTest {
                 override suspend fun detect(): NpuCapability = capability
             },
             preferencesStore = InMemoryAiPreferencesStore(),
-            downloader = null
+            downloader = null,
+            computationDispatcher = mainDispatcherRule.dispatcher
         )
         val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect {}
@@ -116,7 +117,8 @@ class AiSettingsViewModelTest {
             preferencesStore = prefs,
             downloader = downloader,
             downloadScope = this,
-            artifactResolver = { artifact }
+            artifactResolver = { artifact },
+            computationDispatcher = mainDispatcherRule.dispatcher
         )
         val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect {}
@@ -198,7 +200,8 @@ class AiSettingsViewModelTest {
             },
             preferencesStore = InMemoryAiPreferencesStore(),
             downloader = downloader,
-            artifactResolver = { artifact }
+            artifactResolver = { artifact },
+            computationDispatcher = mainDispatcherRule.dispatcher
         )
         val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect {}

@@ -2,10 +2,12 @@ package fyi.morsel.ui.sync
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
@@ -48,6 +50,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,6 +71,8 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import fyi.morsel.R
 import fyi.morsel.data.sync.SyncJoinMode
@@ -78,6 +83,9 @@ import fyi.morsel.ui.common.MaxContentWidth
 import fyi.morsel.ui.common.SecureScreenEffect
 import fyi.morsel.ui.common.morselScaffoldWindowInsets
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+
+private const val TAG = "SyncPairDeviceScreen"
 
 @Composable
 fun SyncPairDeviceScreen(
@@ -340,10 +348,19 @@ private fun ScanQrContent(
                     PackageManager.PERMISSION_GRANTED
             )
         }
+        var cameraUnavailable by remember { mutableStateOf(false) }
         val permissionLauncher = rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.RequestPermission()
+            contract = remember { ActivityResultContracts.RequestPermission() }
         ) { granted ->
             cameraGranted = granted
+            if (granted) cameraUnavailable = false
+        }
+
+        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+            val grantedNow = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                PackageManager.PERMISSION_GRANTED
+            cameraGranted = grantedNow
+            if (grantedNow) cameraUnavailable = false
         }
 
         if (!cameraGranted) {
@@ -370,6 +387,8 @@ private fun ScanQrContent(
                     }
                 }
             }
+        } else if (cameraUnavailable) {
+            QrCameraUnavailableCard(onRetry = { cameraUnavailable = false })
         } else {
             Text(
                 text = stringResource(R.string.sync_pair_scan_instructions),
@@ -379,6 +398,7 @@ private fun ScanQrContent(
             )
             QrCameraScannerBox(
                 onQrDetected = onQrCodeScanned,
+                onCameraUnavailable = { cameraUnavailable = true },
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1f)
@@ -410,72 +430,138 @@ private fun ScanQrContent(
 }
 
 @Composable
-private fun QrCameraScannerBox(onQrDetected: (String) -> Unit, modifier: Modifier = Modifier) {
+internal fun QrCameraUnavailableCard(onRetry: () -> Unit, modifier: Modifier = Modifier) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.sync_pair_camera_unavailable_body),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            )
+            OutlinedButton(
+                onClick = onRetry,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+            ) {
+                Text(text = stringResource(R.string.action_retry))
+            }
+        }
+    }
+}
+
+@Composable
+private fun QrCameraScannerBox(
+    onQrDetected: (String) -> Unit,
+    onCameraUnavailable: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            analysisExecutor.shutdown()
+    val currentOnQrDetected by rememberUpdatedState(onQrDetected)
+    val currentOnCameraUnavailable by rememberUpdatedState(onCameraUnavailable)
+    val previewView = remember {
+        PreviewView(context).apply {
+            scaleType = PreviewView.ScaleType.FILL_CENTER
         }
     }
 
-    AndroidView(
-        modifier = modifier,
-        factory = { viewContext ->
-            val previewView = PreviewView(viewContext)
-            val cameraProviderFuture = ProcessCameraProvider.getInstance(viewContext)
-            cameraProviderFuture.addListener(
-                {
-                    val cameraProvider = runCatching { cameraProviderFuture.get() }.getOrNull() ?: return@addListener
+    DisposableEffect(lifecycleOwner, previewView) {
+        val analysisExecutor = Executors.newSingleThreadExecutor()
+        val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
+        val disposed = AtomicBoolean(false)
+        var provider: ProcessCameraProvider? = null
+        var imageAnalysis: ImageAnalysis? = null
+
+        cameraProviderFuture.addListener(
+            {
+                if (disposed.get()) return@addListener
+                try {
+                    val cameraProvider = cameraProviderFuture.get()
+                    val cameraSelector = selectScannerCamera(cameraProvider)
+                    if (cameraSelector == null) {
+                        currentOnCameraUnavailable()
+                        return@addListener
+                    }
                     val preview = Preview.Builder().build().also {
                         it.surfaceProvider = previewView.surfaceProvider
                     }
                     val analysis = ImageAnalysis.Builder()
                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                         .build()
-                        .also { imageAnalysis ->
-                            imageAnalysis.setAnalyzer(analysisExecutor) { imageProxy ->
-                                try {
-                                    val yPlane = imageProxy.planes[0]
-                                    val width = imageProxy.width
-                                    val height = imageProxy.height
-                                    val rowStride = yPlane.rowStride
-                                    val buffer = yPlane.buffer
-                                    val luminance = ByteArray(width * height)
-                                    if (rowStride == width) {
-                                        buffer.get(luminance, 0, width * height)
-                                    } else {
-                                        for (row in 0 until height) {
-                                            buffer.position(row * rowStride)
-                                            buffer.get(luminance, row * width, width)
-                                        }
-                                    }
-                                    val decoded = SyncQrCodec.decodeFromYuvLuminance(luminance, width, height)
-                                    if (decoded != null) {
-                                        previewView.post { onQrDetected(decoded) }
-                                    }
-                                } finally {
-                                    imageProxy.close()
-                                }
+                    analysis.setAnalyzer(analysisExecutor) { imageProxy ->
+                        val decoded = if (disposed.get()) {
+                            imageProxy.close()
+                            null
+                        } else {
+                            decodeQrFromImageProxy(imageProxy)
+                        }
+                        if (decoded != null && !disposed.get()) {
+                            previewView.post {
+                                if (!disposed.get()) currentOnQrDetected(decoded)
                             }
                         }
-                    runCatching {
-                        cameraProvider.unbindAll()
-                        cameraProvider.bindToLifecycle(
-                            lifecycleOwner,
-                            CameraSelector.DEFAULT_BACK_CAMERA,
-                            preview,
-                            analysis
-                        )
                     }
-                },
-                ContextCompat.getMainExecutor(context)
-            )
-            previewView
+                    provider = cameraProvider
+                    imageAnalysis = analysis
+                    cameraProvider.unbindAll()
+                    cameraProvider.bindToLifecycle(lifecycleOwner, cameraSelector, preview, analysis)
+                } catch (e: Exception) {
+                    Log.w(TAG, "QR scanner camera unavailable", e)
+                    currentOnCameraUnavailable()
+                }
+            },
+            ContextCompat.getMainExecutor(context)
+        )
+
+        onDispose {
+            disposed.set(true)
+            imageAnalysis?.clearAnalyzer()
+            provider?.unbindAll()
+            analysisExecutor.shutdown()
         }
+    }
+
+    AndroidView(
+        factory = { previewView },
+        modifier = modifier
     )
+}
+
+private fun selectScannerCamera(cameraProvider: ProcessCameraProvider): CameraSelector? = when {
+    cameraProvider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA) -> CameraSelector.DEFAULT_BACK_CAMERA
+    cameraProvider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA) -> CameraSelector.DEFAULT_FRONT_CAMERA
+    else -> null
+}
+
+private fun decodeQrFromImageProxy(imageProxy: ImageProxy): String? = try {
+    val yPlane = imageProxy.planes[0]
+    val width = imageProxy.width
+    val height = imageProxy.height
+    val rowStride = yPlane.rowStride
+    val buffer = yPlane.buffer
+    val luminance = ByteArray(width * height)
+    if (rowStride == width) {
+        buffer.get(luminance, 0, width * height)
+    } else {
+        for (row in 0 until height) {
+            buffer.position(row * rowStride)
+            buffer.get(luminance, row * width, width)
+        }
+    }
+    SyncQrCodec.decodeFromYuvLuminance(luminance, width, height)
+} catch (e: Exception) {
+    Log.w(TAG, "QR frame analysis failed", e)
+    null
+} finally {
+    imageProxy.close()
 }
 
 @Composable

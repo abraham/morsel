@@ -15,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import fyi.morsel.data.EntrySlot
 import fyi.morsel.data.StorageStatus
 import fyi.morsel.data.notifications.MealReminderNotifications
@@ -22,13 +23,13 @@ import fyi.morsel.data.notifications.MealReminderSlot
 import fyi.morsel.data.onboarding.OnboardingGateState
 import fyi.morsel.ui.recovery.StorageLoadingScreen
 import fyi.morsel.ui.recovery.StorageRecoveryScreen
+import fyi.morsel.ui.recovery.StorageRecoveryViewModel
 import fyi.morsel.ui.theme.MorselTheme
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private var logFoodReminderTrigger by mutableIntStateOf(0)
     private var logFoodReminderSlot by mutableStateOf<EntrySlot?>(null)
-    private var openSyncRestoreTrigger by mutableIntStateOf(0)
     private var autoRetriedTransientFailure = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -46,6 +47,13 @@ class MainActivity : ComponentActivity() {
             MorselTheme {
                 val status by container.storage.status.collectAsStateWithLifecycle()
                 val onboardingState by container.onboardingGateResolver.state.collectAsStateWithLifecycle()
+                val recoveryViewModel: StorageRecoveryViewModel = viewModel(
+                    factory = StorageRecoveryViewModel.factory(
+                        storage = container.storage,
+                        actionScope = container.applicationScope
+                    )
+                )
+                val recoveryState by recoveryViewModel.uiState.collectAsStateWithLifecycle()
 
                 SideEffect(status) {
                     if (status == StorageStatus.Ready) {
@@ -55,6 +63,14 @@ class MainActivity : ComponentActivity() {
                         }
                     } else {
                         maybeRecheckStorageIfUnlocked(container)
+                    }
+                }
+
+                LaunchedEffect(status, logFoodReminderTrigger) {
+                    if (status is StorageStatus.Failed && logFoodReminderTrigger != 0) {
+                        // Never bypass storage recovery via a notification deep link.
+                        logFoodReminderTrigger = 0
+                        logFoodReminderSlot = null
                     }
                 }
 
@@ -74,7 +90,7 @@ class MainActivity : ComponentActivity() {
                     StorageStatus.Migrating -> StorageLoadingScreen(migrating = true)
 
                     StorageStatus.Ready -> {
-                        if (onboardingState == OnboardingGateState.CHECKING) {
+                        if (onboardingState == OnboardingGateState.CHECKING || recoveryState.isBusy) {
                             StorageLoadingScreen(migrating = false)
                         } else {
                             val dependencies = remember(container) { container.toDependencies() }
@@ -82,38 +98,26 @@ class MainActivity : ComponentActivity() {
                                 dependencies = dependencies,
                                 showOnboarding = onboardingState == OnboardingGateState.SHOW_ONBOARDING &&
                                     logFoodReminderTrigger == 0 &&
-                                    openSyncRestoreTrigger == 0,
+                                    recoveryState.openSyncRestoreTrigger == 0,
                                 logFoodTrigger = logFoodReminderTrigger,
                                 logFoodSlot = logFoodReminderSlot,
                                 onLogFoodTriggerConsumed = {
                                     logFoodReminderTrigger = 0
                                     logFoodReminderSlot = null
                                 },
-                                openSyncRestoreTrigger = openSyncRestoreTrigger,
-                                onOpenSyncRestoreConsumed = {
-                                    openSyncRestoreTrigger = 0
-                                }
+                                openSyncRestoreTrigger = recoveryState.openSyncRestoreTrigger,
+                                onOpenSyncRestoreConsumed = recoveryViewModel::consumeOpenSyncRestoreTrigger
                             )
                         }
                     }
 
                     is StorageStatus.Failed -> {
-                        // Never bypass storage recovery via a notification deep link.
-                        if (logFoodReminderTrigger != 0) {
-                            logFoodReminderTrigger = 0
-                            logFoodReminderSlot = null
-                        }
                         StorageRecoveryScreen(
                             unrecoverable = current.unrecoverable,
-                            // Runs on the app scope so a rotation mid-reset can't cancel it.
-                            onRetry = { container.applicationScope.launch { container.storage.check() } },
-                            onReset = { container.applicationScope.launch { container.storage.reset() } },
-                            onResetAndRestoreFromSync = {
-                                container.applicationScope.launch {
-                                    container.storage.reset()
-                                    openSyncRestoreTrigger += 1
-                                }
-                            }
+                            isBusy = recoveryState.isBusy,
+                            onRetry = recoveryViewModel::retry,
+                            onReset = recoveryViewModel::reset,
+                            onResetAndRestoreFromSync = recoveryViewModel::resetAndRestoreFromSync
                         )
                     }
                 }

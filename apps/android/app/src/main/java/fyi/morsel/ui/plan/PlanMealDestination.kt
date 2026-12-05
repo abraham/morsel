@@ -109,7 +109,8 @@ internal fun PlanMealDestination(
             onNavigateBack = onNavigateBack,
             onPlanNextWeek = if (route.plannedEntryId == null) onNavigateToPlanNextWeek else null,
             onParseWithGemma = viewModel::parseQuickInputWithGemma,
-            onCancelGemmaParse = viewModel::cancelGemmaParse
+            onCancelGemmaParse = viewModel::cancelGemmaParse,
+            onRetryLoad = viewModel::retryLoad
         )
     )
 }

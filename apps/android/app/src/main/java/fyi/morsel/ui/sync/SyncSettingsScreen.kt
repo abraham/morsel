@@ -30,6 +30,8 @@ import androidx.compose.ui.unit.dp
 import fyi.morsel.R
 import fyi.morsel.data.sync.SyncCadence
 import fyi.morsel.ui.common.MaxContentWidth
+import fyi.morsel.ui.common.MorselDelayedLoadingIndicator
+import fyi.morsel.ui.common.MorselLoadErrorState
 import fyi.morsel.ui.common.morselScaffoldWindowInsets
 import java.time.LocalDate
 import java.time.ZoneId
@@ -60,7 +62,8 @@ fun SyncSettingsScreen(
     onSaveWebDavCredentials: () -> Unit = {},
     onDismissWebDavDialog: () -> Unit = {},
     onDownloadPendingPhotosThenRekey: () -> Unit = {},
-    onDismissManagementDialog: () -> Unit = {}
+    onDismissManagementDialog: () -> Unit = {},
+    onRetryLoad: () -> Unit = {}
 ) {
     var showCadenceDialog by rememberSaveable { mutableStateOf(false) }
     var removeDeviceCandidate by remember { mutableStateOf<SyncPairedDeviceItem?>(null) }
@@ -91,74 +94,95 @@ fun SyncSettingsScreen(
             )
         }
     ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = MaxContentWidth),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                if (!uiState.enabled) {
-                    SyncOffContent(
-                        onSetUpWebDav = onSetUpWebDav,
-                        onJoinExistingVault = onJoinExistingVault
-                    )
-                } else {
-                    SyncStatusCard(
-                        uiState = uiState,
-                        today = today,
-                        zoneId = zoneId,
-                        onSyncNow = onSyncNow,
-                        onPairAnotherDevice = onPairAnotherDevice,
-                        onJoinExistingVault = onJoinExistingVault
-                    )
+        when {
+            uiState.isLoading -> {
+                MorselDelayedLoadingIndicator(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                )
+            }
 
-                    if (uiState.checkDeviceClockWarning) {
-                        ClockWarningCard(
-                            title = stringResource(R.string.sync_hub_clock_warning_device_title),
-                            body = stringResource(R.string.sync_hub_clock_warning_device_body)
-                        )
-                    }
-                    if (uiState.peerClockAheadWarning) {
-                        ClockWarningCard(
-                            title = stringResource(R.string.sync_hub_clock_warning_peer_title),
-                            body = stringResource(R.string.sync_hub_clock_warning_peer_body)
-                        )
-                    }
+            uiState.loadError -> {
+                MorselLoadErrorState(
+                    onRetry = onRetryLoad,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                )
+            }
 
-                    PairedDevicesSection(
-                        devices = uiState.pairedDevices,
-                        today = today,
-                        zoneId = zoneId,
-                        onRequestRemoveDevice = { device ->
-                            removeDeviceCandidate = device
-                            removeConfirmStep = 1
+            else -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = MaxContentWidth),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        if (!uiState.enabled) {
+                            SyncOffContent(
+                                onSetUpWebDav = onSetUpWebDav,
+                                onJoinExistingVault = onJoinExistingVault
+                            )
+                        } else {
+                            SyncStatusCard(
+                                uiState = uiState,
+                                today = today,
+                                zoneId = zoneId,
+                                onSyncNow = onSyncNow,
+                                onPairAnotherDevice = onPairAnotherDevice,
+                                onJoinExistingVault = onJoinExistingVault
+                            )
+
+                            if (uiState.checkDeviceClockWarning) {
+                                ClockWarningCard(
+                                    title = stringResource(R.string.sync_hub_clock_warning_device_title),
+                                    body = stringResource(R.string.sync_hub_clock_warning_device_body)
+                                )
+                            }
+                            if (uiState.peerClockAheadWarning) {
+                                ClockWarningCard(
+                                    title = stringResource(R.string.sync_hub_clock_warning_peer_title),
+                                    body = stringResource(R.string.sync_hub_clock_warning_peer_body)
+                                )
+                            }
+
+                            PairedDevicesSection(
+                                devices = uiState.pairedDevices,
+                                today = today,
+                                zoneId = zoneId,
+                                onRequestRemoveDevice = { device ->
+                                    removeDeviceCandidate = device
+                                    removeConfirmStep = 1
+                                }
+                            )
+
+                            SyncOptionsSection(
+                                cadence = uiState.cadence,
+                                wifiOnlyPhotos = uiState.wifiOnlyPhotos,
+                                webDavHost = uiState.webDavHost,
+                                onOpenCadencePicker = { showCadenceDialog = true },
+                                onWifiOnlyPhotosChanged = onWifiOnlyPhotosChanged,
+                                onOpenWebDavServer = onOpenWebDavServer
+                            )
+
+                            RecoveryAndSafetySection(
+                                recoveryPhraseBackedUp = uiState.recoveryPhraseBackedUp,
+                                onOpenRecoveryPhrase = onOpenRecoveryPhrase,
+                                onRekeyVault = { rekeyConfirmStep = 1 },
+                                onTurnOffSync = { showTurnOffDialog = true },
+                                onDeleteRemoteData = { deleteRemoteConfirmStep = 1 }
+                            )
                         }
-                    )
-
-                    SyncOptionsSection(
-                        cadence = uiState.cadence,
-                        wifiOnlyPhotos = uiState.wifiOnlyPhotos,
-                        webDavHost = uiState.webDavHost,
-                        onOpenCadencePicker = { showCadenceDialog = true },
-                        onWifiOnlyPhotosChanged = onWifiOnlyPhotosChanged,
-                        onOpenWebDavServer = onOpenWebDavServer
-                    )
-
-                    RecoveryAndSafetySection(
-                        recoveryPhraseBackedUp = uiState.recoveryPhraseBackedUp,
-                        onOpenRecoveryPhrase = onOpenRecoveryPhrase,
-                        onRekeyVault = { rekeyConfirmStep = 1 },
-                        onTurnOffSync = { showTurnOffDialog = true },
-                        onDeleteRemoteData = { deleteRemoteConfirmStep = 1 }
-                    )
+                    }
                 }
             }
         }
