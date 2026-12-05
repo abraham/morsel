@@ -1,4 +1,6 @@
 import com.android.build.api.artifact.SingleArtifact
+import dev.detekt.gradle.Detekt
+import dev.detekt.gradle.DetektCreateBaselineTask
 import java.io.StringReader
 import java.util.Properties
 import javax.xml.parsers.DocumentBuilderFactory
@@ -159,6 +161,22 @@ detekt {
     // Only the rules enabled in config/detekt.yml run; see that file for what each one guards against.
     buildUponDefaultConfig = false
     config.setFrom(rootProject.layout.projectDirectory.file("config/detekt.yml"))
+}
+
+// Workaround for detekt/detekt#9937 (and google/ksp#3328): detekt 2.0.0-alpha.7 dropped the
+// compile<Variant>Kotlin dependency under AGP built-in Kotlin, causing Gradle implicit-dependency
+// errors against KSP's generated classes directory. Remove once detekt 2.0.0-alpha.8 or KSP > 2.3.15 lands.
+tasks.withType<Detekt>().configureEach {
+    val variant = name.removePrefix("detekt")
+    if (variant.isNotEmpty()) {
+        dependsOn(tasks.matching { it.name == "compile${variant}Kotlin" })
+    }
+}
+tasks.withType<DetektCreateBaselineTask>().configureEach {
+    val variant = name.removePrefix("detektBaseline")
+    if (variant.isNotEmpty()) {
+        dependsOn(tasks.matching { it.name == "compile${variant}Kotlin" })
+    }
 }
 
 composeCompiler {
