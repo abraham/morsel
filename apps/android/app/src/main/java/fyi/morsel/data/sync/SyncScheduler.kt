@@ -1,6 +1,7 @@
 package fyi.morsel.data.sync
 
 import android.content.Context
+import android.util.Log
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
@@ -98,7 +99,8 @@ class SyncScheduler(
     private val workBackend: SyncWorkBackend,
     private val runSyncCycle: suspend () -> SyncCycleOutcome,
     private val scope: CoroutineScope,
-    private val clock: Clock = Clock.systemUTC()
+    private val clock: Clock = Clock.systemUTC(),
+    private val logWarning: (String, Throwable) -> Unit = { message, e -> Log.w(TAG, message, e) }
 ) {
     private val debounceLock = Any()
     private var mutationDebounceJob: Job? = null
@@ -136,9 +138,15 @@ class SyncScheduler(
         synchronized(debounceLock) {
             if (foregroundJob?.isActive == true) return foregroundJob
             val job = scope.launch {
-                val prefs = preferencesStore.getPreferences()
-                if (!prefs.enabled) return@launch
-                executeAndRecordCompletion()
+                try {
+                    val prefs = preferencesStore.getPreferences()
+                    if (!prefs.enabled) return@launch
+                    executeAndRecordCompletion()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logWarning("Foreground sync failed unexpectedly", e)
+                }
             }
             foregroundJob = job
             return job
@@ -154,10 +162,16 @@ class SyncScheduler(
         synchronized(debounceLock) {
             mutationDebounceJob?.cancel()
             mutationDebounceJob = scope.launch {
-                delay(MUTATION_DEBOUNCE_MS)
-                val prefs = preferencesStore.getPreferences()
-                if (!prefs.enabled) return@launch
-                executeAndRecordCompletion()
+                try {
+                    delay(MUTATION_DEBOUNCE_MS)
+                    val prefs = preferencesStore.getPreferences()
+                    if (!prefs.enabled) return@launch
+                    executeAndRecordCompletion()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logWarning("Mutation-triggered sync failed unexpectedly", e)
+                }
             }
         }
     }
@@ -194,6 +208,7 @@ class SyncScheduler(
     }
 
     companion object {
+        private const val TAG = "SyncScheduler"
         const val FOREGROUND_MIN_INTERVAL_MS: Long = 30_000L
         const val MUTATION_DEBOUNCE_MS: Long = 5_000L
 
