@@ -12,6 +12,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -25,7 +26,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import fyi.morsel.R
@@ -42,10 +46,12 @@ fun StorageRecoveryScreen(
     onRetry: () -> Unit,
     onReset: () -> Unit,
     modifier: Modifier = Modifier,
+    isBusy: Boolean = false,
     onResetAndRestoreFromSync: (() -> Unit)? = null
 ) {
     var showResetDialog by rememberSaveable { mutableStateOf(false) }
     var showRestoreDialog by rememberSaveable { mutableStateOf(false) }
+    val busyCd = stringResource(R.string.storage_loading_cd)
 
     Surface(modifier = modifier.fillMaxSize()) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.safeDrawingPadding()) {
@@ -68,19 +74,38 @@ fun StorageRecoveryScreen(
                     ),
                     style = MaterialTheme.typography.bodyLarge
                 )
-                Button(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
+                if (isBusy) {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics {
+                                contentDescription = busyCd
+                                liveRegion = LiveRegionMode.Polite
+                            }
+                    )
+                }
+                Button(
+                    onClick = onRetry,
+                    enabled = !isBusy,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Text(text = stringResource(R.string.action_retry))
                 }
                 if (unrecoverable) {
                     if (onResetAndRestoreFromSync != null) {
                         OutlinedButton(
                             onClick = { showRestoreDialog = true },
+                            enabled = !isBusy,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(text = stringResource(R.string.action_reset_and_restore_sync))
                         }
                     }
-                    OutlinedButton(onClick = { showResetDialog = true }, modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { showResetDialog = true },
+                        enabled = !isBusy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                         Text(text = stringResource(R.string.action_reset_storage))
                     }
                 }
@@ -88,7 +113,7 @@ fun StorageRecoveryScreen(
         }
     }
 
-    if (showResetDialog) {
+    if (showResetDialog && !isBusy) {
         AlertDialog(
             onDismissRequest = { showResetDialog = false },
             title = { Text(text = stringResource(R.string.storage_reset_title)) },
@@ -111,7 +136,7 @@ fun StorageRecoveryScreen(
         )
     }
 
-    if (showRestoreDialog && onResetAndRestoreFromSync != null) {
+    if (showRestoreDialog && !isBusy && onResetAndRestoreFromSync != null) {
         AlertDialog(
             onDismissRequest = { showRestoreDialog = false },
             title = { Text(text = stringResource(R.string.storage_reset_restore_title)) },

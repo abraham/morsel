@@ -1,9 +1,11 @@
 package fyi.morsel.ui.recovery
 
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -62,5 +64,26 @@ class StorageRecoveryScreenTest {
 
         composeRule.onNodeWithText("Updating your food log…").assertExists()
         composeRule.onNodeWithText("Migrating your encrypted database. This only takes a moment.").assertExists()
+    }
+
+    @Test
+    fun busyState_disablesAllActionsAndShowsProgressIndicator() {
+        composeRule.enableAccessibilityChecks()
+        composeRule.setContent {
+            MorselTheme(dynamicColor = false) {
+                StorageRecoveryScreen(
+                    unrecoverable = true,
+                    isBusy = true,
+                    onRetry = {},
+                    onReset = {},
+                    onResetAndRestoreFromSync = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithContentDescription("Opening your food log").assertExists()
+        composeRule.onNodeWithText("Try again").assertIsNotEnabled()
+        composeRule.onNodeWithText("Reset Morsel").assertIsNotEnabled()
+        composeRule.onNodeWithText("Reset & restore from sync").assertIsNotEnabled()
     }
 }
