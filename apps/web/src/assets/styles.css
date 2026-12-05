@@ -642,6 +642,15 @@ h3 {
     font-size: 0.875rem;
 }
 
+.footer-meta a {
+    color: inherit;
+    text-decoration-color: var(--outline);
+}
+
+.footer-meta a:hover {
+    color: var(--on-surface);
+}
+
 .footer-nav {
     display: flex;
     flex-wrap: wrap;
