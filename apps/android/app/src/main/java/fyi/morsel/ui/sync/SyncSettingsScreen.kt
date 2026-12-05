@@ -61,6 +61,9 @@ fun SyncSettingsScreen(
     onToggleWebDavPasswordVisibility: () -> Unit = {},
     onSaveWebDavCredentials: () -> Unit = {},
     onDismissWebDavDialog: () -> Unit = {},
+    onContinueWebDavUrl: () -> Unit = onSaveWebDavCredentials,
+    onOpenWebDavBrowserAgain: () -> Unit = {},
+    onWebDavUsePasswordInstead: () -> Unit = {},
     onDownloadPendingPhotosThenRekey: () -> Unit = {},
     onDismissManagementDialog: () -> Unit = {},
     onRetryLoad: () -> Unit = {}
@@ -219,6 +222,9 @@ fun SyncSettingsScreen(
         onWebDavUsernameChanged = onWebDavUsernameChanged,
         onWebDavPasswordChanged = onWebDavPasswordChanged,
         onToggleWebDavPasswordVisibility = onToggleWebDavPasswordVisibility,
+        onContinueWebDavUrl = onContinueWebDavUrl,
+        onOpenWebDavBrowserAgain = onOpenWebDavBrowserAgain,
+        onWebDavUsePasswordInstead = onWebDavUsePasswordInstead,
         onSaveWebDavCredentials = onSaveWebDavCredentials,
         onDismissWebDavDialog = onDismissWebDavDialog
     )

@@ -78,11 +78,16 @@ import fyi.morsel.data.signals.SharedPreferencesSignalsPreferencesStore
 import fyi.morsel.data.signals.SignalEventCollector
 import fyi.morsel.data.signals.SignalEventRepository
 import fyi.morsel.data.signals.SignalsPreferencesStore
+import fyi.morsel.data.sync.HttpWebDavOAuthClient
+import fyi.morsel.data.sync.KeyManagerOAuthTokenRefresher
 import fyi.morsel.data.sync.SharedPreferencesSyncPreferencesStore
 import fyi.morsel.data.sync.SyncEngine
 import fyi.morsel.data.sync.SyncKeyManager
 import fyi.morsel.data.sync.SyncPreferencesStore
 import fyi.morsel.data.sync.SyncScheduler
+import fyi.morsel.data.sync.WebDavOAuthClient
+import fyi.morsel.data.sync.WebDavOAuthSessionBus
+import fyi.morsel.data.sync.WebDavOAuthTokenRefresher
 import fyi.morsel.data.sync.WebDavSyncStorage
 import fyi.morsel.data.sync.WorkManagerSyncWorkBackend
 import java.time.Clock
@@ -108,6 +113,32 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
         WebDavSyncStorage.createDefaultHttpClient()
     }
 
+    val webDavOAuthClient: WebDavOAuthClient by lazy {
+        HttpWebDavOAuthClient(client = syncHttpClient, clock = clock)
+    }
+
+    val webDavOAuthSessionBus: WebDavOAuthSessionBus by lazy {
+        WebDavOAuthSessionBus()
+    }
+
+    val webDavOAuthRedirectUri: String
+        get() = "${appContext.packageName}://${MainActivity.OAUTH_CALLBACK_HOST}${MainActivity.OAUTH_CALLBACK_PATH}"
+
+    private val webDavOAuthTokenRefresher: WebDavOAuthTokenRefresher by lazy {
+        KeyManagerOAuthTokenRefresher(
+            keyManager = syncKeyManager,
+            oauthClient = webDavOAuthClient,
+            clock = clock
+        )
+    }
+
+    private fun createSyncStorage(credentials: fyi.morsel.data.sync.SyncWebDavCredentials) = WebDavSyncStorage.create(
+        credentials = credentials,
+        client = syncHttpClient,
+        tokenRefresher = webDavOAuthTokenRefresher,
+        clock = clock
+    )
+
     private val databaseLock = Any()
     private var databaseGraphInstance: DatabaseGraph? = null
 
@@ -127,7 +158,7 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             autocompletePreferencesStoreProvider = { autocompletePreferencesStore },
             syncKeyManagerProvider = { syncKeyManager },
             syncPreferencesStoreProvider = { syncPreferencesStore },
-            storageFactory = { credentials -> WebDavSyncStorage.create(credentials, syncHttpClient) },
+            storageFactory = ::createSyncStorage,
             deviceDisplayNameProvider = {
                 Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
             },
@@ -142,7 +173,8 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             onLocalSyncMutation = { syncScheduler.onLocalMutation() },
             onSyncDisabled = { syncScheduler.cancelAll() },
             rescheduleReminders = { mealReminderScheduler.rescheduleAll() },
-            dismissReminderNotification = { slot -> mealReminderScheduler.dismissNotification(slot) }
+            dismissReminderNotification = { slot -> mealReminderScheduler.dismissNotification(slot) },
+            revokeOAuthGrant = { credentials -> webDavOAuthClient.revokeGrant(credentials) }
         )
     }
 
@@ -517,7 +549,10 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
             syncPeerDao = dbGraph.database.syncPeerDao(),
             syncLocalStateDao = dbGraph.database.syncLocalStateDao(),
             syncBlobQueueDao = dbGraph.database.syncBlobQueueDao(),
-            syncStorageFactory = { credentials -> WebDavSyncStorage.create(credentials, syncHttpClient) },
+            syncStorageFactory = ::createSyncStorage,
+            webDavOAuthClient = webDavOAuthClient,
+            webDavOAuthSessionBus = webDavOAuthSessionBus,
+            webDavOAuthRedirectUri = webDavOAuthRedirectUri,
             deviceDisplayName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android",
             clock = clock
         )

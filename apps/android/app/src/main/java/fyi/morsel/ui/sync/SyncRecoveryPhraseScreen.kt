@@ -76,7 +76,10 @@ fun SyncRecoveryPhraseScreen(
     onDone: () -> Unit,
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
-    onRetryLoadWords: () -> Unit = {}
+    onRetryLoadWords: () -> Unit = {},
+    onContinueWithUrlForRestore: () -> Unit = onConnectServerForRestore,
+    onOpenBrowserAgainForRestore: () -> Unit = {},
+    onUsePasswordInstead: () -> Unit = {}
 ) {
     // Section 8.2: MUST enable FLAG_SECURE while mounted and restore prior window flags on disposal.
     SecureScreenEffect()
@@ -151,6 +154,9 @@ fun SyncRecoveryPhraseScreen(
                         onUsernameChanged = onUsernameChanged,
                         onPasswordChanged = onPasswordChanged,
                         onTogglePasswordVisibility = onTogglePasswordVisibility,
+                        onContinueWithUrlForRestore = onContinueWithUrlForRestore,
+                        onOpenBrowserAgainForRestore = onOpenBrowserAgainForRestore,
+                        onUsePasswordInstead = onUsePasswordInstead,
                         onConnectServerForRestore = onConnectServerForRestore
                     )
 
@@ -354,6 +360,9 @@ private fun RestoreServerContent(
     onUsernameChanged: (String) -> Unit,
     onPasswordChanged: (String) -> Unit,
     onTogglePasswordVisibility: () -> Unit,
+    onContinueWithUrlForRestore: () -> Unit,
+    onOpenBrowserAgainForRestore: () -> Unit,
+    onUsePasswordInstead: () -> Unit,
     onConnectServerForRestore: () -> Unit
 ) {
     Card(
@@ -377,66 +386,143 @@ private fun RestoreServerContent(
                 placeholder = { Text(stringResource(R.string.sync_setup_url_placeholder)) },
                 singleLine = true,
                 enabled = !uiState.isBusy,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = uiState.username,
-                onValueChange = onUsernameChanged,
-                label = { Text(stringResource(R.string.sync_setup_username_label)) },
-                singleLine = true,
-                enabled = !uiState.isBusy,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Next),
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = uiState.passwordOrToken,
-                onValueChange = onPasswordChanged,
-                label = { Text(stringResource(R.string.sync_setup_password_label)) },
-                singleLine = true,
-                enabled = !uiState.isBusy,
-                visualTransformation = if (uiState.passwordVisible) {
-                    VisualTransformation.None
-                } else {
-                    PasswordVisualTransformation()
-                },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                trailingIcon = {
-                    IconButton(onClick = onTogglePasswordVisibility) {
-                        Icon(
-                            painter = painterResource(
-                                if (uiState.passwordVisible) R.drawable.ic_visibility_off else R.drawable.ic_visibility
-                            ),
-                            contentDescription = stringResource(
-                                if (uiState.passwordVisible) {
-                                    R.string.sync_setup_hide_password_cd
-                                } else {
-                                    R.string.sync_setup_show_password_cd
-                                }
-                            )
-                        )
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Uri,
+                    imeAction = if (uiState.authStage == WebDavAuthStage.BASIC_CREDENTIALS) {
+                        ImeAction.Next
+                    } else {
+                        ImeAction.Done
                     }
-                },
+                ),
                 modifier = Modifier.fillMaxWidth()
             )
+            if (uiState.authStage == WebDavAuthStage.BASIC_CREDENTIALS) {
+                if (uiState.showBasicFallbackHint) {
+                    Text(
+                        text = stringResource(R.string.sync_setup_basic_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                OutlinedTextField(
+                    value = uiState.username,
+                    onValueChange = onUsernameChanged,
+                    label = { Text(stringResource(R.string.sync_setup_username_label)) },
+                    singleLine = true,
+                    enabled = !uiState.isBusy,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Next),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = uiState.passwordOrToken,
+                    onValueChange = onPasswordChanged,
+                    label = { Text(stringResource(R.string.sync_setup_password_label)) },
+                    singleLine = true,
+                    enabled = !uiState.isBusy,
+                    visualTransformation = if (uiState.passwordVisible) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                    trailingIcon = {
+                        IconButton(onClick = onTogglePasswordVisibility) {
+                            Icon(
+                                painter = painterResource(
+                                    if (uiState.passwordVisible) {
+                                        R.drawable.ic_visibility_off
+                                    } else {
+                                        R.drawable.ic_visibility
+                                    }
+                                ),
+                                contentDescription = stringResource(
+                                    if (uiState.passwordVisible) {
+                                        R.string.sync_setup_hide_password_cd
+                                    } else {
+                                        R.string.sync_setup_show_password_cd
+                                    }
+                                )
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
+    }
+
+    if (uiState.authStage == WebDavAuthStage.OAUTH_PENDING) {
+        OAuthWaitingCard(host = uiState.connectedHost.orEmpty())
     }
 
     uiState.setupError?.let { SetupErrorBannerInline(it) }
     uiState.phraseError?.let { PhraseErrorBanner(it) }
 
-    Button(
-        onClick = onConnectServerForRestore,
-        enabled = !uiState.isBusy,
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 48.dp)
-    ) {
-        Text(
-            text = stringResource(
-                if (uiState.isBusy) R.string.sync_setup_testing_connection else R.string.sync_pair_continue_action
-            )
-        )
+    when (uiState.authStage) {
+        WebDavAuthStage.URL_ONLY -> {
+            Button(
+                onClick = onContinueWithUrlForRestore,
+                enabled = !uiState.isBusy,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+            ) {
+                Text(
+                    text = stringResource(
+                        if (uiState.isBusy) R.string.sync_setup_checking_server else R.string.sync_pair_continue_action
+                    )
+                )
+            }
+        }
+
+        WebDavAuthStage.OAUTH_PENDING -> {
+            Button(
+                onClick = onOpenBrowserAgainForRestore,
+                enabled = !uiState.isBusy,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+            ) {
+                Text(
+                    text = stringResource(
+                        when {
+                            uiState.isBusy -> R.string.sync_setup_oauth_completing
+                            uiState.oauthAwaitingCallback -> R.string.sync_setup_oauth_open_browser_again
+                            else -> R.string.sync_setup_oauth_sign_in_browser
+                        }
+                    )
+                )
+            }
+            TextButton(
+                onClick = onUsePasswordInstead,
+                enabled = !uiState.isBusy,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+            ) {
+                Text(text = stringResource(R.string.sync_setup_use_password_instead))
+            }
+        }
+
+        WebDavAuthStage.BASIC_CREDENTIALS -> {
+            Button(
+                onClick = onConnectServerForRestore,
+                enabled = !uiState.isBusy,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+            ) {
+                Text(
+                    text = stringResource(
+                        if (uiState.isBusy) {
+                            R.string.sync_setup_testing_connection
+                        } else {
+                            R.string.sync_pair_continue_action
+                        }
+                    )
+                )
+            }
+        }
     }
 }
 
@@ -688,23 +774,8 @@ private fun PhraseErrorBanner(error: SyncPhraseError) {
 
 @Composable
 private fun SetupErrorBannerInline(error: SyncSetupError) {
-    val message = stringResource(
-        when (error) {
-            SyncSetupError.HTTPS_REQUIRED -> R.string.sync_setup_error_https_required
-            SyncSetupError.INVALID_URL -> R.string.sync_setup_error_invalid_url
-            SyncSetupError.EMBEDDED_CREDENTIALS -> R.string.sync_setup_error_embedded_credentials
-            SyncSetupError.CERTIFICATE_ERROR -> R.string.sync_setup_error_certificate
-            SyncSetupError.AUTH_FAILED -> R.string.sync_setup_error_auth
-            SyncSetupError.NOT_FOUND -> R.string.sync_setup_error_not_found
-            SyncSetupError.READ_ONLY -> R.string.sync_setup_error_read_only
-            SyncSetupError.REDIRECT_REJECTED -> R.string.sync_setup_error_redirect
-            SyncSetupError.NETWORK_ERROR -> R.string.sync_setup_error_network
-            SyncSetupError.SERVER_ERROR -> R.string.sync_setup_error_server
-            SyncSetupError.CREATE_FAILED -> R.string.sync_setup_error_create_failed
-        }
-    )
     Text(
-        text = message,
+        text = stringResource(error.toStringRes()),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.error,
         modifier = Modifier

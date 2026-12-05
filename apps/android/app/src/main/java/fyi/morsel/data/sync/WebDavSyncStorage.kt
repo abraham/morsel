@@ -5,6 +5,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.security.SecureRandom
 import java.security.cert.CertPathValidatorException
+import java.time.Clock
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLException
@@ -12,6 +13,8 @@ import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.SSLPeerUnverifiedException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.ConnectionSpec
 import okhttp3.CookieJar
@@ -39,12 +42,22 @@ import okio.source
  */
 class WebDavSyncStorage private constructor(
     private val baseUrl: HttpUrl,
-    private val authHeaderValue: String?,
+    initialAuthHeaderValue: String?,
+    initialOAuthCredentials: SyncWebDavCredentials?,
+    private val tokenRefresher: WebDavOAuthTokenRefresher?,
+    private val clock: Clock,
     private val client: OkHttpClient,
     private val ioDispatcher: CoroutineDispatcher
 ) : SyncStorage {
 
     private val knownCollections = ConcurrentHashMap.newKeySet<String>()
+    private val oauthRefreshMutex = Mutex()
+
+    @Volatile
+    private var authHeaderValue: String? = initialAuthHeaderValue
+
+    @Volatile
+    private var currentOAuthCredentials: SyncWebDavCredentials? = initialOAuthCredentials
 
     @Volatile
     private var observedServerDateMs: Long? = null
@@ -57,7 +70,7 @@ class WebDavSyncStorage private constructor(
             val optionsRequest = { url: HttpUrl ->
                 newRequestBuilder(url).method("OPTIONS", null).build()
             }
-            executeWithRedirectCheck(baseUrl, optionsRequest).use { response ->
+            executeAuthorized(baseUrl, optionsRequest).use { response ->
                 when (response.code) {
                     in 200..299 -> Unit
 
@@ -88,7 +101,7 @@ class WebDavSyncStorage private constructor(
             val probeUrl = resolveRelative(probeFileName, trailingSlash = false)
             var createdProbe = false
             try {
-                executeWithRedirectCheck(probeUrl) { url ->
+                executeAuthorized(probeUrl) { url ->
                     newRequestBuilder(url).put("ok".toByteArray().toRequestBody(OCTET_STREAM)).build()
                 }.use { putResp ->
                     when (putResp.code) {
@@ -123,7 +136,7 @@ class WebDavSyncStorage private constructor(
             } finally {
                 if (createdProbe) {
                     try {
-                        executeWithRedirectCheck(probeUrl) { url ->
+                        executeAuthorized(probeUrl) { url ->
                             newRequestBuilder(url).delete().build()
                         }.close()
                     } catch (_: IOException) {
@@ -154,7 +167,7 @@ class WebDavSyncStorage private constructor(
     override suspend fun get(relativePath: String): ByteArray? = withContext(ioDispatcher) {
         val valid = SyncStoragePaths.validateObjectPath(relativePath)
         val url = resolveRelative(valid, trailingSlash = false)
-        executeWithRedirectCheck(url) { target ->
+        executeAuthorized(url) { target ->
             newRequestBuilder(target).get().build()
         }.use { response ->
             when (response.code) {
@@ -178,7 +191,7 @@ class WebDavSyncStorage private constructor(
     override suspend fun openStream(relativePath: String): InputStream? = withContext(ioDispatcher) {
         val valid = SyncStoragePaths.validateObjectPath(relativePath)
         val url = resolveRelative(valid, trailingSlash = false)
-        val response = executeWithRedirectCheck(url) { target ->
+        val response = executeAuthorized(url) { target ->
             newRequestBuilder(target).get().build()
         }
         when (response.code) {
@@ -206,7 +219,7 @@ class WebDavSyncStorage private constructor(
     override suspend fun head(relativePath: String): RemoteObjectMeta? = withContext(ioDispatcher) {
         val valid = SyncStoragePaths.validateObjectPath(relativePath)
         val url = resolveRelative(valid, trailingSlash = false)
-        executeWithRedirectCheck(url) { target ->
+        executeAuthorized(url) { target ->
             newRequestBuilder(target).head().build()
         }.use { response ->
             when (response.code) {
@@ -238,7 +251,7 @@ class WebDavSyncStorage private constructor(
             val valid = SyncStoragePaths.validateObjectPath(relativePath)
             ensureParentCollections(valid)
             val url = resolveRelative(valid, trailingSlash = false)
-            executeWithRedirectCheck(url) { target ->
+            executeAuthorized(url) { target ->
                 newRequestBuilder(target).apply {
                     if (ifNoneMatch) header("If-None-Match", "*")
                     put(content.toRequestBody(OCTET_STREAM))
@@ -270,7 +283,7 @@ class WebDavSyncStorage private constructor(
                 }
             }
         }
-        executeWithRedirectCheck(url) { target ->
+        executeAuthorized(url) { target ->
             newRequestBuilder(target).put(streamingBody).build()
         }.use { response ->
             interpretPutResponse(valid, response)
@@ -280,7 +293,7 @@ class WebDavSyncStorage private constructor(
     override suspend fun list(relativeCollection: String): List<RemoteObjectMeta> = withContext(ioDispatcher) {
         val valid = SyncStoragePaths.validateCollectionPath(relativeCollection)
         val url = resolveRelative(valid, trailingSlash = true)
-        executeWithRedirectCheck(url) { target ->
+        executeAuthorized(url) { target ->
             newRequestBuilder(target)
                 .header("Depth", "1")
                 .method("PROPFIND", WebDavXmlParser.PROPFIND_REQUEST_BODY.toRequestBody(XML_MEDIA_TYPE))
@@ -312,7 +325,7 @@ class WebDavSyncStorage private constructor(
         withContext(ioDispatcher) {
             val valid = SyncStoragePaths.validateObjectPath(relativePath)
             val url = resolveRelative(valid, trailingSlash = false)
-            executeWithRedirectCheck(url) { target ->
+            executeAuthorized(url) { target ->
                 newRequestBuilder(target).delete().build()
             }.use { response ->
                 when (response.code) {
@@ -341,7 +354,7 @@ class WebDavSyncStorage private constructor(
         }
     }
 
-    private fun ensureParentCollections(relativePath: String) {
+    private suspend fun ensureParentCollections(relativePath: String) {
         var slash = relativePath.indexOf('/')
         while (slash != -1) {
             val collection = relativePath.substring(0, slash)
@@ -352,10 +365,11 @@ class WebDavSyncStorage private constructor(
         }
     }
 
-    private fun createCollectionIfMissing(collection: String) {
+    private suspend fun createCollectionIfMissing(collection: String) {
         val url = resolveRelative(collection, trailingSlash = true)
-        val request = newRequestBuilder(url).method("MKCOL", ByteArray(0).toRequestBody(null)).build()
-        client.newCall(request).execute().use { response ->
+        executeAuthorizedDirect(url) { target ->
+            newRequestBuilder(target).method("MKCOL", ByteArray(0).toRequestBody(null)).build()
+        }.use { response ->
             recordServerDate(response)
             when (response.code) {
                 // Section 6.2: treat 201, 301, and 405 (plus 200/204) as collection already present.
@@ -398,6 +412,83 @@ class WebDavSyncStorage private constructor(
             SyncStorageErrorKind.TRANSIENT,
             "PUT '$validPath' failed (HTTP ${response.code})"
         )
+    }
+
+    private suspend fun executeAuthorizedDirect(url: HttpUrl, buildRequest: (HttpUrl) -> Request): Response {
+        maybeProactivelyRefreshOAuthToken()
+        val attemptedHeader = authHeaderValue
+        val firstResponse = client.newCall(buildRequest(url)).execute()
+        if (firstResponse.code != 401 || currentOAuthCredentials == null || tokenRefresher == null) {
+            return firstResponse
+        }
+        firstResponse.close()
+        val failedToken = attemptedHeader?.removePrefix("Bearer ").orEmpty()
+        refreshOAuthTokenOrThrow(failedToken)
+        return client.newCall(buildRequest(url)).execute()
+    }
+
+    private suspend fun executeAuthorized(initialUrl: HttpUrl, buildRequest: (HttpUrl) -> Request): Response {
+        maybeProactivelyRefreshOAuthToken()
+        val attemptedHeader = authHeaderValue
+        val firstResponse = executeWithRedirectCheck(initialUrl, buildRequest)
+        if (firstResponse.code != 401 || currentOAuthCredentials == null || tokenRefresher == null) {
+            return firstResponse
+        }
+        firstResponse.close()
+        val failedToken = attemptedHeader?.removePrefix("Bearer ").orEmpty()
+        refreshOAuthTokenOrThrow(failedToken)
+        return executeWithRedirectCheck(initialUrl, buildRequest)
+    }
+
+    private suspend fun maybeProactivelyRefreshOAuthToken() {
+        val oauth = currentOAuthCredentials?.oauth ?: return
+        if (tokenRefresher == null || !oauth.hasRefreshToken) return
+        val expiresAt = oauth.accessTokenExpiresAtEpochMs ?: return
+        if (clock.millis() < expiresAt - KeyManagerOAuthTokenRefresher.PROACTIVE_REFRESH_MARGIN_MS) return
+        val currentToken = authHeaderValue?.removePrefix("Bearer ").orEmpty()
+        refreshOAuthTokenOrThrow(currentToken)
+    }
+
+    private suspend fun refreshOAuthTokenOrThrow(failedAccessToken: String) {
+        val refresher = tokenRefresher ?: return
+        oauthRefreshMutex.withLock {
+            val activeCreds = currentOAuthCredentials ?: return
+            val latestToken = authHeaderValue?.removePrefix("Bearer ").orEmpty()
+            val latestExpiresAt = activeCreds.oauth?.accessTokenExpiresAtEpochMs
+            val alreadyRefreshed = latestToken.isNotBlank() &&
+                latestToken != failedAccessToken &&
+                (
+                    latestExpiresAt == null ||
+                        clock.millis() < latestExpiresAt - KeyManagerOAuthTokenRefresher.PROACTIVE_REFRESH_MARGIN_MS
+                    )
+            if (alreadyRefreshed) return
+
+            when (val refreshed = refresher.refresh(activeCreds, failedAccessToken)) {
+                is WebDavOAuthTokenResult.Success -> {
+                    val newCreds = refreshed.credentials
+                    val newAccessChars = newCreds.passwordOrTokenCopy()
+                    try {
+                        authHeaderValue = "Bearer ${String(newAccessChars)}"
+                    } finally {
+                        newAccessChars.fill('\u0000')
+                    }
+                    val previous = currentOAuthCredentials
+                    currentOAuthCredentials = newCreds
+                    previous?.close()
+                }
+
+                is WebDavOAuthTokenResult.Failure -> {
+                    val errorKind = when (refreshed.kind) {
+                        WebDavOAuthErrorKind.NETWORK_ERROR,
+                        WebDavOAuthErrorKind.SERVER_ERROR,
+                        WebDavOAuthErrorKind.RATE_LIMITED -> SyncStorageErrorKind.TRANSIENT
+
+                        else -> SyncStorageErrorKind.AUTH_FAILED
+                    }
+                    throw SyncStorageException(errorKind, refreshed.detail ?: "OAuth token refresh failed")
+                }
+            }
+        }
     }
 
     private fun executeWithRedirectCheck(initialUrl: HttpUrl, buildRequest: (HttpUrl) -> Request): Response {
@@ -450,8 +541,9 @@ class WebDavSyncStorage private constructor(
     }
 
     private fun newRequestBuilder(url: HttpUrl): Request.Builder = Request.Builder().url(url).apply {
-        if (authHeaderValue != null) {
-            header("Authorization", authHeaderValue)
+        val header = authHeaderValue
+        if (header != null) {
+            header("Authorization", header)
         }
     }
 
@@ -533,7 +625,9 @@ class WebDavSyncStorage private constructor(
         fun create(
             credentials: SyncWebDavCredentials,
             client: OkHttpClient = createDefaultHttpClient(),
-            ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+            ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+            tokenRefresher: WebDavOAuthTokenRefresher? = null,
+            clock: Clock = Clock.systemUTC()
         ): WebDavSyncStorage {
             val normalizedBase = parseAndValidateBaseUrl(credentials.baseUrl)
             val userChars = credentials.usernameCopy()
@@ -542,6 +636,7 @@ class WebDavSyncStorage private constructor(
                 val userStr = String(userChars)
                 val passStr = String(passChars)
                 when {
+                    credentials.isOAuth && passStr.isNotBlank() -> "Bearer $passStr"
                     userStr.isNotBlank() -> Credentials.basic(userStr, passStr, Charsets.UTF_8)
                     passStr.isNotBlank() -> "Bearer $passStr"
                     else -> null
@@ -550,9 +645,13 @@ class WebDavSyncStorage private constructor(
                 userChars.fill('\u0000')
                 passChars.fill('\u0000')
             }
+            val oauthCopy = if (credentials.isOAuth) credentials.copy() else null
             return WebDavSyncStorage(
                 baseUrl = normalizedBase,
-                authHeaderValue = authHeader,
+                initialAuthHeaderValue = authHeader,
+                initialOAuthCredentials = oauthCopy,
+                tokenRefresher = tokenRefresher,
+                clock = clock,
                 client = client,
                 ioDispatcher = ioDispatcher
             )

@@ -30,7 +30,11 @@ internal fun SyncRecoveryPhraseDestination(
                 dependencies.entryRepository.hasAnyEntries() ||
                     (dependencies.plannedEntryRepository?.hasAnyPlannedEntries() == true) ||
                     (dependencies.goalRepository?.hasAnyGoals() == true)
-            }
+            },
+            oauthClient = dependencies.webDavOAuthClient,
+            oauthSessionBus = dependencies.webDavOAuthSessionBus,
+            oauthRedirectUri = dependencies.webDavOAuthRedirectUri,
+            deviceDisplayName = dependencies.deviceDisplayName
         )
     )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -40,6 +44,13 @@ internal fun SyncRecoveryPhraseDestination(
             onRestored()
         }
     }
+
+    LaunchOAuthBrowserEffect(
+        url = uiState.pendingBrowserAuthUrl,
+        nonce = uiState.browserLaunchNonce,
+        onLaunched = viewModel::onBrowserLaunchConsumed,
+        onNoBrowser = viewModel::onNoBrowserAvailable
+    )
 
     SyncRecoveryPhraseScreen(
         uiState = uiState,
@@ -51,6 +62,9 @@ internal fun SyncRecoveryPhraseDestination(
         onUsernameChanged = viewModel::onUsernameChanged,
         onPasswordChanged = viewModel::onPasswordChanged,
         onTogglePasswordVisibility = viewModel::onTogglePasswordVisibility,
+        onContinueWithUrlForRestore = viewModel::onContinueWithUrlForRestore,
+        onOpenBrowserAgainForRestore = viewModel::onOpenBrowserAgainForRestore,
+        onUsePasswordInstead = viewModel::onUsePasswordInstead,
         onConnectServerForRestore = viewModel::onConnectServerForRestore,
         onPhraseInputChanged = viewModel::onPhraseInputChanged,
         onSuggestionSelected = viewModel::onSuggestionSelected,

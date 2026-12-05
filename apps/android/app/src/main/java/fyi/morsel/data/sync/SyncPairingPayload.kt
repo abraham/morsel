@@ -95,8 +95,10 @@ class SyncPairingPayload(
 
         fun fromSecretBundle(bundle: SyncSecretBundle, includePassword: Boolean): SyncPairingPayload {
             val keyCopy = bundle.vaultKeyCopy()
-            val userChars = bundle.webDav.usernameCopy()
-            val passChars = if (includePassword) bundle.webDav.passwordOrTokenCopy() else null
+            // Never share rotating per-device OAuth tokens across devices (davd AUTH.md §2.5).
+            val isOAuth = bundle.webDav.isOAuth
+            val userChars = if (isOAuth) CharArray(0) else bundle.webDav.usernameCopy()
+            val passChars = if (includePassword && !isOAuth) bundle.webDav.passwordOrTokenCopy() else null
             return try {
                 SyncPairingPayload(
                     vaultId = bundle.vaultId,

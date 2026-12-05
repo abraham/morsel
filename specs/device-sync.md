@@ -386,7 +386,7 @@ All paths are validated per Section 4.1. A deterministic in-memory fake backs JV
 
 - **HTTP client:** MUST use **OkHttp** (`com.squareup.okhttp3:okhttp`, Apache-2.0, added to the version catalog). Android's `HttpURLConnection` rejects WebDAV methods such as `PROPFIND` and `MKCOL`. The client MUST set `followRedirects(false)` and `followSslRedirects(false)`, use no `Cache`, and keep the default no-op `CookieJar`. The existing OSM transport is unchanged.
 - **Methods:** `OPTIONS`, `PROPFIND` (`Depth: 1`), `MKCOL`, `GET`, `HEAD`, `PUT`, `DELETE` (RFC 4918).
-- **Authentication:** HTTP Basic (username + password/app token) or Bearer token, over TLS 1.2/1.3 only.
+- **Authentication:** Vault-scoped OAuth 2.0 Bearer tokens (RFC 9728 Protected Resource Metadata + RFC 8414 Authorization Server Metadata + RFC 7591 public-client Dynamic Client Registration + RFC 7636 PKCE `S256` + RFC 8707 `resource` + RFC 9207 `iss` + `dav_url` token extension, performed in the device browser via `${applicationId}://oauth/callback`, with serialized OAuth 2.1 rotating refresh tokens persisted in `morsel_sync.key` format v2 and best-effort RFC 7009 revocation on disconnect/replacement), falling back to HTTP Basic (username + password/app token) or static Bearer token when a server does not advertise OAuth — always over TLS 1.2/1.3 only. OAuth tokens are never exported in QR pairing payloads; newly paired devices obtain their own per-device OAuth grant.
 - **Probe:** Verifies HTTPS connectivity, authentication, write permission (write and delete a probe file), and availability of the HTTP `Date` header.
 - **Collections:** Missing parent collections are created lazily with `MKCOL`, treating `201`, `301`, and `405` as present and caching known collections per sync cycle.
 - **Conditional writes:** Only pointer creation uses `If-None-Match: *`. Protocol correctness never depends on servers honoring it; uniqueness comes from single-writer paths and random `segmentId`s.
@@ -560,7 +560,7 @@ All screens follow [`ui-style.md`](./ui-style.md): tonal cards (`surfaceContaine
 
 #### `SyncSetupScreen` (two steps)
 
-- **Step 1 — Connect:** Fields for **WebDAV folder URL** (`https://…`), **Username**, and **Password or app token** (masked, show/hide) plus **"Test connection"** (`SyncStorage.probe()`), with actionable errors (`"HTTPS is required"`, `"Could not verify server certificate"`, `"Authentication failed"`, `"Folder is read-only"`).
+- **Step 1 — Connect:** Starts with **WebDAV folder URL** (`https://…`) and **"Continue"**. Morsel probes for RFC 9728 / RFC 8414 OAuth support (including root server URLs and vault URLs). If OAuth is supported, it registers a public client and launches the device browser (`${applicationId}://oauth/callback`) with a fallback option to enter a username and password instead. If OAuth is not supported, it reveals **Username** and **Password or app token** (masked, show/hide) plus **"Test connection"** (`SyncStorage.probe()`), with actionable errors (`"HTTPS is required"`, `"Could not verify server certificate"`, `"Authentication failed"`, `"Folder is read-only"`).
 - **Step 2 — Create or join:** If no pointer exists, create a vault (Section 7.4) and offer **"Pair another device"** and **"Back up recovery phrase"**. If a pointer exists, route to **"Join this vault"** (QR scan or recovery phrase) so an existing vault is never overwritten, including the Merge / Replace / Cancel prompt when local data exists.
 
 #### `SyncPairDeviceScreen` & `SyncRecoveryPhraseScreen`

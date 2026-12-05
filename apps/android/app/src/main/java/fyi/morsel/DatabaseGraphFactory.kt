@@ -101,6 +101,7 @@ internal class DatabaseGraphFactory(
     private val onSyncDisabled: () -> Unit,
     private val rescheduleReminders: suspend () -> Unit,
     private val dismissReminderNotification: suspend (MealReminderSlot) -> Unit,
+    private val revokeOAuthGrant: suspend (SyncWebDavCredentials) -> Unit = {},
     private val logWarning: (String, Exception) -> Unit = { msg, e -> Log.w(TAG, msg, e) }
 ) {
     fun create(): DatabaseGraph {
@@ -374,7 +375,8 @@ internal class DatabaseGraphFactory(
                 syncBlobTransferManager.processQueue(remoteStorage, keys, ignoreWifiOnly = true)
             },
             onSyncDisabled = onSyncDisabled,
-            savedMealDao = savedMealDao
+            savedMealDao = savedMealDao,
+            revokeOAuthGrant = revokeOAuthGrant
         )
         return SyncGraph(
             syncRecordWriter = syncRecordWriter,

@@ -102,7 +102,10 @@ fun SyncPairDeviceScreen(
     onCancelJoin: () -> Unit,
     onUseRecoveryPhraseInstead: () -> Unit,
     onNavigateBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onUsernameInputChanged: (String) -> Unit = {},
+    onStartOrRetryOAuthSignIn: () -> Unit = {},
+    onUsePasswordInstead: () -> Unit = {}
 ) {
     // Section 8.2: MUST enable FLAG_SECURE while mounted and restore prior window flags on disposal.
     SecureScreenEffect()
@@ -169,12 +172,16 @@ fun SyncPairDeviceScreen(
                         onUseRecoveryPhraseInstead = onUseRecoveryPhraseInstead
                     )
 
-                    SyncPairStep.ENTER_PASSWORD -> EnterPasswordContent(
+                    SyncPairStep.ENTER_PASSWORD -> PairDeviceAuthContent(
                         uiState = uiState,
+                        onUsernameInputChanged = onUsernameInputChanged,
                         onPasswordInputChanged = onPasswordInputChanged,
                         onTogglePasswordVisibility = onTogglePasswordVisibility,
+                        onStartOrRetryOAuthSignIn = onStartOrRetryOAuthSignIn,
+                        onUsePasswordInstead = onUsePasswordInstead,
                         onSubmitPassword = onSubmitPassword,
-                        onCancel = onCancelJoin
+                        onCancel = onCancelJoin,
+                        errorBanner = { SyncPairErrorText(it) }
                     )
 
                     SyncPairStep.CONFIRM_JOIN -> ConfirmJoinContent(
@@ -241,31 +248,40 @@ private fun ShowQrContent(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = 56.dp)
-                .clickable(
-                    role = Role.Switch,
-                    onClick = { onToggleIncludePassword(!uiState.includePasswordInQr) }
-                )
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.sync_pair_include_password_title),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = stringResource(R.string.sync_pair_include_password_summary),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+        if (uiState.isOAuthSource) {
+            Text(
+                text = stringResource(R.string.sync_pair_oauth_source_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(16.dp)
+            )
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 56.dp)
+                    .clickable(
+                        role = Role.Switch,
+                        onClick = { onToggleIncludePassword(!uiState.includePasswordInQr) }
+                    )
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.sync_pair_include_password_title),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = stringResource(R.string.sync_pair_include_password_summary),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(checked = uiState.includePasswordInQr, onCheckedChange = null)
             }
-            Switch(checked = uiState.includePasswordInQr, onCheckedChange = null)
         }
     }
 
@@ -562,102 +578,6 @@ private fun decodeQrFromImageProxy(imageProxy: ImageProxy): String? = try {
     null
 } finally {
     imageProxy.close()
-}
-
-@Composable
-private fun EnterPasswordContent(
-    uiState: SyncPairUiState,
-    onPasswordInputChanged: (String) -> Unit,
-    onTogglePasswordVisibility: () -> Unit,
-    onSubmitPassword: () -> Unit,
-    onCancel: () -> Unit
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = stringResource(R.string.sync_pair_password_prompt_title),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = stringResource(
-                    R.string.sync_pair_password_prompt_body,
-                    uiState.scannedHost.orEmpty(),
-                    uiState.scannedUsername.orEmpty()
-                ),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-
-    IncognitoTextInput {
-        OutlinedTextField(
-            value = uiState.passwordInput,
-            onValueChange = onPasswordInputChanged,
-            label = { Text(stringResource(R.string.sync_setup_password_label)) },
-            singleLine = true,
-            enabled = !uiState.isBusy,
-            visualTransformation = if (uiState.passwordVisible) {
-                VisualTransformation.None
-            } else {
-                PasswordVisualTransformation()
-            },
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Password,
-                imeAction = ImeAction.Done
-            ),
-            trailingIcon = {
-                IconButton(onClick = onTogglePasswordVisibility) {
-                    Icon(
-                        painter = painterResource(
-                            if (uiState.passwordVisible) R.drawable.ic_visibility_off else R.drawable.ic_visibility
-                        ),
-                        contentDescription = stringResource(
-                            if (uiState.passwordVisible) {
-                                R.string.sync_setup_hide_password_cd
-                            } else {
-                                R.string.sync_setup_show_password_cd
-                            }
-                        )
-                    )
-                }
-            },
-            modifier = Modifier.fillMaxWidth()
-        )
-    }
-
-    uiState.error?.let { SyncPairErrorText(it) }
-
-    Button(
-        onClick = onSubmitPassword,
-        enabled = !uiState.isBusy,
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 48.dp)
-    ) {
-        Text(
-            text = stringResource(
-                if (uiState.isBusy) R.string.sync_pair_verifying else R.string.sync_pair_continue_action
-            )
-        )
-    }
-
-    TextButton(
-        onClick = onCancel,
-        enabled = !uiState.isBusy,
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 48.dp)
-    ) {
-        Text(text = stringResource(R.string.action_cancel))
-    }
 }
 
 @Composable

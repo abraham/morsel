@@ -29,7 +29,11 @@ internal fun SyncPairDeviceDestination(
                 dependencies.entryRepository.hasAnyEntries() ||
                     (dependencies.plannedEntryRepository?.hasAnyPlannedEntries() == true) ||
                     (dependencies.goalRepository?.hasAnyGoals() == true)
-            }
+            },
+            oauthClient = dependencies.webDavOAuthClient,
+            oauthSessionBus = dependencies.webDavOAuthSessionBus,
+            oauthRedirectUri = dependencies.webDavOAuthRedirectUri,
+            deviceDisplayName = dependencies.deviceDisplayName
         )
     )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -40,14 +44,24 @@ internal fun SyncPairDeviceDestination(
         }
     }
 
+    LaunchOAuthBrowserEffect(
+        url = uiState.pendingBrowserAuthUrl,
+        nonce = uiState.browserLaunchNonce,
+        onLaunched = viewModel::onBrowserLaunchConsumed,
+        onNoBrowser = viewModel::onNoBrowserAvailable
+    )
+
     SyncPairDeviceScreen(
         uiState = uiState,
         hasCamera = dependencies.hasCamera,
         onToggleIncludePassword = viewModel::onToggleIncludePassword,
         onShowNewQrCode = viewModel::onShowNewQrCode,
         onQrCodeScanned = viewModel::onQrCodeScanned,
+        onUsernameInputChanged = viewModel::onUsernameInputChanged,
         onPasswordInputChanged = viewModel::onPasswordInputChanged,
         onTogglePasswordVisibility = viewModel::onTogglePasswordVisibility,
+        onStartOrRetryOAuthSignIn = viewModel::onStartOrRetryOAuthSignIn,
+        onUsePasswordInstead = viewModel::onUsePasswordInstead,
         onSubmitPassword = viewModel::onSubmitPassword,
         onSelectJoinMode = viewModel::onSelectJoinMode,
         onConfirmJoin = viewModel::onConfirmJoin,

@@ -21,8 +21,15 @@ import fyi.morsel.data.sync.SyncPreferencesStore
 import fyi.morsel.data.sync.SyncScheduler
 import fyi.morsel.data.sync.SyncWebDavCredentials
 import fyi.morsel.data.sync.UpdateCredentialsResult
+import fyi.morsel.data.sync.WebDavOAuthClient
+import fyi.morsel.data.sync.WebDavOAuthDiscoveryResult
+import fyi.morsel.data.sync.WebDavOAuthException
+import fyi.morsel.data.sync.WebDavOAuthServerMetadata
+import fyi.morsel.data.sync.WebDavOAuthSessionBus
+import fyi.morsel.data.sync.WebDavOAuthTokenResult
 import fyi.morsel.ui.sync.SyncSetupViewModel.Companion.toSetupError
 import java.net.URI
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -39,59 +46,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-sealed interface SyncHubStatus {
-    data object Off : SyncHubStatus
-    data object Syncing : SyncHubStatus
-    data class Synced(val syncedAtEpochMs: Long?) : SyncHubStatus
-    data object UpdateRequired : SyncHubStatus
-    data class Error(val detail: String?) : SyncHubStatus
-    data class Paused(val reason: SyncPauseReason) : SyncHubStatus
-}
-
-data class SyncPairedDeviceItem(
-    val deviceId: String,
-    val displayName: String,
-    val isThisDevice: Boolean,
-    val lastSyncedAtEpochMs: Long?
-)
-
-sealed interface SyncManagementState {
-    data object Idle : SyncManagementState
-    data object Busy : SyncManagementState
-    data class RekeyPendingPhotos(val pendingCount: Int) : SyncManagementState
-    data object RekeySucceeded : SyncManagementState
-    data class Error(val message: String) : SyncManagementState
-}
-
-data class WebDavEditDialogState(
-    val visible: Boolean = false,
-    val baseUrl: String = "",
-    val username: String = "",
-    val passwordOrToken: String = "",
-    val passwordVisible: Boolean = false,
-    val isTesting: Boolean = false,
-    val setupError: SyncSetupError? = null,
-    val vaultMismatch: Boolean = false,
-    val genericFailure: Boolean = false
-)
-
-data class SyncSettingsUiState(
-    val isLoading: Boolean = false,
-    val loadError: Boolean = false,
-    val enabled: Boolean = false,
-    val hubStatus: SyncHubStatus = SyncHubStatus.Off,
-    val webDavHost: String? = null,
-    val cadence: SyncCadence = SyncCadence.EVERY_6_HOURS,
-    val wifiOnlyPhotos: Boolean = true,
-    val recoveryPhraseBackedUp: Boolean = false,
-    val pendingPhotoCount: Int = 0,
-    val checkDeviceClockWarning: Boolean = false,
-    val peerClockAheadWarning: Boolean = false,
-    val pairedDevices: List<SyncPairedDeviceItem> = emptyList(),
-    val managementState: SyncManagementState = SyncManagementState.Idle,
-    val webDavDialog: WebDavEditDialogState = WebDavEditDialogState()
-)
-
 class SyncSettingsViewModel(
     private val preferencesStore: SyncPreferencesStore,
     private val syncEngine: SyncEngine?,
@@ -101,8 +55,15 @@ class SyncSettingsViewModel(
     private val syncLocalStateDao: SyncLocalStateDao?,
     private val syncBlobQueueDao: SyncBlobQueueDao?,
     private val deviceDisplayName: String,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val oauthClient: WebDavOAuthClient? = null,
+    private val oauthSessionBus: WebDavOAuthSessionBus? = null,
+    private val oauthRedirectUri: String = SyncSetupViewModel.DEFAULT_OAUTH_REDIRECT_URI
 ) : ViewModel() {
+
+    private val oauthOwnerId = "sync-settings-${UUID.randomUUID()}"
+    private var discoveredOAuth: WebDavOAuthServerMetadata? = null
+    private var lastBrowserAuthUrl: String? = null
 
     private val fallbackEngineStatus = MutableStateFlow<SyncEngineStatus>(SyncEngineStatus.Idle)
     private val webDavHost = MutableStateFlow<String?>(null)
@@ -161,6 +122,15 @@ class SyncSettingsViewModel(
 
     init {
         loadInitialMetadata()
+        if (oauthSessionBus != null && oauthClient != null) {
+            viewModelScope.launch {
+                oauthSessionBus.pendingCallback.collect { entry ->
+                    if (entry != null && entry.first == oauthOwnerId) {
+                        handleWebDavOAuthCallback()
+                    }
+                }
+            }
+        }
     }
 
     fun onRetryLoad() {
@@ -227,7 +197,9 @@ class SyncSettingsViewModel(
     }
 
     fun onOpenWebDavDialog() {
-        webDavDialogState.value = WebDavEditDialogState(visible = true)
+        clearWebDavOAuthState()
+        val initialStage = if (oauthClient != null) WebDavAuthStage.URL_ONLY else WebDavAuthStage.BASIC_CREDENTIALS
+        webDavDialogState.value = WebDavEditDialogState(visible = true, authStage = initialStage)
         viewModelScope.launch {
             val prefill = readWebDavPrefill()
             webDavDialogState.update { current ->
@@ -244,12 +216,159 @@ class SyncSettingsViewModel(
     }
 
     fun onDismissWebDavDialog() {
+        clearWebDavOAuthState()
         webDavDialogState.value = WebDavEditDialogState()
     }
 
     fun onWebDavUrlChanged(value: String) {
+        val resetStage = oauthClient != null && webDavDialogState.value.authStage != WebDavAuthStage.URL_ONLY
+        if (resetStage) clearWebDavOAuthState()
         webDavDialogState.update {
-            it.copy(baseUrl = value, setupError = null, vaultMismatch = false, genericFailure = false)
+            it.copy(
+                baseUrl = value,
+                authStage = if (resetStage) WebDavAuthStage.URL_ONLY else it.authStage,
+                showBasicFallbackHint = if (resetStage) false else it.showBasicFallbackHint,
+                oauthAwaitingCallback = if (resetStage) false else it.oauthAwaitingCallback,
+                pendingBrowserAuthUrl = if (resetStage) null else it.pendingBrowserAuthUrl,
+                setupError = null,
+                vaultMismatch = false,
+                genericFailure = false
+            )
+        }
+    }
+
+    fun onWebDavBrowserLaunchConsumed() {
+        webDavDialogState.update { it.copy(pendingBrowserAuthUrl = null) }
+    }
+
+    fun onWebDavNoBrowserAvailable() {
+        clearWebDavOAuthState()
+        webDavDialogState.update {
+            it.copy(
+                authStage = WebDavAuthStage.BASIC_CREDENTIALS,
+                showBasicFallbackHint = false,
+                oauthAwaitingCallback = false,
+                pendingBrowserAuthUrl = null,
+                setupError = SyncSetupError.OAUTH_NO_BROWSER
+            )
+        }
+    }
+
+    fun onWebDavUsePasswordInstead() {
+        clearWebDavOAuthState()
+        webDavDialogState.update {
+            it.copy(
+                authStage = WebDavAuthStage.BASIC_CREDENTIALS,
+                showBasicFallbackHint = false,
+                oauthAwaitingCallback = false,
+                pendingBrowserAuthUrl = null,
+                setupError = null,
+                vaultMismatch = false,
+                genericFailure = false
+            )
+        }
+    }
+
+    fun onContinueWebDavUrl() {
+        val client = oauthClient
+        if (client == null) {
+            onSaveWebDavCredentials()
+            return
+        }
+        var snapshot: WebDavEditDialogState? = null
+        webDavDialogState.update { current ->
+            if (current.isTesting) return@update current
+            val urlErr = SyncSetupViewModel.validateUrlInput(current.baseUrl)
+            if (urlErr != null) return@update current.copy(setupError = urlErr)
+            snapshot = current
+            current.copy(isTesting = true, setupError = null, vaultMismatch = false, genericFailure = false)
+        }
+        val dialog = snapshot ?: return
+        val trimmedUrl = dialog.baseUrl.trim()
+        val host = runCatching { URI(trimmedUrl).host }.getOrNull().orEmpty()
+
+        viewModelScope.launch {
+            var completed = false
+            try {
+                when (val discovery = client.discover(trimmedUrl)) {
+                    is WebDavOAuthDiscoveryResult.Supported -> {
+                        discoveredOAuth = discovery.metadata
+                        startWebDavBrowserAuth(client, discovery.metadata, trimmedUrl, host)
+                    }
+
+                    WebDavOAuthDiscoveryResult.NotSupported -> {
+                        clearWebDavOAuthState()
+                        webDavDialogState.update {
+                            it.copy(
+                                isTesting = false,
+                                authStage = WebDavAuthStage.BASIC_CREDENTIALS,
+                                showBasicFallbackHint = true,
+                                connectedHost = host,
+                                setupError = null
+                            )
+                        }
+                    }
+
+                    is WebDavOAuthDiscoveryResult.Failure -> {
+                        webDavDialogState.update {
+                            it.copy(isTesting = false, setupError = discovery.reason.toSetupError())
+                        }
+                    }
+                }
+                completed = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: WebDavOAuthException) {
+                webDavDialogState.update { it.copy(isTesting = false, setupError = e.kind.toSetupError()) }
+                completed = true
+            } catch (_: Exception) {
+                webDavDialogState.update { it.copy(isTesting = false, setupError = SyncSetupError.NETWORK_ERROR) }
+                completed = true
+            } finally {
+                if (!completed) webDavDialogState.update { it.copy(isTesting = false) }
+            }
+        }
+    }
+
+    fun onOpenWebDavBrowserAgain() {
+        val existingUrl = lastBrowserAuthUrl
+        if (existingUrl != null && webDavDialogState.value.oauthAwaitingCallback) {
+            webDavDialogState.update {
+                it.copy(
+                    pendingBrowserAuthUrl = existingUrl,
+                    browserLaunchNonce = it.browserLaunchNonce + 1,
+                    setupError = null
+                )
+            }
+            return
+        }
+        val client = oauthClient ?: return
+        val metadata = discoveredOAuth
+        if (metadata == null) {
+            onContinueWebDavUrl()
+            return
+        }
+        val dialog = webDavDialogState.value
+        if (dialog.isTesting) return
+        val trimmedUrl = dialog.baseUrl.trim()
+        val host = runCatching { URI(trimmedUrl).host }.getOrNull().orEmpty()
+        webDavDialogState.update { it.copy(isTesting = true, setupError = null) }
+        viewModelScope.launch {
+            var completed = false
+            try {
+                startWebDavBrowserAuth(client, metadata, trimmedUrl, host)
+                completed = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: WebDavOAuthException) {
+                webDavDialogState.update { it.copy(isTesting = false, setupError = e.kind.toSetupError()) }
+                completed = true
+            } catch (_: Exception) {
+                webDavDialogState.update { it.copy(isTesting = false, setupError = SyncSetupError.OAUTH_FAILED) }
+                completed = true
+            } finally {
+                if (!completed) webDavDialogState.update { it.copy(isTesting = false) }
+            }
         }
     }
 
@@ -399,7 +518,113 @@ class SyncSettingsViewModel(
     }
 
     public override fun onCleared() {
+        clearWebDavOAuthState()
         webDavDialogState.value = WebDavEditDialogState()
+    }
+
+    private suspend fun startWebDavBrowserAuth(
+        client: WebDavOAuthClient,
+        metadata: WebDavOAuthServerMetadata,
+        trimmedUrl: String,
+        host: String
+    ) {
+        val request = client.startAuthorization(
+            metadata = metadata,
+            requestedBaseUrl = trimmedUrl,
+            redirectUri = oauthRedirectUri,
+            clientName = deviceDisplayName
+        )
+        oauthSessionBus?.registerPendingRequest(oauthOwnerId, request)
+        lastBrowserAuthUrl = request.authorizationUrl
+        webDavDialogState.update {
+            it.copy(
+                isTesting = false,
+                authStage = WebDavAuthStage.OAUTH_PENDING,
+                connectedHost = host,
+                oauthAwaitingCallback = true,
+                pendingBrowserAuthUrl = request.authorizationUrl,
+                browserLaunchNonce = it.browserLaunchNonce + 1,
+                setupError = null,
+                vaultMismatch = false,
+                genericFailure = false
+            )
+        }
+    }
+
+    private suspend fun handleWebDavOAuthCallback() {
+        val client = oauthClient ?: return
+        val engine = syncEngine ?: return
+        val consumed = oauthSessionBus?.consumeForOwner(oauthOwnerId) ?: return
+        val (request, callback) = consumed
+        lastBrowserAuthUrl = null
+        webDavDialogState.update {
+            it.copy(
+                isTesting = true,
+                oauthAwaitingCallback = false,
+                setupError = null,
+                vaultMismatch = false,
+                genericFailure = false
+            )
+        }
+
+        var completed = false
+        try {
+            val tokenResult = request.use { activeReq -> client.exchangeCode(activeReq, callback) }
+            when (tokenResult) {
+                is WebDavOAuthTokenResult.Success -> {
+                    tokenResult.credentials.use { oauthCreds ->
+                        when (val result = engine.updateWebDavCredentials(oauthCreds)) {
+                            UpdateCredentialsResult.Updated -> {
+                                clearWebDavOAuthState()
+                                webDavDialogState.value = WebDavEditDialogState()
+                                refreshHostMetadata()
+                            }
+
+                            is UpdateCredentialsResult.ProbeFailed -> {
+                                client.revokeGrant(oauthCreds)
+                                webDavDialogState.update {
+                                    it.copy(isTesting = false, setupError = result.failure.reason.toSetupError())
+                                }
+                            }
+
+                            UpdateCredentialsResult.VaultMismatch -> {
+                                client.revokeGrant(oauthCreds)
+                                webDavDialogState.update { it.copy(isTesting = false, vaultMismatch = true) }
+                            }
+
+                            is UpdateCredentialsResult.Failed -> {
+                                client.revokeGrant(oauthCreds)
+                                webDavDialogState.update { it.copy(isTesting = false, genericFailure = true) }
+                            }
+                        }
+                    }
+                }
+
+                is WebDavOAuthTokenResult.Failure -> {
+                    webDavDialogState.update {
+                        it.copy(
+                            isTesting = false,
+                            authStage = WebDavAuthStage.OAUTH_PENDING,
+                            setupError = tokenResult.kind.toSetupError()
+                        )
+                    }
+                }
+            }
+            completed = true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            webDavDialogState.update { it.copy(isTesting = false, genericFailure = true) }
+            completed = true
+        } finally {
+            if (!completed) webDavDialogState.update { it.copy(isTesting = false) }
+        }
+    }
+
+    private fun clearWebDavOAuthState() {
+        discoveredOAuth = null
+        lastBrowserAuthUrl = null
+        oauthSessionBus?.clearOwner(oauthOwnerId)
     }
 
     private fun loadInitialMetadata() {
@@ -599,7 +824,10 @@ class SyncSettingsViewModel(
             syncPeerDao: SyncPeerDao?,
             syncLocalStateDao: SyncLocalStateDao?,
             syncBlobQueueDao: SyncBlobQueueDao?,
-            deviceDisplayName: String
+            deviceDisplayName: String,
+            oauthClient: WebDavOAuthClient? = null,
+            oauthSessionBus: WebDavOAuthSessionBus? = null,
+            oauthRedirectUri: String = SyncSetupViewModel.DEFAULT_OAUTH_REDIRECT_URI
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 SyncSettingsViewModel(
@@ -610,7 +838,10 @@ class SyncSettingsViewModel(
                     syncPeerDao = syncPeerDao,
                     syncLocalStateDao = syncLocalStateDao,
                     syncBlobQueueDao = syncBlobQueueDao,
-                    deviceDisplayName = deviceDisplayName
+                    deviceDisplayName = deviceDisplayName,
+                    oauthClient = oauthClient,
+                    oauthSessionBus = oauthSessionBus,
+                    oauthRedirectUri = oauthRedirectUri
                 )
             }
         }

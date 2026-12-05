@@ -17,12 +17,21 @@ import java.nio.charset.CodingErrorAction
  * Callers MUST [close] (or use `.use { ... }`) immediately after use so [username] and [passwordOrToken] buffers
  * are zeroed in memory. Never persist these fields in `SharedPreferences` or `morsel.db`.
  */
-class SyncWebDavCredentials(val baseUrl: String, username: CharArray, passwordOrToken: CharArray) : AutoCloseable {
+class SyncWebDavCredentials(
+    val baseUrl: String,
+    username: CharArray,
+    passwordOrToken: CharArray,
+    oauth: SyncWebDavOAuthConfig? = null
+) : AutoCloseable {
     private val usernameChars: CharArray = username.copyOf()
     private val passwordChars: CharArray = passwordOrToken.copyOf()
+    val oauth: SyncWebDavOAuthConfig? = oauth?.copy()
 
     @Volatile
     private var closed: Boolean = false
+
+    val isOAuth: Boolean
+        get() = oauth != null
 
     init {
         validateBaseUrl(baseUrl)
@@ -40,16 +49,23 @@ class SyncWebDavCredentials(val baseUrl: String, username: CharArray, passwordOr
 
     fun copy(): SyncWebDavCredentials {
         checkOpen()
-        return SyncWebDavCredentials(baseUrl = baseUrl, username = usernameChars, passwordOrToken = passwordChars)
+        return SyncWebDavCredentials(
+            baseUrl = baseUrl,
+            username = usernameChars,
+            passwordOrToken = passwordChars,
+            oauth = oauth
+        )
     }
 
-    internal fun credentialsZeroed(): Boolean =
-        usernameChars.all { it == '\u0000' } && passwordChars.all { it == '\u0000' }
+    internal fun credentialsZeroed(): Boolean = usernameChars.all { it == '\u0000' } &&
+        passwordChars.all { it == '\u0000' } &&
+        (oauth == null || oauth.isZeroed())
 
     override fun close() {
         closed = true
         usernameChars.fill('\u0000')
         passwordChars.fill('\u0000')
+        oauth?.close()
     }
 
     private fun checkOpen() {
@@ -198,6 +214,51 @@ class SyncKeyManager(private val keyFile: WrappedKeyFile) {
         }
     }
 
+    /**
+     * Persists rotated OAuth access/refresh tokens into `morsel_sync.key` if and only if a bundle exists
+     * whose active OAuth grant matches [refreshed] (`clientId` and `tokenEndpoint`).
+     */
+    fun updateOAuthTokensIfMatching(refreshed: SyncWebDavCredentials): Boolean = synchronized(lock) {
+        val refreshedOAuth = refreshed.oauth ?: return@synchronized false
+        val existing = try {
+            read()
+        } catch (_: UnrecoverableKeyException) {
+            return@synchronized false
+        } ?: return@synchronized false
+
+        existing.use { current ->
+            val currentOAuth = current.webDav.oauth ?: return@synchronized false
+            if (currentOAuth.clientId != refreshedOAuth.clientId ||
+                currentOAuth.tokenEndpoint != refreshedOAuth.tokenEndpoint
+            ) {
+                return@synchronized false
+            }
+            val keyCopy = current.vaultKeyCopy()
+            val accessCopy = refreshed.passwordOrTokenCopy()
+            try {
+                SyncWebDavCredentials(
+                    baseUrl = current.webDav.baseUrl,
+                    username = CharArray(0),
+                    passwordOrToken = accessCopy,
+                    oauth = refreshedOAuth
+                ).use { mergedWebDav ->
+                    SyncSecretBundle(
+                        vaultId = current.vaultId,
+                        vaultKey = keyCopy,
+                        deviceId = current.deviceId,
+                        webDav = mergedWebDav
+                    ).use { updatedBundle ->
+                        write(updatedBundle)
+                    }
+                }
+                true
+            } finally {
+                keyCopy.fill(0)
+                accessCopy.fill('\u0000')
+            }
+        }
+    }
+
     /** Re-wraps `morsel_sync.key` under the next Keystore KEK version and deletes the previous KEK. */
     fun rotateKek(): Int = synchronized(lock) { keyFile.rotateKek() }
 
@@ -208,7 +269,8 @@ class SyncKeyManager(private val keyFile: WrappedKeyFile) {
         const val KEY_FILE_NAME = "morsel_sync.key"
         internal const val KEY_DOMAIN = "sync-state"
 
-        private const val BUNDLE_FORMAT_VERSION: Byte = 1
+        private const val BUNDLE_FORMAT_VERSION_V1: Byte = 1
+        private const val BUNDLE_FORMAT_VERSION_V2: Byte = 2
         private const val FIXED_HEADER_BYTES =
             1 + SyncKeyHierarchy.UUID_BYTES + SyncKeyHierarchy.VAULT_KEY_BYTES + SyncKeyHierarchy.UUID_BYTES
         private const val LENGTH_PREFIX_BYTES = 2
@@ -236,36 +298,74 @@ class SyncKeyManager(private val keyFile: WrappedKeyFile) {
             val usernameChars = bundle.webDav.usernameCopy()
             val passwordChars = bundle.webDav.passwordOrTokenCopy()
             val baseUrlBytes = bundle.webDav.baseUrl.toByteArray(Charsets.UTF_8)
+            val oauth = bundle.webDav.oauth
             var usernameBytes: ByteArray? = null
             var passwordBytes: ByteArray? = null
+            var refreshChars: CharArray? = null
+            var refreshBytes: ByteArray? = null
             try {
                 usernameBytes = encodeUtf8Chars(usernameChars)
                 passwordBytes = encodeUtf8Chars(passwordChars)
-                require(baseUrlBytes.size <= SyncWebDavCredentials.MAX_FIELD_UTF8_BYTES) {
-                    "WebDAV base URL exceeds max length"
-                }
-                require(usernameBytes.size <= SyncWebDavCredentials.MAX_FIELD_UTF8_BYTES) {
-                    "WebDAV username exceeds max length"
-                }
-                require(passwordBytes.size <= SyncWebDavCredentials.MAX_FIELD_UTF8_BYTES) {
-                    "WebDAV password/token exceeds max length"
-                }
+                requireFieldLength(baseUrlBytes.size, "WebDAV base URL")
+                requireFieldLength(usernameBytes.size, "WebDAV username")
+                requireFieldLength(passwordBytes.size, "WebDAV password/token")
 
-                val totalLen = FIXED_HEADER_BYTES +
+                val coreLen = FIXED_HEADER_BYTES +
                     LENGTH_PREFIX_BYTES + baseUrlBytes.size +
                     LENGTH_PREFIX_BYTES + usernameBytes.size +
                     LENGTH_PREFIX_BYTES + passwordBytes.size
-                val buffer = ByteBuffer.allocate(totalLen)
-                buffer.put(BUNDLE_FORMAT_VERSION)
+
+                if (oauth == null) {
+                    val buffer = ByteBuffer.allocate(coreLen)
+                    buffer.put(BUNDLE_FORMAT_VERSION_V1)
+                    buffer.put(vaultIdBytes)
+                    buffer.put(vaultKey)
+                    buffer.put(deviceIdBytes)
+                    writeLengthPrefixed(buffer, baseUrlBytes)
+                    writeLengthPrefixed(buffer, usernameBytes)
+                    writeLengthPrefixed(buffer, passwordBytes)
+                    return buffer.array()
+                }
+
+                val clientIdBytes = oauth.clientId.toByteArray(Charsets.UTF_8)
+                val issuerBytes = oauth.issuer.toByteArray(Charsets.UTF_8)
+                val tokenEndpointBytes = oauth.tokenEndpoint.toByteArray(Charsets.UTF_8)
+                val revocationBytes = (oauth.revocationEndpoint ?: "").toByteArray(Charsets.UTF_8)
+                refreshChars = oauth.refreshTokenCopy()
+                refreshBytes = encodeUtf8Chars(refreshChars)
+                requireFieldLength(clientIdBytes.size, "OAuth clientId")
+                requireFieldLength(issuerBytes.size, "OAuth issuer")
+                requireFieldLength(tokenEndpointBytes.size, "OAuth tokenEndpoint")
+                requireFieldLength(revocationBytes.size, "OAuth revocationEndpoint")
+                requireFieldLength(refreshBytes.size, "OAuth refreshToken")
+
+                val expiresAt = oauth.accessTokenExpiresAtEpochMs
+                val oauthLen = 1 +
+                    LENGTH_PREFIX_BYTES + clientIdBytes.size +
+                    LENGTH_PREFIX_BYTES + issuerBytes.size +
+                    LENGTH_PREFIX_BYTES + tokenEndpointBytes.size +
+                    LENGTH_PREFIX_BYTES + revocationBytes.size +
+                    LENGTH_PREFIX_BYTES + refreshBytes.size +
+                    1 + (if (expiresAt != null) Long.SIZE_BYTES else 0)
+
+                val buffer = ByteBuffer.allocate(coreLen + oauthLen)
+                buffer.put(BUNDLE_FORMAT_VERSION_V2)
                 buffer.put(vaultIdBytes)
                 buffer.put(vaultKey)
                 buffer.put(deviceIdBytes)
-                buffer.putShort(baseUrlBytes.size.toShort())
-                buffer.put(baseUrlBytes)
-                buffer.putShort(usernameBytes.size.toShort())
-                buffer.put(usernameBytes)
-                buffer.putShort(passwordBytes.size.toShort())
-                buffer.put(passwordBytes)
+                writeLengthPrefixed(buffer, baseUrlBytes)
+                writeLengthPrefixed(buffer, usernameBytes)
+                writeLengthPrefixed(buffer, passwordBytes)
+                buffer.put(1.toByte())
+                writeLengthPrefixed(buffer, clientIdBytes)
+                writeLengthPrefixed(buffer, issuerBytes)
+                writeLengthPrefixed(buffer, tokenEndpointBytes)
+                writeLengthPrefixed(buffer, revocationBytes)
+                writeLengthPrefixed(buffer, refreshBytes)
+                buffer.put(if (expiresAt != null) 1.toByte() else 0.toByte())
+                if (expiresAt != null) {
+                    buffer.putLong(expiresAt)
+                }
                 return buffer.array()
             } finally {
                 vaultKey.fill(0)
@@ -273,6 +373,8 @@ class SyncKeyManager(private val keyFile: WrappedKeyFile) {
                 passwordChars.fill('\u0000')
                 usernameBytes?.fill(0)
                 passwordBytes?.fill(0)
+                refreshChars?.fill('\u0000')
+                refreshBytes?.fill(0)
             }
         }
 
@@ -282,7 +384,7 @@ class SyncKeyManager(private val keyFile: WrappedKeyFile) {
             }
             val buffer = ByteBuffer.wrap(plaintext)
             val version = buffer.get()
-            if (version != BUNDLE_FORMAT_VERSION) {
+            if (version != BUNDLE_FORMAT_VERSION_V1 && version != BUNDLE_FORMAT_VERSION_V2) {
                 throw UnrecoverableKeyException("Unsupported sync secret bundle version: $version")
             }
 
@@ -294,10 +396,14 @@ class SyncKeyManager(private val keyFile: WrappedKeyFile) {
             var passwordBytes: ByteArray? = null
             var usernameChars: CharArray? = null
             var passwordChars: CharArray? = null
+            var oauthConfig: SyncWebDavOAuthConfig? = null
             try {
                 baseUrlBytes = readLengthPrefixed(buffer, "baseUrl")
                 usernameBytes = readLengthPrefixed(buffer, "username")
                 passwordBytes = readLengthPrefixed(buffer, "passwordOrToken")
+                if (version == BUNDLE_FORMAT_VERSION_V2) {
+                    oauthConfig = decodeOAuthSection(buffer)
+                }
                 if (buffer.hasRemaining()) {
                     throw UnrecoverableKeyException("Sync secret bundle contains trailing bytes")
                 }
@@ -309,7 +415,12 @@ class SyncKeyManager(private val keyFile: WrappedKeyFile) {
                 passwordChars = decodeUtf8Chars(passwordBytes)
 
                 val webDav = try {
-                    SyncWebDavCredentials(baseUrl = baseUrl, username = usernameChars, passwordOrToken = passwordChars)
+                    SyncWebDavCredentials(
+                        baseUrl = baseUrl,
+                        username = usernameChars,
+                        passwordOrToken = passwordChars,
+                        oauth = oauthConfig
+                    )
                 } catch (e: IllegalArgumentException) {
                     throw UnrecoverableKeyException("Sync secret bundle has invalid WebDAV URL", e)
                 }
@@ -328,7 +439,78 @@ class SyncKeyManager(private val keyFile: WrappedKeyFile) {
                 passwordBytes?.fill(0)
                 usernameChars?.fill('\u0000')
                 passwordChars?.fill('\u0000')
+                oauthConfig?.close()
             }
+        }
+
+        private fun decodeOAuthSection(buffer: ByteBuffer): SyncWebDavOAuthConfig? {
+            if (!buffer.hasRemaining()) {
+                throw UnrecoverableKeyException("Sync secret bundle truncated before OAuth flag")
+            }
+            val hasOAuth = buffer.get()
+            if (hasOAuth == 0.toByte()) return null
+            if (hasOAuth != 1.toByte()) {
+                throw UnrecoverableKeyException("Invalid OAuth flag in sync secret bundle: $hasOAuth")
+            }
+            var clientIdBytes: ByteArray? = null
+            var issuerBytes: ByteArray? = null
+            var tokenEndpointBytes: ByteArray? = null
+            var revocationBytes: ByteArray? = null
+            var refreshBytes: ByteArray? = null
+            var refreshChars: CharArray? = null
+            try {
+                clientIdBytes = readLengthPrefixed(buffer, "oauth.clientId")
+                issuerBytes = readLengthPrefixed(buffer, "oauth.issuer")
+                tokenEndpointBytes = readLengthPrefixed(buffer, "oauth.tokenEndpoint")
+                revocationBytes = readLengthPrefixed(buffer, "oauth.revocationEndpoint")
+                refreshBytes = readLengthPrefixed(buffer, "oauth.refreshToken")
+                if (!buffer.hasRemaining()) {
+                    throw UnrecoverableKeyException("Sync secret bundle truncated before OAuth expiry flag")
+                }
+                val hasExpiresAt = buffer.get()
+                val expiresAt = when (hasExpiresAt) {
+                    0.toByte() -> null
+
+                    1.toByte() -> {
+                        if (buffer.remaining() < Long.SIZE_BYTES) {
+                            throw UnrecoverableKeyException("Sync secret bundle truncated reading OAuth expiry")
+                        }
+                        buffer.long
+                    }
+
+                    else -> throw UnrecoverableKeyException("Invalid OAuth expiry flag: $hasExpiresAt")
+                }
+                refreshChars = decodeUtf8Chars(refreshBytes)
+                val revocationStr = revocationBytes.toString(Charsets.UTF_8).takeIf { it.isNotEmpty() }
+                return try {
+                    SyncWebDavOAuthConfig(
+                        clientId = clientIdBytes.toString(Charsets.UTF_8),
+                        issuer = issuerBytes.toString(Charsets.UTF_8),
+                        tokenEndpoint = tokenEndpointBytes.toString(Charsets.UTF_8),
+                        revocationEndpoint = revocationStr,
+                        refreshToken = refreshChars,
+                        accessTokenExpiresAtEpochMs = expiresAt
+                    )
+                } catch (e: IllegalArgumentException) {
+                    throw UnrecoverableKeyException("Sync secret bundle has invalid OAuth metadata", e)
+                }
+            } finally {
+                clientIdBytes?.fill(0)
+                issuerBytes?.fill(0)
+                tokenEndpointBytes?.fill(0)
+                revocationBytes?.fill(0)
+                refreshBytes?.fill(0)
+                refreshChars?.fill('\u0000')
+            }
+        }
+
+        private fun requireFieldLength(size: Int, label: String) {
+            require(size <= SyncWebDavCredentials.MAX_FIELD_UTF8_BYTES) { "$label exceeds max length" }
+        }
+
+        private fun writeLengthPrefixed(buffer: ByteBuffer, bytes: ByteArray) {
+            buffer.putShort(bytes.size.toShort())
+            buffer.put(bytes)
         }
 
         private fun readLengthPrefixed(buffer: ByteBuffer, fieldName: String): ByteArray {

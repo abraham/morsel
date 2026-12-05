@@ -34,6 +34,7 @@ class SyncSettingsDialogsTest {
         var dialogState by mutableStateOf(
             WebDavEditDialogState(
                 visible = true,
+                authStage = WebDavAuthStage.BASIC_CREDENTIALS,
                 baseUrl = "https://cloud.example.com/dav",
                 username = "alice",
                 passwordOrToken = "secret",
