@@ -52,6 +52,8 @@ import fyi.morsel.data.sync.SyncPreferencesStore
 import fyi.morsel.data.sync.SyncScheduler
 import fyi.morsel.data.sync.SyncStorage
 import fyi.morsel.data.sync.SyncWebDavCredentials
+import fyi.morsel.data.sync.WebDavOAuthClient
+import fyi.morsel.data.sync.WebDavOAuthSessionBus
 import java.time.Clock
 import kotlinx.coroutines.CoroutineScope
 
@@ -110,6 +112,9 @@ data class AppDependencies(
     val syncLocalStateDao: SyncLocalStateDao? = null,
     val syncBlobQueueDao: SyncBlobQueueDao? = null,
     val syncStorageFactory: ((SyncWebDavCredentials) -> SyncStorage)? = null,
+    val webDavOAuthClient: WebDavOAuthClient? = null,
+    val webDavOAuthSessionBus: WebDavOAuthSessionBus? = null,
+    val webDavOAuthRedirectUri: String = "fyi.morsel://oauth/callback",
     val deviceDisplayName: String = "Android",
     val clock: Clock = Clock.systemUTC()
 )

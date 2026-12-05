@@ -73,7 +73,8 @@ class SyncEngine(
         { _, _, _ -> },
     private val forcePhotoDownloadRunner: (suspend (SyncStorage, SyncVaultKeys) -> SyncBlobBatchResult)? = null,
     onSyncDisabled: () -> Unit = {},
-    savedMealDao: SavedMealDao? = null
+    savedMealDao: SavedMealDao? = null,
+    revokeOAuthGrant: suspend (SyncWebDavCredentials) -> Unit = {}
 ) {
     private val cycleMutex = Mutex()
     private val _status = MutableStateFlow<SyncEngineStatus>(SyncEngineStatus.Idle)
@@ -108,7 +109,8 @@ class SyncEngine(
         maxSupportedSchemaVersion = maxSupportedSchemaVersion,
         onSyncDisabled = onSyncDisabled,
         setStatus = { _status.value = it },
-        savedMealDao = savedMealDao
+        savedMealDao = savedMealDao,
+        revokeOAuthGrant = revokeOAuthGrant
     )
 
     /**

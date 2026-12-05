@@ -52,7 +52,8 @@ internal class SyncVaultLifecycleCoordinator(
     private val maxSupportedSchemaVersion: Int,
     private val onSyncDisabled: () -> Unit,
     private val setStatus: (SyncEngineStatus) -> Unit,
-    private val savedMealDao: SavedMealDao? = null
+    private val savedMealDao: SavedMealDao? = null,
+    private val revokeOAuthGrant: suspend (SyncWebDavCredentials) -> Unit = {}
 ) {
     suspend fun createVault(credentials: SyncWebDavCredentials, displayName: String): CreateVaultResult {
         val storage = storageFactory(credentials)
@@ -266,6 +267,13 @@ internal class SyncVaultLifecycleCoordinator(
                 } catch (_: IOException) {
                     // Best-effort LEFT publish per Section 8.2; proceed with local turn-off even when offline.
                 }
+                if (activeBundle.webDav.isOAuth) {
+                    try {
+                        revokeOAuthGrant(activeBundle.webDav)
+                    } catch (_: IOException) {
+                        // Best-effort RFC 7009 grant revocation; proceed with local turn-off even when offline.
+                    }
+                }
             }
         }
         keyManager.destroy()
@@ -282,6 +290,13 @@ internal class SyncVaultLifecycleCoordinator(
                 val storage = storageFactory(activeBundle.webDav)
                 storage.delete(SyncStoragePaths.vaultRoot(activeBundle.vaultId))
                 storage.delete(SyncStoragePaths.VAULT_POINTER_PATH)
+                if (activeBundle.webDav.isOAuth) {
+                    try {
+                        revokeOAuthGrant(activeBundle.webDav)
+                    } catch (_: IOException) {
+                        // Best-effort RFC 7009 grant revocation after deleting remote data.
+                    }
+                }
             }
         }
         keyManager.destroy()
@@ -330,6 +345,15 @@ internal class SyncVaultLifecycleCoordinator(
                 }
             } finally {
                 keyCopy.fill(0)
+            }
+            val oldOAuth = current.webDav.oauth
+            val newOAuth = newCredentials.oauth
+            if (oldOAuth != null && oldOAuth.clientId != newOAuth?.clientId) {
+                try {
+                    revokeOAuthGrant(current.webDav)
+                } catch (_: IOException) {
+                    // Best-effort revocation of superseded OAuth grant.
+                }
             }
             UpdateCredentialsResult.Updated
         }

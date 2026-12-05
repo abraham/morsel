@@ -62,7 +62,10 @@ internal fun SyncSettingsDialogs(
     onWebDavPasswordChanged: (String) -> Unit,
     onToggleWebDavPasswordVisibility: () -> Unit,
     onSaveWebDavCredentials: () -> Unit,
-    onDismissWebDavDialog: () -> Unit
+    onDismissWebDavDialog: () -> Unit,
+    onContinueWebDavUrl: () -> Unit = onSaveWebDavCredentials,
+    onOpenWebDavBrowserAgain: () -> Unit = {},
+    onWebDavUsePasswordInstead: () -> Unit = {}
 ) {
     if (showCadenceDialog) {
         CadencePickerDialog(
@@ -346,6 +349,9 @@ internal fun SyncSettingsDialogs(
             onUsernameChanged = onWebDavUsernameChanged,
             onPasswordChanged = onWebDavPasswordChanged,
             onTogglePasswordVisibility = onToggleWebDavPasswordVisibility,
+            onContinueUrl = onContinueWebDavUrl,
+            onOpenBrowserAgain = onOpenWebDavBrowserAgain,
+            onUsePasswordInstead = onWebDavUsePasswordInstead,
             onSave = onSaveWebDavCredentials,
             onDismiss = onDismissWebDavDialog
         )
@@ -360,7 +366,10 @@ internal fun UpdateWebDavDialog(
     onPasswordChanged: (String) -> Unit,
     onTogglePasswordVisibility: () -> Unit,
     onSave: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onContinueUrl: () -> Unit = onSave,
+    onOpenBrowserAgain: () -> Unit = {},
+    onUsePasswordInstead: () -> Unit = {}
 ) {
     AlertDialog(
         onDismissRequest = { if (!state.isTesting) onDismiss() },
@@ -374,76 +383,94 @@ internal fun UpdateWebDavDialog(
                         label = { Text(stringResource(R.string.sync_setup_url_label)) },
                         singleLine = true,
                         enabled = !state.isTesting,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = state.username,
-                        onValueChange = onUsernameChanged,
-                        label = { Text(stringResource(R.string.sync_setup_username_label)) },
-                        singleLine = true,
-                        enabled = !state.isTesting,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Next),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = state.passwordOrToken,
-                        onValueChange = onPasswordChanged,
-                        label = { Text(stringResource(R.string.sync_setup_password_label)) },
-                        singleLine = true,
-                        enabled = !state.isTesting,
-                        visualTransformation = if (state.passwordVisible) {
-                            VisualTransformation.None
-                        } else {
-                            PasswordVisualTransformation()
-                        },
                         keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Password,
-                            imeAction = ImeAction.Done
-                        ),
-                        trailingIcon = {
-                            IconButton(onClick = onTogglePasswordVisibility) {
-                                Icon(
-                                    painter = painterResource(
-                                        if (state.passwordVisible) {
-                                            R.drawable.ic_visibility_off
-                                        } else {
-                                            R.drawable.ic_visibility
-                                        }
-                                    ),
-                                    contentDescription = stringResource(
-                                        if (state.passwordVisible) {
-                                            R.string.sync_setup_hide_password_cd
-                                        } else {
-                                            R.string.sync_setup_show_password_cd
-                                        }
-                                    )
-                                )
+                            keyboardType = KeyboardType.Uri,
+                            imeAction = if (state.authStage == WebDavAuthStage.BASIC_CREDENTIALS) {
+                                ImeAction.Next
+                            } else {
+                                ImeAction.Done
                             }
-                        },
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     )
+                    if (state.authStage == WebDavAuthStage.OAUTH_PENDING) {
+                        Text(
+                            text = stringResource(
+                                R.string.sync_setup_oauth_waiting_body,
+                                state.connectedHost.orEmpty()
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        TextButton(
+                            onClick = onUsePasswordInstead,
+                            enabled = !state.isTesting
+                        ) {
+                            Text(stringResource(R.string.sync_setup_use_password_instead))
+                        }
+                    }
+                    if (state.authStage == WebDavAuthStage.BASIC_CREDENTIALS) {
+                        if (state.showBasicFallbackHint) {
+                            Text(
+                                text = stringResource(R.string.sync_setup_basic_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        OutlinedTextField(
+                            value = state.username,
+                            onValueChange = onUsernameChanged,
+                            label = { Text(stringResource(R.string.sync_setup_username_label)) },
+                            singleLine = true,
+                            enabled = !state.isTesting,
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Text,
+                                imeAction = ImeAction.Next
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = state.passwordOrToken,
+                            onValueChange = onPasswordChanged,
+                            label = { Text(stringResource(R.string.sync_setup_password_label)) },
+                            singleLine = true,
+                            enabled = !state.isTesting,
+                            visualTransformation = if (state.passwordVisible) {
+                                VisualTransformation.None
+                            } else {
+                                PasswordVisualTransformation()
+                            },
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Password,
+                                imeAction = ImeAction.Done
+                            ),
+                            trailingIcon = {
+                                IconButton(onClick = onTogglePasswordVisibility) {
+                                    Icon(
+                                        painter = painterResource(
+                                            if (state.passwordVisible) {
+                                                R.drawable.ic_visibility_off
+                                            } else {
+                                                R.drawable.ic_visibility
+                                            }
+                                        ),
+                                        contentDescription = stringResource(
+                                            if (state.passwordVisible) {
+                                                R.string.sync_setup_hide_password_cd
+                                            } else {
+                                                R.string.sync_setup_show_password_cd
+                                            }
+                                        )
+                                    )
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                     val errText = when {
                         state.vaultMismatch -> stringResource(R.string.sync_manage_update_server_vault_mismatch)
-
                         state.genericFailure -> stringResource(R.string.sync_manage_update_server_failed)
-
-                        state.setupError != null -> stringResource(
-                            when (state.setupError) {
-                                SyncSetupError.HTTPS_REQUIRED -> R.string.sync_setup_error_https_required
-                                SyncSetupError.INVALID_URL -> R.string.sync_setup_error_invalid_url
-                                SyncSetupError.EMBEDDED_CREDENTIALS -> R.string.sync_setup_error_embedded_credentials
-                                SyncSetupError.CERTIFICATE_ERROR -> R.string.sync_setup_error_certificate
-                                SyncSetupError.AUTH_FAILED -> R.string.sync_setup_error_auth
-                                SyncSetupError.NOT_FOUND -> R.string.sync_setup_error_not_found
-                                SyncSetupError.READ_ONLY -> R.string.sync_setup_error_read_only
-                                SyncSetupError.REDIRECT_REJECTED -> R.string.sync_setup_error_redirect
-                                SyncSetupError.NETWORK_ERROR -> R.string.sync_setup_error_network
-                                SyncSetupError.SERVER_ERROR -> R.string.sync_setup_error_server
-                                SyncSetupError.CREATE_FAILED -> R.string.sync_setup_error_create_failed
-                            }
-                        )
-
+                        state.setupError != null -> stringResource(state.setupError.toStringRes())
                         else -> null
                     }
                     if (errText != null) {
@@ -457,16 +484,48 @@ internal fun UpdateWebDavDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onSave, enabled = !state.isTesting) {
-                Text(
-                    stringResource(
-                        if (state.isTesting) {
-                            R.string.sync_setup_testing_connection
-                        } else {
-                            R.string.sync_manage_update_server_save
-                        }
-                    )
-                )
+            when (state.authStage) {
+                WebDavAuthStage.URL_ONLY -> {
+                    TextButton(onClick = onContinueUrl, enabled = !state.isTesting) {
+                        Text(
+                            stringResource(
+                                if (state.isTesting) {
+                                    R.string.sync_setup_checking_server
+                                } else {
+                                    R.string.sync_setup_continue
+                                }
+                            )
+                        )
+                    }
+                }
+
+                WebDavAuthStage.OAUTH_PENDING -> {
+                    TextButton(onClick = onOpenBrowserAgain, enabled = !state.isTesting) {
+                        Text(
+                            stringResource(
+                                when {
+                                    state.isTesting -> R.string.sync_setup_oauth_completing
+                                    state.oauthAwaitingCallback -> R.string.sync_setup_oauth_open_browser_again
+                                    else -> R.string.sync_setup_oauth_sign_in_browser
+                                }
+                            )
+                        )
+                    }
+                }
+
+                WebDavAuthStage.BASIC_CREDENTIALS -> {
+                    TextButton(onClick = onSave, enabled = !state.isTesting) {
+                        Text(
+                            stringResource(
+                                if (state.isTesting) {
+                                    R.string.sync_setup_testing_connection
+                                } else {
+                                    R.string.sync_manage_update_server_save
+                                }
+                            )
+                        )
+                    }
+                }
             }
         },
         dismissButton = {

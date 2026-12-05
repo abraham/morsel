@@ -21,6 +21,7 @@ import fyi.morsel.data.StorageStatus
 import fyi.morsel.data.notifications.MealReminderNotifications
 import fyi.morsel.data.notifications.MealReminderSlot
 import fyi.morsel.data.onboarding.OnboardingGateState
+import fyi.morsel.data.sync.WebDavOAuthCallbackPayload
 import fyi.morsel.ui.recovery.StorageLoadingScreen
 import fyi.morsel.ui.recovery.StorageRecoveryScreen
 import fyi.morsel.ui.recovery.StorageRecoveryViewModel
@@ -39,10 +40,11 @@ class MainActivity : ComponentActivity() {
         setRecentsScreenshotEnabled(false)
         // Keep meal descriptions away from autofill services, which may cache or sync what they capture.
         window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        val container = (application as MorselApplication).container
         if (savedInstanceState == null) {
             consumeReminderIntent(intent)
+            consumeOAuthRedirectIntent(intent, container)
         }
-        val container = (application as MorselApplication).container
         setContent {
             MorselTheme {
                 val status by container.storage.status.collectAsStateWithLifecycle()
@@ -151,6 +153,8 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         consumeReminderIntent(intent)
+        val container = (application as MorselApplication).container
+        consumeOAuthRedirectIntent(intent, container)
     }
 
     private fun maybeRecheckStorageIfUnlocked(container: AppContainer) {
@@ -184,5 +188,28 @@ class MainActivity : ComponentActivity() {
         logFoodReminderTrigger += 1
         // Clear the action so activity recreation does not re-open the camera repeatedly.
         setIntent(Intent(launchIntent).apply { action = null })
+    }
+
+    private fun consumeOAuthRedirectIntent(launchIntent: Intent?, container: AppContainer) {
+        if (launchIntent?.action != Intent.ACTION_VIEW) return
+        val uri = launchIntent.data ?: return
+        if (uri.scheme != packageName || uri.host != OAUTH_CALLBACK_HOST || uri.path != OAUTH_CALLBACK_PATH) {
+            return
+        }
+        val payload = WebDavOAuthCallbackPayload(
+            code = uri.getQueryParameter("code"),
+            state = uri.getQueryParameter("state"),
+            iss = uri.getQueryParameter("iss"),
+            error = uri.getQueryParameter("error"),
+            errorDescription = uri.getQueryParameter("error_description")
+        )
+        // Clear the callback URI immediately so activity recreation never replays a single-use auth code.
+        setIntent(Intent(launchIntent).apply { data = null })
+        container.webDavOAuthSessionBus.deliverCallback(payload)
+    }
+
+    companion object {
+        internal const val OAUTH_CALLBACK_HOST = "oauth"
+        internal const val OAUTH_CALLBACK_PATH = "/callback"
     }
 }

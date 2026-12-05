@@ -19,9 +19,16 @@ import fyi.morsel.data.sync.SyncStorage
 import fyi.morsel.data.sync.SyncStoragePaths
 import fyi.morsel.data.sync.SyncVaultPointer
 import fyi.morsel.data.sync.SyncWebDavCredentials
+import fyi.morsel.data.sync.WebDavOAuthClient
+import fyi.morsel.data.sync.WebDavOAuthDiscoveryResult
+import fyi.morsel.data.sync.WebDavOAuthException
+import fyi.morsel.data.sync.WebDavOAuthServerMetadata
+import fyi.morsel.data.sync.WebDavOAuthSessionBus
+import fyi.morsel.data.sync.WebDavOAuthTokenResult
 import fyi.morsel.navigation.SyncPairMode
 import java.io.IOException
 import java.net.URI
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -57,11 +64,17 @@ data class SyncPairUiState(
     val qrMatrix: BitMatrix? = null,
     val remainingSeconds: Int = SyncPairDeviceViewModel.AUTO_HIDE_SECONDS,
     val includePasswordInQr: Boolean = false,
+    val isOAuthSource: Boolean = false,
     val scannedHost: String? = null,
     val scannedUsername: String? = null,
     val scannedVaultIdPrefix: String? = null,
+    val usernameInput: String = "",
     val passwordInput: String = "",
     val passwordVisible: Boolean = false,
+    val authStage: WebDavAuthStage = WebDavAuthStage.BASIC_CREDENTIALS,
+    val oauthAwaitingCallback: Boolean = false,
+    val pendingBrowserAuthUrl: String? = null,
+    val browserLaunchNonce: Int = 0,
     val hasExistingLocalData: Boolean = false,
     val selectedJoinMode: SyncJoinMode = SyncJoinMode.MERGE,
     val isBusy: Boolean = false,
@@ -82,8 +95,17 @@ class SyncPairDeviceViewModel(
     private val syncEngine: SyncEngine?,
     private val syncScheduler: SyncScheduler?,
     private val hasExistingUserData: suspend () -> Boolean = { false },
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val oauthClient: WebDavOAuthClient? = null,
+    private val oauthSessionBus: WebDavOAuthSessionBus? = null,
+    private val oauthRedirectUri: String = SyncSetupViewModel.DEFAULT_OAUTH_REDIRECT_URI,
+    private val deviceDisplayName: String = "Android"
 ) : ViewModel() {
+
+    private val oauthOwnerId = "sync-pair-${UUID.randomUUID()}"
+    private var discoveredOAuth: WebDavOAuthServerMetadata? = null
+    private var lastBrowserAuthUrl: String? = null
+    private var activeOAuthCredentials: SyncWebDavCredentials? = null
 
     private val _uiState = MutableStateFlow(
         SyncPairUiState(
@@ -100,6 +122,15 @@ class SyncPairDeviceViewModel(
     init {
         if (initialMode == SyncPairMode.SHOW_QR) {
             generateAndShowQr(includePassword = false)
+        }
+        if (oauthSessionBus != null && oauthClient != null) {
+            viewModelScope.launch {
+                oauthSessionBus.pendingCallback.collect { entry ->
+                    if (entry != null && entry.first == oauthOwnerId) {
+                        handleOAuthCallback()
+                    }
+                }
+            }
         }
     }
 
@@ -123,20 +154,28 @@ class SyncPairDeviceViewModel(
         }
 
         clearPendingPayload()
+        clearPendingOAuthState()
         pendingPayload = decoded
         val host = runCatching { URI(decoded.baseUrl).host }.getOrNull().orEmpty()
 
         if (!decoded.hasPasswordOrToken) {
-            _uiState.update {
-                it.copy(
-                    step = SyncPairStep.ENTER_PASSWORD,
-                    scannedHost = host,
-                    scannedUsername = decoded.username,
-                    scannedVaultIdPrefix = decoded.vaultId.take(8),
-                    passwordInput = "",
-                    passwordVisible = false,
-                    error = null
-                )
+            val client = oauthClient
+            if (client == null) {
+                _uiState.update {
+                    it.copy(
+                        step = SyncPairStep.ENTER_PASSWORD,
+                        authStage = WebDavAuthStage.BASIC_CREDENTIALS,
+                        scannedHost = host,
+                        scannedUsername = decoded.username,
+                        usernameInput = decoded.username,
+                        scannedVaultIdPrefix = decoded.vaultId.take(8),
+                        passwordInput = "",
+                        passwordVisible = false,
+                        error = null
+                    )
+                }
+            } else {
+                discoverOAuthForScannedPayload(client, decoded, host)
             }
         } else {
             val pwdChars = decoded.passwordOrTokenCopy()
@@ -145,8 +184,12 @@ class SyncPairDeviceViewModel(
             } finally {
                 pwdChars?.fill('\u0000')
             }
-            verifyScannedVault(decoded, host, pwd)
+            verifyScannedVault(decoded, host, decoded.username, pwd)
         }
+    }
+
+    fun onUsernameInputChanged(value: String) {
+        _uiState.update { it.copy(usernameInput = value, error = null) }
     }
 
     fun onPasswordInputChanged(value: String) {
@@ -157,12 +200,94 @@ class SyncPairDeviceViewModel(
         _uiState.update { it.copy(passwordVisible = !it.passwordVisible) }
     }
 
+    fun onBrowserLaunchConsumed() {
+        _uiState.update { it.copy(pendingBrowserAuthUrl = null) }
+    }
+
+    fun onNoBrowserAvailable() {
+        clearPendingOAuthState()
+        _uiState.update {
+            it.copy(
+                authStage = WebDavAuthStage.BASIC_CREDENTIALS,
+                oauthAwaitingCallback = false,
+                pendingBrowserAuthUrl = null,
+                error = SyncPairError.AUTH_FAILED
+            )
+        }
+    }
+
+    fun onUsePasswordInstead() {
+        clearPendingOAuthState()
+        _uiState.update {
+            it.copy(
+                authStage = WebDavAuthStage.BASIC_CREDENTIALS,
+                oauthAwaitingCallback = false,
+                pendingBrowserAuthUrl = null,
+                error = null
+            )
+        }
+    }
+
+    fun onStartOrRetryOAuthSignIn() {
+        val existingUrl = lastBrowserAuthUrl
+        if (existingUrl != null && _uiState.value.oauthAwaitingCallback) {
+            _uiState.update {
+                it.copy(
+                    pendingBrowserAuthUrl = existingUrl,
+                    browserLaunchNonce = it.browserLaunchNonce + 1,
+                    error = null
+                )
+            }
+            return
+        }
+        val client = oauthClient ?: return
+        val metadata = discoveredOAuth ?: return
+        val payload = pendingPayload ?: return
+        if (_uiState.value.isBusy) return
+        _uiState.update { it.copy(isBusy = true, error = null) }
+        viewModelScope.launch {
+            var completed = false
+            try {
+                val request = client.startAuthorization(
+                    metadata = metadata,
+                    requestedBaseUrl = payload.baseUrl,
+                    redirectUri = oauthRedirectUri,
+                    clientName = deviceDisplayName
+                )
+                oauthSessionBus?.registerPendingRequest(oauthOwnerId, request)
+                lastBrowserAuthUrl = request.authorizationUrl
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        authStage = WebDavAuthStage.OAUTH_PENDING,
+                        oauthAwaitingCallback = true,
+                        pendingBrowserAuthUrl = request.authorizationUrl,
+                        browserLaunchNonce = it.browserLaunchNonce + 1,
+                        error = null
+                    )
+                }
+                completed = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: WebDavOAuthException) {
+                _uiState.update { it.copy(isBusy = false, error = SyncPairError.AUTH_FAILED) }
+                completed = true
+            } catch (_: Exception) {
+                _uiState.update { it.copy(isBusy = false, error = SyncPairError.JOIN_FAILED) }
+                completed = true
+            } finally {
+                if (!completed) _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
     fun onSubmitPassword() {
         val payload = pendingPayload ?: return
         val snapshot = _uiState.value
         if (snapshot.isBusy) return
         val host = snapshot.scannedHost.orEmpty()
-        verifyScannedVault(payload, host, snapshot.passwordInput)
+        val effectiveUser = snapshot.usernameInput.ifBlank { payload.username }
+        verifyScannedVault(payload, host, effectiveUser, snapshot.passwordInput)
     }
 
     fun onSelectJoinMode(mode: SyncJoinMode) {
@@ -210,9 +335,13 @@ class SyncPairDeviceViewModel(
             }
             val keyCopy = payload.vaultKeyCopy()
             try {
-                SyncWebDavCredentials.fromStrings(payload.baseUrl, payload.username, password).use { creds ->
+                val effectiveUser = activeSnapshot.usernameInput.ifBlank { payload.username }
+                val credentials = activeOAuthCredentials?.copy()
+                    ?: SyncWebDavCredentials.fromStrings(payload.baseUrl, effectiveUser, password)
+                credentials.use { creds ->
                     when (val result = engine.joinVault(creds, keyCopy, joinMode)) {
                         is JoinVaultResult.Joined -> {
+                            clearPendingOAuthState()
                             syncScheduler?.refreshPeriodicSchedule()
                             clearPendingPayload()
                             _uiState.update {
@@ -262,11 +391,16 @@ class SyncPairDeviceViewModel(
 
     fun onCancelJoin() {
         clearPendingPayload()
+        clearPendingOAuthState()
         _uiState.update {
             it.copy(
                 step = SyncPairStep.SCAN_QR,
+                usernameInput = "",
                 passwordInput = "",
                 passwordVisible = false,
+                authStage = WebDavAuthStage.BASIC_CREDENTIALS,
+                oauthAwaitingCallback = false,
+                pendingBrowserAuthUrl = null,
                 error = null
             )
         }
@@ -285,11 +419,12 @@ class SyncPairDeviceViewModel(
             )
         }
         qrJob = viewModelScope.launch {
-            val matrix = withContext(ioDispatcher) {
+            val generated = withContext(ioDispatcher) {
                 try {
                     keyManager?.withBundle { bundle ->
+                        val isOAuth = bundle.webDav.isOAuth
                         SyncPairingPayload.fromSecretBundle(bundle, includePassword = includePassword).use { payload ->
-                            SyncQrCodec.encodeMatrix(payload.encodeUri())
+                            SyncQrCodec.encodeMatrix(payload.encodeUri()) to isOAuth
                         }
                     }
                 } catch (e: CancellationException) {
@@ -299,7 +434,7 @@ class SyncPairDeviceViewModel(
                 }
             }
 
-            if (matrix == null) {
+            if (generated == null) {
                 _uiState.update {
                     it.copy(
                         step = SyncPairStep.QR_HIDDEN,
@@ -312,12 +447,14 @@ class SyncPairDeviceViewModel(
                 return@launch
             }
 
+            val (matrix, isOAuth) = generated
             _uiState.update {
                 it.copy(
                     step = SyncPairStep.SHOW_QR,
                     qrMatrix = matrix,
                     remainingSeconds = AUTO_HIDE_SECONDS,
-                    includePasswordInQr = includePassword,
+                    includePasswordInQr = if (isOAuth) false else includePassword,
+                    isOAuthSource = isOAuth,
                     isBusy = false,
                     error = null
                 )
@@ -345,7 +482,107 @@ class SyncPairDeviceViewModel(
         }
     }
 
-    private fun verifyScannedVault(payload: SyncPairingPayload, host: String, password: String) {
+    private fun discoverOAuthForScannedPayload(client: WebDavOAuthClient, payload: SyncPairingPayload, host: String) {
+        _uiState.update {
+            it.copy(
+                isBusy = true,
+                scannedHost = host,
+                scannedUsername = payload.username,
+                usernameInput = payload.username,
+                scannedVaultIdPrefix = payload.vaultId.take(8),
+                passwordInput = "",
+                passwordVisible = false,
+                error = null
+            )
+        }
+        viewModelScope.launch {
+            var completed = false
+            try {
+                when (val discovery = client.discover(payload.baseUrl)) {
+                    is WebDavOAuthDiscoveryResult.Supported -> {
+                        discoveredOAuth = discovery.metadata
+                        _uiState.update {
+                            it.copy(
+                                isBusy = false,
+                                step = SyncPairStep.ENTER_PASSWORD,
+                                authStage = WebDavAuthStage.OAUTH_PENDING,
+                                oauthAwaitingCallback = false,
+                                error = null
+                            )
+                        }
+                    }
+
+                    WebDavOAuthDiscoveryResult.NotSupported,
+                    is WebDavOAuthDiscoveryResult.Failure -> {
+                        _uiState.update {
+                            it.copy(
+                                isBusy = false,
+                                step = SyncPairStep.ENTER_PASSWORD,
+                                authStage = WebDavAuthStage.BASIC_CREDENTIALS,
+                                error = null
+                            )
+                        }
+                    }
+                }
+                completed = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        step = SyncPairStep.ENTER_PASSWORD,
+                        authStage = WebDavAuthStage.BASIC_CREDENTIALS,
+                        error = null
+                    )
+                }
+                completed = true
+            } finally {
+                if (!completed) _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    private suspend fun handleOAuthCallback() {
+        val client = oauthClient ?: return
+        val payload = pendingPayload ?: return
+        val consumed = oauthSessionBus?.consumeForOwner(oauthOwnerId) ?: return
+        val (request, callback) = consumed
+        lastBrowserAuthUrl = null
+        _uiState.update { it.copy(isBusy = true, oauthAwaitingCallback = false, error = null) }
+
+        var completed = false
+        try {
+            val tokenResult = request.use { activeReq -> client.exchangeCode(activeReq, callback) }
+            when (tokenResult) {
+                is WebDavOAuthTokenResult.Success -> {
+                    val creds = tokenResult.credentials
+                    val host = runCatching { URI(creds.baseUrl).host }.getOrNull().orEmpty()
+                    clearActiveOAuthCredentials()
+                    activeOAuthCredentials = creds
+                    val verified = verifyScannedVaultWithCredentials(payload, host, creds)
+                    if (!verified) {
+                        client.revokeGrant(creds)
+                        clearActiveOAuthCredentials()
+                    }
+                }
+
+                is WebDavOAuthTokenResult.Failure -> {
+                    _uiState.update { it.copy(isBusy = false, error = SyncPairError.AUTH_FAILED) }
+                }
+            }
+            completed = true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            _uiState.update { it.copy(isBusy = false, error = SyncPairError.JOIN_FAILED) }
+            completed = true
+        } finally {
+            if (!completed) _uiState.update { it.copy(isBusy = false) }
+        }
+    }
+
+    private fun verifyScannedVault(payload: SyncPairingPayload, host: String, username: String, password: String) {
         var started = false
         _uiState.update {
             if (it.isBusy) {
@@ -355,7 +592,7 @@ class SyncPairDeviceViewModel(
                 it.copy(
                     isBusy = true,
                     scannedHost = host,
-                    scannedUsername = payload.username,
+                    scannedUsername = username,
                     scannedVaultIdPrefix = payload.vaultId.take(8),
                     error = null
                 )
@@ -365,64 +602,10 @@ class SyncPairDeviceViewModel(
 
         viewModelScope.launch {
             var completed = false
-            val keyCopy = payload.vaultKeyCopy()
             try {
-                SyncWebDavCredentials.fromStrings(payload.baseUrl, payload.username, password).use { creds ->
-                    val storage = storageFactory(creds)
-                    when (val probe = storage.probe()) {
-                        is SyncProbeResult.Failure -> {
-                            val err = if (probe.reason == fyi.morsel.data.sync.SyncProbeFailureReason.AUTH_FAILED) {
-                                SyncPairError.AUTH_FAILED
-                            } else {
-                                SyncPairError.JOIN_FAILED
-                            }
-                            _uiState.update { it.copy(isBusy = false, error = err) }
-                            completed = true
-                            return@launch
-                        }
-
-                        is SyncProbeResult.Success -> Unit
-                    }
-
-                    val pointerBytes = try {
-                        storage.get(SyncStoragePaths.VAULT_POINTER_PATH)
-                    } catch (_: IOException) {
-                        _uiState.update { it.copy(isBusy = false, error = SyncPairError.JOIN_FAILED) }
-                        completed = true
-                        return@launch
-                    }
-                    if (pointerBytes == null) {
-                        _uiState.update { it.copy(isBusy = false, error = SyncPairError.VAULT_NOT_FOUND) }
-                        completed = true
-                        return@launch
-                    }
-                    val pointer = try {
-                        SyncVaultPointer.fromCanonicalBytes(pointerBytes)
-                    } catch (_: IllegalArgumentException) {
-                        _uiState.update { it.copy(isBusy = false, error = SyncPairError.WRONG_KEY) }
-                        completed = true
-                        return@launch
-                    }
-                    if (pointer.vaultId != payload.vaultId ||
-                        !SyncKeyHierarchy.verifyVaultPointerMac(pointer.vaultId, keyCopy, pointer.mac)
-                    ) {
-                        _uiState.update { it.copy(isBusy = false, error = SyncPairError.WRONG_KEY) }
-                        completed = true
-                        return@launch
-                    }
-
-                    val hasData = hasExistingUserData()
-                    _uiState.update {
-                        it.copy(
-                            isBusy = false,
-                            step = SyncPairStep.CONFIRM_JOIN,
-                            scannedHost = host,
-                            scannedVaultIdPrefix = pointer.vaultId.take(8),
-                            hasExistingLocalData = hasData,
-                            selectedJoinMode = SyncJoinMode.MERGE,
-                            error = null
-                        )
-                    }
+                SyncWebDavCredentials.fromStrings(payload.baseUrl, username, password).use { creds ->
+                    clearActiveOAuthCredentials()
+                    verifyScannedVaultWithCredentials(payload, host, creds)
                     completed = true
                 }
             } catch (e: CancellationException) {
@@ -431,12 +614,84 @@ class SyncPairDeviceViewModel(
                 _uiState.update { it.copy(isBusy = false, error = SyncPairError.JOIN_FAILED) }
                 completed = true
             } finally {
-                keyCopy.fill(0)
-                if (!completed) {
-                    _uiState.update { it.copy(isBusy = false) }
-                }
+                if (!completed) _uiState.update { it.copy(isBusy = false) }
             }
         }
+    }
+
+    private suspend fun verifyScannedVaultWithCredentials(
+        payload: SyncPairingPayload,
+        host: String,
+        creds: SyncWebDavCredentials
+    ): Boolean {
+        val keyCopy = payload.vaultKeyCopy()
+        return try {
+            val storage = storageFactory(creds)
+            when (val probe = storage.probe()) {
+                is SyncProbeResult.Failure -> {
+                    val err = if (probe.reason == fyi.morsel.data.sync.SyncProbeFailureReason.AUTH_FAILED) {
+                        SyncPairError.AUTH_FAILED
+                    } else {
+                        SyncPairError.JOIN_FAILED
+                    }
+                    _uiState.update { it.copy(isBusy = false, error = err) }
+                    return false
+                }
+
+                is SyncProbeResult.Success -> Unit
+            }
+
+            val pointerBytes = try {
+                storage.get(SyncStoragePaths.VAULT_POINTER_PATH)
+            } catch (_: IOException) {
+                _uiState.update { it.copy(isBusy = false, error = SyncPairError.JOIN_FAILED) }
+                return false
+            }
+            if (pointerBytes == null) {
+                _uiState.update { it.copy(isBusy = false, error = SyncPairError.VAULT_NOT_FOUND) }
+                return false
+            }
+            val pointer = try {
+                SyncVaultPointer.fromCanonicalBytes(pointerBytes)
+            } catch (_: IllegalArgumentException) {
+                _uiState.update { it.copy(isBusy = false, error = SyncPairError.WRONG_KEY) }
+                return false
+            }
+            if (pointer.vaultId != payload.vaultId ||
+                !SyncKeyHierarchy.verifyVaultPointerMac(pointer.vaultId, keyCopy, pointer.mac)
+            ) {
+                _uiState.update { it.copy(isBusy = false, error = SyncPairError.WRONG_KEY) }
+                return false
+            }
+
+            val hasData = hasExistingUserData()
+            _uiState.update {
+                it.copy(
+                    isBusy = false,
+                    step = SyncPairStep.CONFIRM_JOIN,
+                    scannedHost = host,
+                    scannedVaultIdPrefix = pointer.vaultId.take(8),
+                    hasExistingLocalData = hasData,
+                    selectedJoinMode = SyncJoinMode.MERGE,
+                    error = null
+                )
+            }
+            true
+        } finally {
+            keyCopy.fill(0)
+        }
+    }
+
+    private fun clearActiveOAuthCredentials() {
+        activeOAuthCredentials?.close()
+        activeOAuthCredentials = null
+    }
+
+    private fun clearPendingOAuthState() {
+        clearActiveOAuthCredentials()
+        discoveredOAuth = null
+        lastBrowserAuthUrl = null
+        oauthSessionBus?.clearOwner(oauthOwnerId)
     }
 
     private fun clearPendingPayload() {
@@ -450,6 +705,7 @@ class SyncPairDeviceViewModel(
         countdownJob?.cancel()
         countdownJob = null
         clearPendingPayload()
+        clearPendingOAuthState()
         _uiState.value = SyncPairUiState()
     }
 
@@ -462,7 +718,11 @@ class SyncPairDeviceViewModel(
             storageFactory: (SyncWebDavCredentials) -> SyncStorage,
             syncEngine: SyncEngine?,
             syncScheduler: SyncScheduler?,
-            hasExistingUserData: suspend () -> Boolean
+            hasExistingUserData: suspend () -> Boolean,
+            oauthClient: WebDavOAuthClient? = null,
+            oauthSessionBus: WebDavOAuthSessionBus? = null,
+            oauthRedirectUri: String = SyncSetupViewModel.DEFAULT_OAUTH_REDIRECT_URI,
+            deviceDisplayName: String = "Android"
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 SyncPairDeviceViewModel(
@@ -471,7 +731,11 @@ class SyncPairDeviceViewModel(
                     storageFactory = storageFactory,
                     syncEngine = syncEngine,
                     syncScheduler = syncScheduler,
-                    hasExistingUserData = hasExistingUserData
+                    hasExistingUserData = hasExistingUserData,
+                    oauthClient = oauthClient,
+                    oauthSessionBus = oauthSessionBus,
+                    oauthRedirectUri = oauthRedirectUri,
+                    deviceDisplayName = deviceDisplayName
                 )
             }
         }

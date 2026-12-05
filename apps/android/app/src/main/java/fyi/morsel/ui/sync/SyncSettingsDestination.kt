@@ -28,7 +28,10 @@ internal fun SyncSettingsDestination(
             syncPeerDao = dependencies.syncPeerDao,
             syncLocalStateDao = dependencies.syncLocalStateDao,
             syncBlobQueueDao = dependencies.syncBlobQueueDao,
-            deviceDisplayName = dependencies.deviceDisplayName
+            deviceDisplayName = dependencies.deviceDisplayName,
+            oauthClient = dependencies.webDavOAuthClient,
+            oauthSessionBus = dependencies.webDavOAuthSessionBus,
+            oauthRedirectUri = dependencies.webDavOAuthRedirectUri
         )
     )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -36,6 +39,13 @@ internal fun SyncSettingsDestination(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         viewModel.onRefreshMetadata()
     }
+
+    LaunchOAuthBrowserEffect(
+        url = uiState.webDavDialog.pendingBrowserAuthUrl,
+        nonce = uiState.webDavDialog.browserLaunchNonce,
+        onLaunched = viewModel::onWebDavBrowserLaunchConsumed,
+        onNoBrowser = viewModel::onWebDavNoBrowserAvailable
+    )
 
     val today = dependencies.clock.instant().atZone(zoneId).toLocalDate()
     SyncSettingsScreen(
@@ -58,6 +68,9 @@ internal fun SyncSettingsDestination(
         onWebDavUsernameChanged = viewModel::onWebDavUsernameChanged,
         onWebDavPasswordChanged = viewModel::onWebDavPasswordChanged,
         onToggleWebDavPasswordVisibility = viewModel::onToggleWebDavPasswordVisibility,
+        onContinueWebDavUrl = viewModel::onContinueWebDavUrl,
+        onOpenWebDavBrowserAgain = viewModel::onOpenWebDavBrowserAgain,
+        onWebDavUsePasswordInstead = viewModel::onWebDavUsePasswordInstead,
         onSaveWebDavCredentials = viewModel::onSaveWebDavCredentials,
         onDismissWebDavDialog = viewModel::onDismissWebDavDialog,
         onDownloadPendingPhotosThenRekey = viewModel::onDownloadPendingPhotosThenRekey,

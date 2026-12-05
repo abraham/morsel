@@ -65,6 +65,16 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- RFC 8252 §7.1 private-use reverse-DNS redirect URI for WebDAV OAuth browser sign-in. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="${applicationId}"
+                    android:host="oauth"
+                    android:path="/callback" />
+            </intent-filter>
         </activity>
 
         <receiver

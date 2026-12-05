@@ -93,10 +93,34 @@ class SyncSetupScreenTest {
                     onUsernameChanged = { state = state.copy(username = it, error = null) },
                     onPasswordChanged = { state = state.copy(passwordOrToken = it, error = null) },
                     onTogglePasswordVisibility = { state = state.copy(passwordVisible = !state.passwordVisible) },
-                    onTestConnection = {
+                    onContinueWithUrl = {
                         state = when {
                             state.baseUrl.startsWith("http://") -> state.copy(error = SyncSetupError.HTTPS_REQUIRED)
 
+                            state.baseUrl.contains("dav.example.com") -> state.copy(
+                                authStage = WebDavAuthStage.OAUTH_PENDING,
+                                connectedHost = "dav.example.com",
+                                oauthAwaitingCallback = true,
+                                error = null
+                            )
+
+                            else -> state.copy(
+                                authStage = WebDavAuthStage.BASIC_CREDENTIALS,
+                                showBasicFallbackHint = true,
+                                error = null
+                            )
+                        }
+                    },
+                    onOpenBrowserAgain = {},
+                    onUsePasswordInstead = {
+                        state = state.copy(
+                            authStage = WebDavAuthStage.BASIC_CREDENTIALS,
+                            showBasicFallbackHint = false,
+                            error = null
+                        )
+                    },
+                    onTestConnection = {
+                        state = when {
                             state.passwordOrToken == "bad" -> state.copy(error = SyncSetupError.AUTH_FAILED)
 
                             else -> state.copy(
@@ -113,7 +137,13 @@ class SyncSetupScreenTest {
                             passwordOrToken = ""
                         )
                     },
-                    onChangeServer = { state = state.copy(step = SyncSetupStep.CONNECT, error = null) },
+                    onChangeServer = {
+                        state = state.copy(
+                            step = SyncSetupStep.CONNECT,
+                            authStage = WebDavAuthStage.URL_ONLY,
+                            error = null
+                        )
+                    },
                     onBackupRecoveryPhrase = {},
                     onPairAnotherDevice = {},
                     onJoinWithRecoveryPhrase = {},
@@ -124,19 +154,26 @@ class SyncSetupScreenTest {
             }
         }
 
-        // Step 1: HTTP URL shows actionable HTTPS error.
+        // Step 1: Starts URL-only; HTTP URL shows actionable HTTPS error.
         composeRule.onNodeWithText("WebDAV folder URL").performTextInput("http://files.example.com/dav/")
-        composeRule.onNodeWithText("Test connection").performClick()
+        composeRule.onNodeWithText("Continue").performClick()
         composeRule.onNodeWithText("HTTPS is required").assertIsDisplayed()
 
-        // Toggle password visibility and show auth failure.
+        // Step 2: OAuth server enters OAUTH_PENDING waiting card with browser & password fallback actions.
+        state = state.copy(baseUrl = "https://dav.example.com", error = null)
+        composeRule.onNodeWithText("Continue").performClick()
+        composeRule.onNodeWithText("Finish signing in with your browser").assertIsDisplayed()
+        composeRule.onNodeWithText("Open browser again").assertIsDisplayed()
+        composeRule.onNodeWithText("Use username and password instead").performClick()
+
+        // Step 3: Toggle password visibility and show auth failure in Basic credentials stage.
         state = state.copy(baseUrl = "https://files.example.com/dav/morsel/", passwordOrToken = "bad", error = null)
         composeRule.onNodeWithContentDescription("Show password").performClick()
         composeRule.onNodeWithContentDescription("Hide password").assertIsDisplayed()
         composeRule.onNodeWithText("Test connection").performClick()
         composeRule.onNodeWithText("Authentication failed").assertIsDisplayed()
 
-        // Valid credentials advance to Create Ready -> Created!
+        // Step 4: Valid credentials advance to Create Ready -> Created!
         state = state.copy(passwordOrToken = "good-token", error = null)
         composeRule.onNodeWithText("Test connection").performClick()
         composeRule.onNodeWithText("Connected to files.example.com").assertIsDisplayed()

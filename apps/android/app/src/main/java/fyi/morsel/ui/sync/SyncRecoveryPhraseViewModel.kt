@@ -21,10 +21,17 @@ import fyi.morsel.data.sync.SyncStorage
 import fyi.morsel.data.sync.SyncStoragePaths
 import fyi.morsel.data.sync.SyncVaultPointer
 import fyi.morsel.data.sync.SyncWebDavCredentials
+import fyi.morsel.data.sync.WebDavOAuthClient
+import fyi.morsel.data.sync.WebDavOAuthDiscoveryResult
+import fyi.morsel.data.sync.WebDavOAuthException
+import fyi.morsel.data.sync.WebDavOAuthServerMetadata
+import fyi.morsel.data.sync.WebDavOAuthSessionBus
+import fyi.morsel.data.sync.WebDavOAuthTokenResult
 import fyi.morsel.navigation.SyncRecoveryPhraseMode
 import fyi.morsel.ui.sync.SyncSetupViewModel.Companion.toSetupError
 import java.io.IOException
 import java.net.URI
+import java.util.UUID
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -36,51 +43,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-enum class SyncRecoveryPhraseStep {
-    VIEW_WORDS,
-    VERIFY_3_WORDS,
-    VERIFIED,
-    RESTORE_SERVER,
-    RESTORE_PHRASE,
-    RESTORE_CONFIRM,
-    RESTORED
-}
-
-enum class SyncPhraseError {
-    QUIZ_MISMATCH,
-    INVALID_WORD_COUNT,
-    UNKNOWN_WORD,
-    INVALID_CHECKSUM,
-    WRONG_PHRASE,
-    VAULT_NOT_FOUND,
-    JOIN_FAILED
-}
-
-data class SyncRecoveryPhraseUiState(
-    val mode: SyncRecoveryPhraseMode = SyncRecoveryPhraseMode.VIEW_BACKUP,
-    val step: SyncRecoveryPhraseStep = SyncRecoveryPhraseStep.VIEW_WORDS,
-    val isLoadingWords: Boolean = false,
-    val wordsLoadError: Boolean = false,
-    val words: List<String> = emptyList(),
-    val quizIndices: List<Int> = emptyList(), // 0-based indices of the 3 words to verify
-    val quizAnswers: List<String> = listOf("", "", ""),
-    val baseUrl: String = "",
-    val username: String = "",
-    val passwordOrToken: String = "",
-    val passwordVisible: Boolean = false,
-    val connectedHost: String? = null,
-    val targetVaultIdPrefix: String? = null,
-    val phraseInput: String = "",
-    val wordCount: Int = 0,
-    val liveValidation: Bip39ValidationResult? = null,
-    val suggestions: List<String> = emptyList(),
-    val hasExistingLocalData: Boolean = false,
-    val selectedJoinMode: SyncJoinMode = SyncJoinMode.MERGE,
-    val isBusy: Boolean = false,
-    val setupError: SyncSetupError? = null,
-    val phraseError: SyncPhraseError? = null
-)
 
 /**
  * Derives 24 BIP-39 words on demand from `morsel_sync.key` (never persisted) for viewing & 3-word
@@ -96,8 +58,17 @@ class SyncRecoveryPhraseViewModel(
     private val syncScheduler: SyncScheduler?,
     private val hasExistingUserData: suspend () -> Boolean = { false },
     private val quizIndexSelector: () -> List<Int> = { defaultQuizIndices() },
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val oauthClient: WebDavOAuthClient? = null,
+    private val oauthSessionBus: WebDavOAuthSessionBus? = null,
+    private val oauthRedirectUri: String = SyncSetupViewModel.DEFAULT_OAUTH_REDIRECT_URI,
+    private val deviceDisplayName: String = "Android"
 ) : ViewModel() {
+
+    private val oauthOwnerId = "sync-phrase-${UUID.randomUUID()}"
+    private var discoveredOAuth: WebDavOAuthServerMetadata? = null
+    private var lastBrowserAuthUrl: String? = null
+    private var activeOAuthCredentials: SyncWebDavCredentials? = null
 
     private val _uiState = MutableStateFlow(
         SyncRecoveryPhraseUiState(
@@ -107,6 +78,7 @@ class SyncRecoveryPhraseViewModel(
             } else {
                 SyncRecoveryPhraseStep.RESTORE_SERVER
             },
+            authStage = if (oauthClient != null) WebDavAuthStage.URL_ONLY else WebDavAuthStage.BASIC_CREDENTIALS,
             isLoadingWords = initialMode == SyncRecoveryPhraseMode.VIEW_BACKUP
         )
     )
@@ -119,6 +91,15 @@ class SyncRecoveryPhraseViewModel(
     init {
         if (initialMode == SyncRecoveryPhraseMode.VIEW_BACKUP) {
             loadWordsOnDemand()
+        }
+        if (oauthSessionBus != null && oauthClient != null) {
+            viewModelScope.launch {
+                oauthSessionBus.pendingCallback.collect { entry ->
+                    if (entry != null && entry.first == oauthOwnerId) {
+                        handleOAuthCallback()
+                    }
+                }
+            }
         }
     }
 
@@ -206,7 +187,19 @@ class SyncRecoveryPhraseViewModel(
     // ---- Phrase-based Join / Restore ----
 
     fun onBaseUrlChanged(value: String) {
-        _uiState.update { it.copy(baseUrl = value, setupError = null, phraseError = null) }
+        val resetStage = oauthClient != null && _uiState.value.authStage != WebDavAuthStage.URL_ONLY
+        if (resetStage) clearPendingOAuthState()
+        _uiState.update {
+            it.copy(
+                baseUrl = value,
+                authStage = if (resetStage) WebDavAuthStage.URL_ONLY else it.authStage,
+                showBasicFallbackHint = if (resetStage) false else it.showBasicFallbackHint,
+                oauthAwaitingCallback = if (resetStage) false else it.oauthAwaitingCallback,
+                pendingBrowserAuthUrl = if (resetStage) null else it.pendingBrowserAuthUrl,
+                setupError = null,
+                phraseError = null
+            )
+        }
     }
 
     fun onUsernameChanged(value: String) {
@@ -219,6 +212,138 @@ class SyncRecoveryPhraseViewModel(
 
     fun onTogglePasswordVisibility() {
         _uiState.update { it.copy(passwordVisible = !it.passwordVisible) }
+    }
+
+    fun onBrowserLaunchConsumed() {
+        _uiState.update { it.copy(pendingBrowserAuthUrl = null) }
+    }
+
+    fun onNoBrowserAvailable() {
+        clearPendingOAuthState()
+        _uiState.update {
+            it.copy(
+                authStage = WebDavAuthStage.BASIC_CREDENTIALS,
+                showBasicFallbackHint = false,
+                oauthAwaitingCallback = false,
+                pendingBrowserAuthUrl = null,
+                setupError = SyncSetupError.OAUTH_NO_BROWSER
+            )
+        }
+    }
+
+    fun onUsePasswordInstead() {
+        clearPendingOAuthState()
+        _uiState.update {
+            it.copy(
+                authStage = WebDavAuthStage.BASIC_CREDENTIALS,
+                showBasicFallbackHint = false,
+                oauthAwaitingCallback = false,
+                pendingBrowserAuthUrl = null,
+                setupError = null,
+                phraseError = null
+            )
+        }
+    }
+
+    fun onContinueWithUrlForRestore() {
+        val client = oauthClient
+        if (client == null) {
+            onConnectServerForRestore()
+            return
+        }
+        var snapshot: SyncRecoveryPhraseUiState? = null
+        _uiState.update { current ->
+            if (current.isBusy) return@update current
+            val urlErr = SyncSetupViewModel.validateUrlInput(current.baseUrl)
+            if (urlErr != null) return@update current.copy(setupError = urlErr)
+            snapshot = current
+            current.copy(isBusy = true, setupError = null, phraseError = null)
+        }
+        val activeSnapshot = snapshot ?: return
+        val trimmedUrl = activeSnapshot.baseUrl.trim()
+        val host = runCatching { URI(trimmedUrl).host }.getOrNull().orEmpty()
+
+        viewModelScope.launch {
+            var completed = false
+            try {
+                when (val discovery = client.discover(trimmedUrl)) {
+                    is WebDavOAuthDiscoveryResult.Supported -> {
+                        discoveredOAuth = discovery.metadata
+                        startBrowserAuthForRestore(client, discovery.metadata, trimmedUrl, host)
+                    }
+
+                    WebDavOAuthDiscoveryResult.NotSupported -> {
+                        clearPendingOAuthState()
+                        _uiState.update {
+                            it.copy(
+                                isBusy = false,
+                                authStage = WebDavAuthStage.BASIC_CREDENTIALS,
+                                showBasicFallbackHint = true,
+                                connectedHost = host,
+                                setupError = null
+                            )
+                        }
+                    }
+
+                    is WebDavOAuthDiscoveryResult.Failure -> {
+                        _uiState.update { it.copy(isBusy = false, setupError = discovery.reason.toSetupError()) }
+                    }
+                }
+                completed = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: WebDavOAuthException) {
+                _uiState.update { it.copy(isBusy = false, setupError = e.kind.toSetupError()) }
+                completed = true
+            } catch (_: Exception) {
+                _uiState.update { it.copy(isBusy = false, setupError = SyncSetupError.NETWORK_ERROR) }
+                completed = true
+            } finally {
+                if (!completed) _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun onOpenBrowserAgainForRestore() {
+        val existingUrl = lastBrowserAuthUrl
+        if (existingUrl != null && _uiState.value.oauthAwaitingCallback) {
+            _uiState.update {
+                it.copy(
+                    pendingBrowserAuthUrl = existingUrl,
+                    browserLaunchNonce = it.browserLaunchNonce + 1,
+                    setupError = null
+                )
+            }
+            return
+        }
+        val client = oauthClient ?: return
+        val metadata = discoveredOAuth
+        if (metadata == null) {
+            onContinueWithUrlForRestore()
+            return
+        }
+        val current = _uiState.value
+        if (current.isBusy) return
+        val trimmedUrl = current.baseUrl.trim()
+        val host = runCatching { URI(trimmedUrl).host }.getOrNull().orEmpty()
+        _uiState.update { it.copy(isBusy = true, setupError = null, phraseError = null) }
+        viewModelScope.launch {
+            var completed = false
+            try {
+                startBrowserAuthForRestore(client, metadata, trimmedUrl, host)
+                completed = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: WebDavOAuthException) {
+                _uiState.update { it.copy(isBusy = false, setupError = e.kind.toSetupError()) }
+                completed = true
+            } catch (_: Exception) {
+                _uiState.update { it.copy(isBusy = false, setupError = SyncSetupError.OAUTH_FAILED) }
+                completed = true
+            } finally {
+                if (!completed) _uiState.update { it.copy(isBusy = false) }
+            }
+        }
     }
 
     fun onConnectServerForRestore() {
@@ -252,46 +377,8 @@ class SyncRecoveryPhraseViewModel(
                     return@launch
                 }
                 creds.use { active ->
-                    val storage = storageFactory(active)
-                    when (val probe = storage.probe()) {
-                        is SyncProbeResult.Failure -> {
-                            _uiState.update { it.copy(isBusy = false, setupError = probe.reason.toSetupError()) }
-                            completed = true
-                            return@launch
-                        }
-
-                        is SyncProbeResult.Success -> Unit
-                    }
-                    val pointerBytes = try {
-                        storage.get(SyncStoragePaths.VAULT_POINTER_PATH)
-                    } catch (_: IOException) {
-                        _uiState.update { it.copy(isBusy = false, setupError = SyncSetupError.NETWORK_ERROR) }
-                        completed = true
-                        return@launch
-                    }
-                    if (pointerBytes == null) {
-                        _uiState.update { it.copy(isBusy = false, phraseError = SyncPhraseError.VAULT_NOT_FOUND) }
-                        completed = true
-                        return@launch
-                    }
-                    val pointer = try {
-                        SyncVaultPointer.fromCanonicalBytes(pointerBytes)
-                    } catch (_: IllegalArgumentException) {
-                        _uiState.update { it.copy(isBusy = false, phraseError = SyncPhraseError.VAULT_NOT_FOUND) }
-                        completed = true
-                        return@launch
-                    }
-                    remotePointer = pointer
-                    _uiState.update {
-                        it.copy(
-                            isBusy = false,
-                            step = SyncRecoveryPhraseStep.RESTORE_PHRASE,
-                            connectedHost = host,
-                            targetVaultIdPrefix = pointer.vaultId.take(8),
-                            setupError = null,
-                            phraseError = null
-                        )
-                    }
+                    clearActiveOAuthCredentials()
+                    probeRestorePointer(active, host)
                     completed = true
                 }
             } catch (e: CancellationException) {
@@ -449,13 +536,15 @@ class SyncRecoveryPhraseViewModel(
             var completed = false
             val keyCopy = key.copyOf()
             try {
-                SyncWebDavCredentials.fromStrings(
+                val credentials = activeOAuthCredentials?.copy() ?: SyncWebDavCredentials.fromStrings(
                     baseUrl = activeSnapshot.baseUrl.trim(),
                     username = activeSnapshot.username,
                     passwordOrToken = activeSnapshot.passwordOrToken
-                ).use { creds ->
+                )
+                credentials.use { creds ->
                     when (engine.joinVault(creds, keyCopy, joinMode)) {
                         is JoinVaultResult.Joined -> {
+                            clearPendingOAuthState()
                             syncScheduler?.refreshPeriodicSchedule()
                             clearVerifiedVaultKey()
                             _uiState.update {
@@ -503,11 +592,16 @@ class SyncRecoveryPhraseViewModel(
 
     fun onCancelRestore() {
         clearVerifiedVaultKey()
+        clearPendingOAuthState()
         remotePointer = null
         _uiState.update {
             it.copy(
                 isBusy = false,
                 step = SyncRecoveryPhraseStep.RESTORE_SERVER,
+                authStage = if (oauthClient != null) WebDavAuthStage.URL_ONLY else WebDavAuthStage.BASIC_CREDENTIALS,
+                showBasicFallbackHint = false,
+                oauthAwaitingCallback = false,
+                pendingBrowserAuthUrl = null,
                 phraseInput = "",
                 suggestions = emptyList(),
                 wordCount = 0,
@@ -516,6 +610,130 @@ class SyncRecoveryPhraseViewModel(
                 setupError = null
             )
         }
+    }
+
+    private suspend fun startBrowserAuthForRestore(
+        client: WebDavOAuthClient,
+        metadata: WebDavOAuthServerMetadata,
+        trimmedUrl: String,
+        host: String
+    ) {
+        val request = client.startAuthorization(
+            metadata = metadata,
+            requestedBaseUrl = trimmedUrl,
+            redirectUri = oauthRedirectUri,
+            clientName = deviceDisplayName
+        )
+        oauthSessionBus?.registerPendingRequest(oauthOwnerId, request)
+        lastBrowserAuthUrl = request.authorizationUrl
+        _uiState.update {
+            it.copy(
+                isBusy = false,
+                authStage = WebDavAuthStage.OAUTH_PENDING,
+                connectedHost = host,
+                oauthAwaitingCallback = true,
+                pendingBrowserAuthUrl = request.authorizationUrl,
+                browserLaunchNonce = it.browserLaunchNonce + 1,
+                setupError = null,
+                phraseError = null
+            )
+        }
+    }
+
+    private suspend fun handleOAuthCallback() {
+        val client = oauthClient ?: return
+        val consumed = oauthSessionBus?.consumeForOwner(oauthOwnerId) ?: return
+        val (request, callback) = consumed
+        lastBrowserAuthUrl = null
+        _uiState.update { it.copy(isBusy = true, oauthAwaitingCallback = false, setupError = null, phraseError = null) }
+
+        var completed = false
+        try {
+            val tokenResult = request.use { activeReq -> client.exchangeCode(activeReq, callback) }
+            when (tokenResult) {
+                is WebDavOAuthTokenResult.Success -> {
+                    val creds = tokenResult.credentials
+                    val host = runCatching { URI(creds.baseUrl).host }.getOrNull().orEmpty()
+                    clearActiveOAuthCredentials()
+                    activeOAuthCredentials = creds
+                    _uiState.update { it.copy(baseUrl = creds.baseUrl, connectedHost = host) }
+                    if (!probeRestorePointer(creds, host)) {
+                        client.revokeGrant(creds)
+                        clearActiveOAuthCredentials()
+                    }
+                }
+
+                is WebDavOAuthTokenResult.Failure -> {
+                    _uiState.update {
+                        it.copy(
+                            isBusy = false,
+                            authStage = WebDavAuthStage.OAUTH_PENDING,
+                            setupError = tokenResult.kind.toSetupError()
+                        )
+                    }
+                }
+            }
+            completed = true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            _uiState.update { it.copy(isBusy = false, setupError = SyncSetupError.OAUTH_FAILED) }
+            completed = true
+        } finally {
+            if (!completed) _uiState.update { it.copy(isBusy = false) }
+        }
+    }
+
+    private suspend fun probeRestorePointer(creds: SyncWebDavCredentials, host: String): Boolean {
+        val storage = storageFactory(creds)
+        when (val probe = storage.probe()) {
+            is SyncProbeResult.Failure -> {
+                _uiState.update { it.copy(isBusy = false, setupError = probe.reason.toSetupError()) }
+                return false
+            }
+
+            is SyncProbeResult.Success -> Unit
+        }
+        val pointerBytes = try {
+            storage.get(SyncStoragePaths.VAULT_POINTER_PATH)
+        } catch (_: IOException) {
+            _uiState.update { it.copy(isBusy = false, setupError = SyncSetupError.NETWORK_ERROR) }
+            return false
+        }
+        if (pointerBytes == null) {
+            _uiState.update { it.copy(isBusy = false, phraseError = SyncPhraseError.VAULT_NOT_FOUND) }
+            return false
+        }
+        val pointer = try {
+            SyncVaultPointer.fromCanonicalBytes(pointerBytes)
+        } catch (_: IllegalArgumentException) {
+            _uiState.update { it.copy(isBusy = false, phraseError = SyncPhraseError.VAULT_NOT_FOUND) }
+            return false
+        }
+        remotePointer = pointer
+        _uiState.update {
+            it.copy(
+                isBusy = false,
+                step = SyncRecoveryPhraseStep.RESTORE_PHRASE,
+                connectedHost = host,
+                targetVaultIdPrefix = pointer.vaultId.take(8),
+                setupError = null,
+                phraseError = null
+            )
+        }
+        return true
+    }
+
+    private fun clearActiveOAuthCredentials() {
+        activeOAuthCredentials?.close()
+        activeOAuthCredentials = null
+    }
+
+    private fun clearPendingOAuthState() {
+        clearActiveOAuthCredentials()
+        discoveredOAuth = null
+        lastBrowserAuthUrl = null
+        oauthSessionBus?.clearOwner(oauthOwnerId)
     }
 
     private fun loadWordsOnDemand() {
@@ -555,6 +773,7 @@ class SyncRecoveryPhraseViewModel(
         wordsJob?.cancel()
         wordsJob = null
         clearVerifiedVaultKey()
+        clearPendingOAuthState()
         remotePointer = null
         _uiState.value = SyncRecoveryPhraseUiState()
     }
@@ -572,7 +791,11 @@ class SyncRecoveryPhraseViewModel(
             storageFactory: (SyncWebDavCredentials) -> SyncStorage,
             syncEngine: SyncEngine?,
             syncScheduler: SyncScheduler?,
-            hasExistingUserData: suspend () -> Boolean
+            hasExistingUserData: suspend () -> Boolean,
+            oauthClient: WebDavOAuthClient? = null,
+            oauthSessionBus: WebDavOAuthSessionBus? = null,
+            oauthRedirectUri: String = SyncSetupViewModel.DEFAULT_OAUTH_REDIRECT_URI,
+            deviceDisplayName: String = "Android"
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 SyncRecoveryPhraseViewModel(
@@ -582,7 +805,11 @@ class SyncRecoveryPhraseViewModel(
                     storageFactory = storageFactory,
                     syncEngine = syncEngine,
                     syncScheduler = syncScheduler,
-                    hasExistingUserData = hasExistingUserData
+                    hasExistingUserData = hasExistingUserData,
+                    oauthClient = oauthClient,
+                    oauthSessionBus = oauthSessionBus,
+                    oauthRedirectUri = oauthRedirectUri,
+                    deviceDisplayName = deviceDisplayName
                 )
             }
         }

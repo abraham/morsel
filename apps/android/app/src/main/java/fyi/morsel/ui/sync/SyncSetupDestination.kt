@@ -22,10 +22,21 @@ internal fun SyncSetupDestination(
         factory = SyncSetupViewModel.factory(
             storageFactory = storageFactory,
             syncEngine = dependencies.syncEngine,
-            syncScheduler = dependencies.syncScheduler
+            syncScheduler = dependencies.syncScheduler,
+            oauthClient = dependencies.webDavOAuthClient,
+            oauthSessionBus = dependencies.webDavOAuthSessionBus,
+            oauthRedirectUri = dependencies.webDavOAuthRedirectUri,
+            deviceDisplayName = dependencies.deviceDisplayName
         )
     )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    LaunchOAuthBrowserEffect(
+        url = uiState.pendingBrowserAuthUrl,
+        nonce = uiState.browserLaunchNonce,
+        onLaunched = viewModel::onBrowserLaunchConsumed,
+        onNoBrowser = viewModel::onNoBrowserAvailable
+    )
 
     SyncSetupScreen(
         uiState = uiState,
@@ -33,6 +44,9 @@ internal fun SyncSetupDestination(
         onUsernameChanged = viewModel::onUsernameChanged,
         onPasswordChanged = viewModel::onPasswordChanged,
         onTogglePasswordVisibility = viewModel::onTogglePasswordVisibility,
+        onContinueWithUrl = viewModel::onContinueWithUrl,
+        onOpenBrowserAgain = viewModel::onOpenBrowserAgain,
+        onUsePasswordInstead = viewModel::onUsePasswordInstead,
         onTestConnection = viewModel::onTestConnection,
         onCreateVault = viewModel::onCreateVault,
         onChangeServer = viewModel::onChangeServer,
