@@ -163,6 +163,7 @@
     <string name="sync_photo_download_action">Download photo</string>
     <string name="sync_photo_downloading">Downloading…</string>
     <string name="sync_photo_unavailable">Photo unavailable</string>
+    <string name="sync_photo_download_failed">Couldn’t download photo. Please try again.</string>
     <string name="sync_photo_pending_cd">Synced photo waiting to download</string>
     <string name="sync_photo_unavailable_cd">Synced photo unavailable</string>
     <plurals name="editor_photos_synced_limit_notice">

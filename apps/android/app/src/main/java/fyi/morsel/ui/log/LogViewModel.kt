@@ -35,6 +35,9 @@ import fyi.morsel.data.signals.NoOpSignalEventCollector
 import fyi.morsel.data.signals.SignalEntrySource
 import fyi.morsel.data.signals.SignalEventCollector
 import fyi.morsel.data.signals.SignalEventDraft
+import fyi.morsel.data.sync.SinglePhotoDownloadResult
+import fyi.morsel.data.sync.SyncEngine
+import fyi.morsel.ui.common.PendingPhotoUiStatus
 import fyi.morsel.ui.goals.PendingGoalUndo
 import java.time.Clock
 import java.time.Duration
@@ -119,6 +122,8 @@ data class LogUiState(
     val pendingUndo: PendingUndoDelete? = null,
     val pendingPlanUndo: PendingPlanUndo? = null,
     val pendingGoalUndo: PendingGoalUndo? = null,
+    val pendingPhotoStates: Map<String, PendingPhotoUiStatus> = emptyMap(),
+    val pendingPhotoDownloadError: PendingPhotoDownloadError? = null,
     val scrollCommand: CalendarScrollCommand? = null,
     val canAnalyzeBalanceWithGemma: Boolean = false,
     val isAnalyzingBalanceWithGemma: Boolean = false,
@@ -140,8 +145,13 @@ class LogViewModel(
     locale: Locale = Locale.getDefault(),
     private val computationDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val signalEventCollector: SignalEventCollector = NoOpSignalEventCollector,
-    private val onFinalizeDelete: suspend (LogEntry) -> Unit = {}
+    private val onFinalizeDelete: suspend (LogEntry) -> Unit = {},
+    downloadPendingPhotoNow: (suspend (String) -> SinglePhotoDownloadResult)? = null
 ) : ViewModel() {
+    private val pendingPhotoController = LogPendingPhotoController(
+        scope = viewModelScope,
+        downloadPhotoNow = downloadPendingPhotoNow
+    )
     private var nextUndoEventId = 0L
     private var nextScrollCommandId = 0L
     private var gemmaBalanceJob: Job? = null
@@ -369,11 +379,25 @@ class LogViewModel(
         )
     }
         .flowOn(computationDispatcher)
+        .combine(pendingPhotoController.state) { state, pendingPhotos ->
+            state.copy(
+                pendingPhotoStates = pendingPhotos.states,
+                pendingPhotoDownloadError = pendingPhotos.error
+            )
+        }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000L),
             initialValue = LogUiState(isLoading = true, today = initialToday, anchorDate = initialToday)
         )
+
+    fun downloadPendingPhoto(photoUuid: String) {
+        pendingPhotoController.download(photoUuid)
+    }
+
+    fun dismissPendingPhotoError(eventId: Long) {
+        pendingPhotoController.dismissError(eventId)
+    }
 
     fun onFilterChange(filter: ItemType?) {
         selectedFilter.value = filter
@@ -786,7 +810,8 @@ class LogViewModel(
             zoneId: ZoneId = ZoneId.systemDefault(),
             locale: Locale = Locale.getDefault(),
             signalEventCollector: SignalEventCollector = NoOpSignalEventCollector,
-            onFinalizeDelete: suspend (LogEntry) -> Unit = {}
+            onFinalizeDelete: suspend (LogEntry) -> Unit = {},
+            syncEngine: SyncEngine? = null
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 LogViewModel(
@@ -803,7 +828,8 @@ class LogViewModel(
                     zoneId = zoneId,
                     locale = locale,
                     signalEventCollector = signalEventCollector,
-                    onFinalizeDelete = onFinalizeDelete
+                    onFinalizeDelete = onFinalizeDelete,
+                    downloadPendingPhotoNow = syncEngine?.let { engine -> { uuid -> engine.downloadPhotoNow(uuid) } }
                 )
             }
         }

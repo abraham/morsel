@@ -58,7 +58,6 @@ import fyi.morsel.ui.common.MaxContentWidth
 import fyi.morsel.ui.common.MorselFloatingTab
 import fyi.morsel.ui.common.MorselFloatingToolbar
 import fyi.morsel.ui.common.MorselSpacing
-import fyi.morsel.ui.common.PendingPhotoUiStatus
 import fyi.morsel.ui.common.morselScaffoldWindowInsets
 import fyi.morsel.ui.theme.MorselPreview
 import fyi.morsel.ui.theme.MorselPreviewLightDark
@@ -85,8 +84,8 @@ data class LogCallbacks(
     val onEntryClick: (Long) -> Unit = {},
     val onAddItemToEntry: (Long) -> Unit = {},
     val onDeleteEntry: (Long) -> Unit = {},
-    val pendingPhotoStates: Map<String, PendingPhotoUiStatus> = emptyMap(),
     val onDownloadPendingPhoto: ((String) -> Unit)? = null,
+    val onDismissPendingPhotoError: (Long) -> Unit = {},
     val onUndoDelete: () -> Unit = {},
     val onDismissUndo: (Long) -> Unit = {},
     val onPlanMeal: (() -> Unit)? = null,
@@ -138,6 +137,8 @@ fun LogScreen(
     val plannedMealLoggedMessage = stringResource(R.string.snackbar_planned_meal_logged)
     val plannedMealSkippedMessage = stringResource(R.string.snackbar_planned_meal_skipped)
     val goalDeletedMessage = stringResource(R.string.goals_deleted_snackbar)
+    val photoDownloadFailedMessage = stringResource(R.string.sync_photo_download_failed)
+    val retryLabel = stringResource(R.string.action_retry)
     val undoLabel = stringResource(R.string.action_undo)
     var fabMenuExpanded by rememberSaveable { mutableStateOf(false) }
     var actionSheetPlanId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -323,6 +324,20 @@ fun LogScreen(
         when (result) {
             SnackbarResult.ActionPerformed -> callbacks.onUndoGoalDelete()
             SnackbarResult.Dismissed -> callbacks.onDismissGoalUndo(pending.eventId)
+        }
+    }
+
+    LaunchedEffect(uiState.pendingPhotoDownloadError?.eventId) {
+        val error = uiState.pendingPhotoDownloadError ?: return@LaunchedEffect
+        val result = snackbarHostState.showSnackbar(
+            message = photoDownloadFailedMessage,
+            actionLabel = if (callbacks.onDownloadPendingPhoto != null) retryLabel else null,
+            withDismissAction = true,
+            duration = SnackbarDuration.Short
+        )
+        callbacks.onDismissPendingPhotoError(error.eventId)
+        if (result == SnackbarResult.ActionPerformed) {
+            callbacks.onDownloadPendingPhoto?.invoke(error.photoUuid)
         }
     }
 

@@ -163,6 +163,39 @@ class LogScreenTest {
         assertTrue(undoCalled)
     }
 
+    @Test
+    fun pendingPhotoDownloadError_showsRetrySnackbarAndInvokesCallbacks() {
+        var retriedUuid: String? = null
+        var dismissedEventId: Long? = null
+
+        composeRule.setContent {
+            MorselTheme(dynamicColor = false) {
+                LogScreen(
+                    uiState = LogUiState(
+                        isLoading = false,
+                        today = today,
+                        hasAnyItems = false,
+                        pendingPhotoDownloadError = PendingPhotoDownloadError(
+                            eventId = 42L,
+                            photoUuid = "photo-uuid-1"
+                        )
+                    ),
+                    zoneId = ZoneOffset.UTC,
+                    imageLoader = null,
+                    callbacks = LogCallbacks(
+                        onDownloadPendingPhoto = { retriedUuid = it },
+                        onDismissPendingPhotoError = { dismissedEventId = it }
+                    )
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Couldn’t download photo. Please try again.").assertIsDisplayed()
+        composeRule.onNodeWithText("Try again").assertIsDisplayed().performClick()
+        assertEquals(42L, dismissedEventId)
+        assertEquals("photo-uuid-1", retriedUuid)
+    }
+
     private fun sampleFoodEntry(id: Long, description: String, slot: EntrySlot? = EntrySlot.BREAKFAST) = LogEntry(
         id = id,
         uuid = "entry-$id",
