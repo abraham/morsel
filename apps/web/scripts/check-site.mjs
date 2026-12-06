@@ -24,6 +24,7 @@ const requiredFiles = [
   'sitemap.xml',
   'assets/styles.css',
   'assets/favicon.svg',
+  'assets/og-image.png',
   ...featureScreenshots,
 ];
 
@@ -67,6 +68,13 @@ if (errors.length === 0) {
   const indexHtml = fs.readFileSync(path.join(siteDir, 'index.html'), 'utf8');
   if (!indexHtml.includes(`href="${siteData.download.href}"`)) {
     errors.push(`index.html is missing download CTA link to ${siteData.download.href}`);
+  }
+  const expectedOgImage = `${siteData.url}${siteData.socialImage.path}`;
+  if (!indexHtml.includes(`property="og:image" content="${expectedOgImage}"`)) {
+    errors.push(`index.html is missing og:image meta tag pointing to ${expectedOgImage}`);
+  }
+  if (!indexHtml.includes('name="twitter:card" content="summary_large_image"')) {
+    errors.push('index.html is missing summary_large_image twitter:card meta tag');
   }
 
   const changelogHtml = fs.readFileSync(path.join(siteDir, 'changelog/index.html'), 'utf8');
