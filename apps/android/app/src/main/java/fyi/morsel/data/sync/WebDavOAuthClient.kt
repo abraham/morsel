@@ -204,13 +204,16 @@ class HttpWebDavOAuthClient(
 
         val verifierChars = request.codeVerifierCopy()
         try {
+            // Omit RFC 8707 `resource` on code exchange: `resource` was already bound at the
+            // authorization endpoint, and in user-selected vault mode the server narrows the code
+            // to the chosen vault (returned via `dav_url`), so resending the root resource fails
+            // with `invalid_target`.
             val formBody = FormBody.Builder()
                 .add("grant_type", "authorization_code")
                 .add("code", code)
                 .add("code_verifier", String(verifierChars))
                 .add("redirect_uri", request.redirectUri)
                 .add("client_id", request.clientId)
-                .add("resource", request.metadata.resource)
                 .build()
 
             executeTokenEndpointRequest(
