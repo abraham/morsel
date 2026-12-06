@@ -25,4 +25,4 @@ Initial public Android release of Morsel.
 - **Optional on-device AI:** Opt in to local Gemma models on supported NPU hardware to describe meal photos or parse meal plans entirely on your device.
 - **End-to-end encrypted Device Sync:** Sync meals and photos across your own Android devices over HTTPS WebDAV with recovery phrase backup and QR code pairing.
 - **Privacy & encryption by default:** On-device Room + SQLCipher database encryption, Tink streaming AEAD photo encryption, hardware-backed Android Keystore keys with fail-closed recovery, disabled cloud backups and recents screenshots, and guided onboarding.
-- **Signed GitHub Releases:** Automated signed APK builds with SHA-256 checksums for Android 14+.
+- **Signed GitHub Releases:** Automated signed APK builds with SHA-256 checksums.
