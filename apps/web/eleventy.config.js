@@ -1,5 +1,6 @@
 export default function (eleventyConfig) {
   eleventyConfig.addPassthroughCopy('src/assets');
+  eleventyConfig.addWatchTarget('../../CHANGELOG.md');
   eleventyConfig.addWatchTarget('../../PRIVACY.md');
   eleventyConfig.addWatchTarget('../../TERMS.md');
 

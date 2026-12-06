@@ -16,6 +16,7 @@ const featureScreenshots = [
 
 const requiredFiles = [
   'index.html',
+  'changelog/index.html',
   'privacy/index.html',
   'terms/index.html',
   '404.html',
@@ -66,6 +67,11 @@ if (errors.length === 0) {
   const indexHtml = fs.readFileSync(path.join(siteDir, 'index.html'), 'utf8');
   if (!indexHtml.includes(`href="${siteData.download.href}"`)) {
     errors.push(`index.html is missing download CTA link to ${siteData.download.href}`);
+  }
+
+  const changelogHtml = fs.readFileSync(path.join(siteDir, 'changelog/index.html'), 'utf8');
+  if (!changelogHtml.includes('<h1>Changelog</h1>')) {
+    errors.push('changelog/index.html is missing expected Changelog heading from root CHANGELOG.md');
   }
 
   const privacyHtml = fs.readFileSync(path.join(siteDir, 'privacy/index.html'), 'utf8');

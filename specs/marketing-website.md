@@ -18,12 +18,13 @@ The key words **MUST**, **MUST NOT**, **SHOULD**, and **MAY** in this document a
 
 ## 2. Routes & Content
 
-| Route       | Source                             | Purpose                                                                                             |
-| ----------- | ---------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `/`         | `apps/web/src/index.*`             | Marketing landing page: value proposition, primary Android download CTA, key features, privacy card |
-| `/privacy`  | Root [`PRIVACY.md`](../PRIVACY.md) | Privacy Policy linked from the app (`LegalDocument.PRIVACY_POLICY`) and footer                      |
-| `/terms`    | Root [`TERMS.md`](../TERMS.md)     | Terms of Service linked from the app (`LegalDocument.TERMS_OF_SERVICE`) and footer                  |
-| `/404.html` | `apps/web/src/404.*`               | Branded not-found page linking back to `/`                                                          |
+| Route        | Source                                 | Purpose                                                                                             |
+| ------------ | -------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `/`          | `apps/web/src/index.*`                 | Marketing landing page: value proposition, primary Android download CTA, key features, privacy card |
+| `/changelog` | Root [`CHANGELOG.md`](../CHANGELOG.md) | Release history and notable updates linked from the header, download CTA, and footer                |
+| `/privacy`   | Root [`PRIVACY.md`](../PRIVACY.md)     | Privacy Policy linked from the app (`LegalDocument.PRIVACY_POLICY`) and footer                      |
+| `/terms`     | Root [`TERMS.md`](../TERMS.md)         | Terms of Service linked from the app (`LegalDocument.TERMS_OF_SERVICE`) and footer                  |
+| `/404.html`  | `apps/web/src/404.*`                   | Branded not-found page linking back to `/`                                                          |
 
 The build MUST also emit `/robots.txt`, `/sitemap.xml`, favicons, and basic Open Graph / `<meta name="description">` metadata (using self-hosted static images).
 
