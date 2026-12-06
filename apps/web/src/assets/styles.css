@@ -144,7 +144,7 @@ a:hover {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px 16px;
+    gap: 12px 20px;
     min-height: 64px;
     padding-block: 10px;
 }
@@ -164,6 +164,7 @@ a:hover {
     display: flex;
     align-items: center;
     justify-content: flex-end;
+    margin-left: auto;
     gap: 10px 20px;
     flex-wrap: wrap;
 }
@@ -179,26 +180,47 @@ a:hover {
     color: var(--on-surface);
 }
 
-.site-nav a.nav-cta {
+.nav-cta {
     display: inline-flex;
     align-items: center;
     padding: 6px 14px;
     border-radius: var(--radius-pill);
     background: var(--primary);
     color: var(--on-primary);
+    font-size: 0.9375rem;
     font-weight: 600;
+    text-decoration: none;
     transition: filter 140ms ease;
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .site-nav a.nav-cta {
+    .nav-cta {
         transition: none;
     }
 }
 
-.site-nav a.nav-cta:hover {
+.nav-cta:hover {
     color: var(--on-primary);
     filter: brightness(1.07);
+}
+
+@media (max-width: 600px) {
+    .header-inner {
+        flex-wrap: wrap;
+        padding-block: 12px;
+    }
+
+    .site-nav {
+        order: 3;
+        width: 100%;
+        margin-left: 0;
+        justify-content: flex-start;
+        gap: 8px 16px;
+    }
+
+    .nav-cta {
+        margin-left: auto;
+    }
 }
 
 /* Hero */
@@ -637,6 +659,13 @@ h3 {
     margin-top: 32px;
     margin-bottom: 12px;
     font-size: 1.25rem;
+}
+
+.prose h3 {
+    margin-top: 20px;
+    margin-bottom: 8px;
+    font-size: 1rem;
+    color: var(--on-surface-variant);
 }
 
 .prose p,

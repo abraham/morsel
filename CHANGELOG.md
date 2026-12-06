@@ -1,0 +1,28 @@
+# Changelog
+
+Notable updates to **Morsel** (`fyi.morsel`), the offline-first food and drink journal for Android. Signed release APKs and SHA-256 checksums are published on [GitHub Releases](https://github.com/abraham/morsel/releases).
+
+## [v0.3.0](https://github.com/abraham/morsel/releases/tag/v0.3.0) — December 6, 2026
+
+### Added
+
+- **WebDAV OAuth sign-in for Device Sync:** Connect compatible WebDAV servers using OAuth 2.0 (PKCE) during initial sync setup, device pairing, and recovery phrase restore alongside username and password authentication.
+
+### Changed
+
+- Updated core Android dependencies, including Kotlin, SQLCipher, and the LiteRT NPU runtime.
+
+## [v0.2.0](https://github.com/abraham/morsel/releases/tag/v0.2.0) — December 5, 2026
+
+Initial public Android release of Morsel.
+
+### Added
+
+- **Fast photo & text logging:** Log meals and drinks with up to five EXIF-stripped photos, meal slots, preparation tags, saved meals, built-in food autocomplete, and optional locations from saved places, OpenStreetMap search, or one-shot GPS fixes.
+- **Day, week & month calendar log:** Browse entries in reverse-chronological views with grouped meal slots, full-size photo viewing, and swipe or editor delete with undo.
+- **Meal planning & shopping list:** Plan individual meals or map out next week ahead of time, check planned meals into your log in one tap, organize groceries by aisle, and opt in to private local meal reminders.
+- **Gentle meal balance, goals & signals:** Optional Healthy Eating Plate highlights, SMART goals, and local rhythm reflections without calorie counting or streaks.
+- **Optional on-device AI:** Opt in to local Gemma models on supported NPU hardware to describe meal photos or parse meal plans entirely on your device.
+- **End-to-end encrypted Device Sync:** Sync meals and photos across your own Android devices over HTTPS WebDAV with recovery phrase backup and QR code pairing.
+- **Privacy & encryption by default:** On-device Room + SQLCipher database encryption, Tink streaming AEAD photo encryption, hardware-backed Android Keystore keys with fail-closed recovery, disabled cloud backups and recents screenshots, and guided onboarding.
+- **Signed GitHub Releases:** Automated signed APK builds with SHA-256 checksums for Android 14+.
