@@ -267,7 +267,7 @@ class WebDavOAuthClientTest {
             assertEquals("auth_code_xyz", formParams["code"])
             assertEquals("davd_client_123", formParams["client_id"])
             assertEquals(redirectUri, formParams["redirect_uri"])
-            assertEquals("$origin/dav/home/Notes", formParams["resource"])
+            assertNull(formParams["resource"])
             assertTrue(formParams["code_verifier"]!!.length == 43)
 
             success.credentials.use { creds ->
@@ -346,6 +346,89 @@ class WebDavOAuthClientTest {
                 }
             }
             assertEquals(WebDavOAuthDiscoveryResult.NotSupported, oauthClient.discover("$origin/dav/home/Notes/"))
+        }
+    }
+
+    @Test
+    fun rootUrlUserSelectedVaultExchange_omitsRootResourceAndAdoptsGrantedDavUrl() = runTest {
+        withHttpsServer { server, httpClient, origin ->
+            val chosenVaultResource = "$origin/dav/home/Morsel"
+            var capturedTokenBody: String? = null
+
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse = when (request.url.encodedPath) {
+                    "/" -> MockResponse.Builder().code(302).addHeader("Location", "/_/account").build()
+
+                    "/_/account" -> MockResponse.Builder().code(200).body("<html>sign in</html>").build()
+
+                    "/.well-known/oauth-protected-resource" -> jsonResponse(
+                        200,
+                        """{"resource":"$origin","authorization_servers":["$origin"],"bearer_methods_supported":["header"]}"""
+                    )
+
+                    "/.well-known/oauth-authorization-server" -> jsonResponse(200, authServerMetadataJson(origin))
+
+                    "/_/oauth/register" -> jsonResponse(201, """{"client_id": "davd_client_root"}""")
+
+                    "/_/oauth/token" -> {
+                        val body = request.body?.utf8().orEmpty()
+                        capturedTokenBody = body
+                        val params = parseForm(body)
+                        // Mirrors davd validateCodeExchange: if `resource` is sent, it must match the chosen vault.
+                        if ("resource" in params && params["resource"] != chosenVaultResource) {
+                            jsonResponse(
+                                400,
+                                """{"error":"invalid_target","error_description":"resource does not match the authorization"}"""
+                            )
+                        } else {
+                            jsonResponse(
+                                200,
+                                """{
+                                    "access_token": "davd_oa_root_1",
+                                    "token_type": "Bearer",
+                                    "expires_in": 3600,
+                                    "refresh_token": "davd_or_root_1",
+                                    "scope": "dav:write offline_access",
+                                    "dav_url": "$chosenVaultResource/"
+                                }"""
+                            )
+                        }
+                    }
+
+                    else -> MockResponse.Builder().code(404).build()
+                }
+            }
+
+            val oauthClient = HttpWebDavOAuthClient(client = httpClient)
+            val metadata = (oauthClient.discover(origin) as WebDavOAuthDiscoveryResult.Supported).metadata
+            assertEquals(origin, metadata.resource)
+
+            val authReq = oauthClient.startAuthorization(
+                metadata = metadata,
+                requestedBaseUrl = origin,
+                redirectUri = "fyi.morsel://oauth/callback",
+                clientName = "Pixel"
+            )
+            assertEquals(origin, authReq.authorizationUrl.toHttpUrl().queryParameter("resource"))
+
+            val tokenResult = authReq.use { req ->
+                oauthClient.exchangeCode(
+                    req,
+                    WebDavOAuthCallbackPayload(
+                        code = "auth_code_root",
+                        state = req.state,
+                        iss = origin,
+                        error = null,
+                        errorDescription = null
+                    )
+                )
+            }
+            assertTrue("Expected Success, got $tokenResult", tokenResult is WebDavOAuthTokenResult.Success)
+            val formParams = parseForm(capturedTokenBody!!)
+            assertNull(formParams["resource"])
+            (tokenResult as WebDavOAuthTokenResult.Success).credentials.use { creds ->
+                assertEquals("$chosenVaultResource/", creds.baseUrl)
+            }
         }
     }
 
