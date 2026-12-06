@@ -4,6 +4,12 @@
   "tagline": "A calm, private notebook for everyday eating.",
   "description": "Morsel is a minimalist, privacy-focused, offline-first Material 3 Android app for logging food and drinks, planning meals, and reflecting without accounts or tracking.",
   "repoUrl": "https://github.com/abraham/morsel",
+  "socialImage": {
+    "path": "/assets/og-image.png",
+    "width": 1200,
+    "height": 630,
+    "alt": "Morsel — A calm, private notebook for everyday eating. Preview of the Morsel Android food journal app."
+  },
   "download": {
     "label": "Download for Android",
     "href": "https://github.com/abraham/morsel/releases",
