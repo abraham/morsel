@@ -62,6 +62,12 @@ function resolvesInSite(urlPath) {
 }
 
 if (errors.length === 0) {
+  const siteData = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../src/_data/site.json'), 'utf8'));
+  const indexHtml = fs.readFileSync(path.join(siteDir, 'index.html'), 'utf8');
+  if (!indexHtml.includes(`href="${siteData.download.href}"`)) {
+    errors.push(`index.html is missing download CTA link to ${siteData.download.href}`);
+  }
+
   const privacyHtml = fs.readFileSync(path.join(siteDir, 'privacy/index.html'), 'utf8');
   if (!privacyHtml.includes('<h1>Privacy Policy</h1>')) {
     errors.push('privacy/index.html is missing expected Privacy Policy heading from root PRIVACY.md');

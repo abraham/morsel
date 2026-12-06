@@ -5,8 +5,8 @@
   "description": "Morsel is a minimalist, privacy-focused, offline-first Material 3 Android app for logging food and drinks, planning meals, and reflecting without accounts or tracking.",
   "repoUrl": "https://github.com/abraham/morsel",
   "download": {
-    "label": "View on GitHub",
-    "href": "https://github.com/abraham/morsel",
-    "note": "Android 14+ · Offline-first · Free & open source · No account required"
+    "label": "Download for Android",
+    "href": "https://github.com/abraham/morsel/releases",
+    "note": "Signed APK on GitHub Releases · Android 14+ · Free & open source · No account required"
   }
 }
