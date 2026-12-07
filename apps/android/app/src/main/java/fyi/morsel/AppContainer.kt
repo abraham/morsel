@@ -114,7 +114,7 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
     }
 
     val webDavOAuthClient: WebDavOAuthClient by lazy {
-        HttpWebDavOAuthClient(client = syncHttpClient, clock = clock)
+        HttpWebDavOAuthClient(clientProvider = { syncHttpClient }, clock = clock)
     }
 
     val webDavOAuthSessionBus: WebDavOAuthSessionBus by lazy {
@@ -134,7 +134,7 @@ class AppContainer(context: Context, val clock: Clock = Clock.systemUTC()) {
 
     private fun createSyncStorage(credentials: fyi.morsel.data.sync.SyncWebDavCredentials) = WebDavSyncStorage.create(
         credentials = credentials,
-        client = syncHttpClient,
+        clientProvider = { syncHttpClient },
         tokenRefresher = webDavOAuthTokenRefresher,
         clock = clock
     )

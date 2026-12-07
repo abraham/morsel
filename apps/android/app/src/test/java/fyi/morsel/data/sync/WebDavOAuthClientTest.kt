@@ -8,7 +8,10 @@ import java.net.URLDecoder
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
@@ -545,6 +548,39 @@ class WebDavOAuthClientTest {
                 assertEquals("davd_oa_fresh_1", String(updated.webDav.passwordOrTokenCopy()))
                 assertEquals("davd_or_rotated_1", String(updatedOAuth.refreshTokenCopy()))
                 assertEquals(nowMs + 3_600_000L, updatedOAuth.accessTokenExpiresAtEpochMs)
+            }
+        }
+    }
+
+    @Test
+    fun httpWebDavOAuthClient_defersClientCreationUntilIoRequest() = runTest {
+        withHttpsServer { server, httpClient, origin ->
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse = MockResponse.Builder().code(404).build()
+            }
+            val providerCalls = AtomicInteger(0)
+            val providerThreadName = AtomicReference<String?>()
+            val ioDispatcher = Executors.newSingleThreadExecutor { runnable ->
+                Thread(runnable, "test-oauth-io")
+            }.asCoroutineDispatcher()
+            try {
+                val oauthClient = HttpWebDavOAuthClient(
+                    clientProvider = {
+                        providerCalls.incrementAndGet()
+                        providerThreadName.set(Thread.currentThread().name)
+                        httpClient
+                    },
+                    ioDispatcher = ioDispatcher
+                )
+                assertEquals(0, providerCalls.get())
+
+                assertEquals(WebDavOAuthDiscoveryResult.NotSupported, oauthClient.discover("$origin/dav/"))
+                assertEquals(WebDavOAuthDiscoveryResult.NotSupported, oauthClient.discover("$origin/dav/"))
+
+                assertEquals(1, providerCalls.get())
+                assertEquals("test-oauth-io", providerThreadName.get())
+            } finally {
+                ioDispatcher.close()
             }
         }
     }

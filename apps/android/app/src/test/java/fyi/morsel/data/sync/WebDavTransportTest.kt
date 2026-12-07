@@ -25,8 +25,12 @@ import java.io.InputStream
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import javax.xml.parsers.DocumentBuilder
 import javax.xml.parsers.DocumentBuilderFactory
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.test.runTest
 import mockwebserver3.MockResponse
 import okhttp3.Credentials
@@ -452,6 +456,45 @@ class WebDavTransportTest {
                 assertEquals(1, skippedBatch.skippedUploadCount)
                 assertEquals(1, dav.requestCount("HEAD"))
                 assertEquals(0, dav.requestCount("PUT"))
+            }
+        }
+    }
+
+    @Test
+    fun create_defersClientCreationUntilIoRequest() = runTest {
+        FakeWebDavServer().use { dav ->
+            dav.start()
+            val providerCalls = AtomicInteger(0)
+            val providerThreadName = AtomicReference<String?>()
+            val ioDispatcher = Executors.newSingleThreadExecutor { runnable ->
+                Thread(runnable, "test-webdav-io")
+            }.asCoroutineDispatcher()
+            val creds = SyncWebDavCredentials.fromStrings(
+                baseUrl = dav.baseUrl,
+                username = "",
+                passwordOrToken = ""
+            )
+            try {
+                val storage = creds.use {
+                    WebDavSyncStorage.create(
+                        credentials = it,
+                        clientProvider = {
+                            providerCalls.incrementAndGet()
+                            providerThreadName.set(Thread.currentThread().name)
+                            dav.trustedHttpClient()
+                        },
+                        ioDispatcher = ioDispatcher
+                    )
+                }
+                assertEquals(0, providerCalls.get())
+
+                assertTrue(storage.probe() is SyncProbeResult.Success)
+                assertEquals(null, storage.head("missing.json"))
+
+                assertEquals(1, providerCalls.get())
+                assertEquals("test-webdav-io", providerThreadName.get())
+            } finally {
+                ioDispatcher.close()
             }
         }
     }
