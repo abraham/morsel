@@ -60,10 +60,23 @@ interface WebDavOAuthClient {
 }
 
 class HttpWebDavOAuthClient(
-    private val client: OkHttpClient,
+    clientProvider: () -> OkHttpClient,
     private val clock: Clock = Clock.systemUTC(),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : WebDavOAuthClient {
+    constructor(
+        client: OkHttpClient,
+        clock: Clock = Clock.systemUTC(),
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    ) : this(
+        clientProvider = { client },
+        clock = clock,
+        ioDispatcher = ioDispatcher
+    )
+
+    // Lazily resolved inside ioDispatcher so constructing this client on the main thread
+    // never triggers OkHttp's SSLContext setup under StrictMode.
+    private val client: OkHttpClient by lazy(clientProvider)
 
     override suspend fun discover(webDavUrl: String): WebDavOAuthDiscoveryResult = withContext(ioDispatcher) {
         val targetUrl = try {

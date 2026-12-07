@@ -46,9 +46,13 @@ class WebDavSyncStorage private constructor(
     initialOAuthCredentials: SyncWebDavCredentials?,
     private val tokenRefresher: WebDavOAuthTokenRefresher?,
     private val clock: Clock,
-    private val client: OkHttpClient,
+    clientProvider: () -> OkHttpClient,
     private val ioDispatcher: CoroutineDispatcher
 ) : SyncStorage {
+
+    // Lazily resolved inside ioDispatcher so storageFactory(...) can safely be invoked from ViewModels
+    // without building an OkHttpClient (and SSLContext) on the main thread.
+    private val client: OkHttpClient by lazy(clientProvider)
 
     private val knownCollections = ConcurrentHashMap.newKeySet<String>()
     private val oauthRefreshMutex = Mutex()
@@ -624,7 +628,21 @@ class WebDavSyncStorage private constructor(
 
         fun create(
             credentials: SyncWebDavCredentials,
-            client: OkHttpClient = createDefaultHttpClient(),
+            client: OkHttpClient,
+            ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+            tokenRefresher: WebDavOAuthTokenRefresher? = null,
+            clock: Clock = Clock.systemUTC()
+        ): WebDavSyncStorage = create(
+            credentials = credentials,
+            clientProvider = { client },
+            ioDispatcher = ioDispatcher,
+            tokenRefresher = tokenRefresher,
+            clock = clock
+        )
+
+        fun create(
+            credentials: SyncWebDavCredentials,
+            clientProvider: () -> OkHttpClient = ::createDefaultHttpClient,
             ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
             tokenRefresher: WebDavOAuthTokenRefresher? = null,
             clock: Clock = Clock.systemUTC()
@@ -652,7 +670,7 @@ class WebDavSyncStorage private constructor(
                 initialOAuthCredentials = oauthCopy,
                 tokenRefresher = tokenRefresher,
                 clock = clock,
-                client = client,
+                clientProvider = clientProvider,
                 ioDispatcher = ioDispatcher
             )
         }
