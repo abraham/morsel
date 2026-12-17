@@ -213,7 +213,8 @@ class SyncOAuthUiFlowsTest {
             storageFactory = { storage },
             deviceDisplayNameProvider = { "Pixel" },
             clock = clock,
-            revokeOAuthGrant = { creds -> oauthClient.revokeGrant(creds) }
+            revokeOAuthGrant = { creds -> oauthClient.revokeGrant(creds) },
+            ioDispatcher = testDispatcher
         )
         return Triple(engine, keyManager, prefs)
     }

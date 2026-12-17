@@ -500,7 +500,7 @@ class SyncSettingsViewModel(
     fun onTurnOffSync() {
         val engine = syncEngine ?: return
         runManagementAction {
-            syncScheduler?.cancelAll()
+            withContext(ioDispatcher) { syncScheduler?.cancelAll() }
             engine.turnOffSync()
             webDavHost.value = null
             SyncManagementState.Idle
@@ -510,7 +510,7 @@ class SyncSettingsViewModel(
     fun onDeleteRemoteSyncData() {
         val engine = syncEngine ?: return
         runManagementAction {
-            syncScheduler?.cancelAll()
+            withContext(ioDispatcher) { syncScheduler?.cancelAll() }
             engine.deleteRemoteSyncData()
             webDavHost.value = null
             SyncManagementState.Idle

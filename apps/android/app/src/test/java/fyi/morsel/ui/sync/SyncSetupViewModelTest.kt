@@ -118,7 +118,8 @@ class SyncSetupViewModelTest {
             transactionRunner = tx,
             storageFactory = { storage },
             deviceDisplayNameProvider = { "Test Phone" },
-            clock = clock
+            clock = clock,
+            ioDispatcher = testDispatcher
         )
     }
 

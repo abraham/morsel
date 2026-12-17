@@ -28,7 +28,11 @@ import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
@@ -66,7 +70,8 @@ class SyncEngineTest {
         val name: String,
         val storage: SyncStorage,
         initialWallMs: Long = 1_750_000_000_000L,
-        maxSupportedSchemaVersion: Int = SyncDeviceManifest.CURRENT_SCHEMA_VERSION
+        maxSupportedSchemaVersion: Int = SyncDeviceManifest.CURRENT_SCHEMA_VERSION,
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO
     ) {
         var nowMs: Long = initialWallMs
         var storageReady: Boolean = true
@@ -175,7 +180,8 @@ class SyncEngineTest {
             photoBlobIdResolver = { fileName, keys -> keys.computeBlobId(fileName.toByteArray()) },
             onPhotoFilesRemoved = { removedPhotos += it },
             clock = clock,
-            maxSupportedSchemaVersion = maxSupportedSchemaVersion
+            maxSupportedSchemaVersion = maxSupportedSchemaVersion,
+            ioDispatcher = ioDispatcher
         )
 
         val entryRepo = EntryRepository(
@@ -667,5 +673,38 @@ class SyncEngineTest {
         assertNull(failed.errorKind)
         assertTrue(failed.message.contains("Android DOM parser failure"))
         assertTrue(devA.engine.status.value is SyncEngineStatus.Error)
+    }
+
+    @Test
+    fun lifecycleOperations_executeOffCallerThreadOnIoDispatcher() = runTest {
+        val callerThread = Thread.currentThread().name
+        val observedThreads = mutableListOf<String>()
+        val ioExecutor = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "sync-engine-io-test")
+        }
+        val ioDispatcher = ioExecutor.asCoroutineDispatcher()
+        try {
+            val storage = InMemorySyncStorage()
+            val recordingStorage = object : SyncStorage by storage {
+                override suspend fun probe(): SyncProbeResult {
+                    observedThreads += Thread.currentThread().name
+                    return storage.probe()
+                }
+            }
+            val dev = DeviceHarness("io-check", recordingStorage, ioDispatcher = ioDispatcher)
+            testCredentials().use { creds ->
+                assertTrue(dev.engine.createVault(creds) is CreateVaultResult.Created)
+                assertEquals(UpdateCredentialsResult.Updated, dev.engine.updateWebDavCredentials(creds))
+            }
+            dev.engine.turnOffSync()
+            assertTrue("Expected storage/key operations to execute on ioDispatcher", observedThreads.isNotEmpty())
+            assertTrue(
+                "Expected all operations on sync-engine-io-test (caller=$callerThread, observed=$observedThreads)",
+                observedThreads.all { it == "sync-engine-io-test" && it != callerThread }
+            )
+        } finally {
+            ioDispatcher.close()
+            ioExecutor.shutdownNow()
+        }
     }
 }

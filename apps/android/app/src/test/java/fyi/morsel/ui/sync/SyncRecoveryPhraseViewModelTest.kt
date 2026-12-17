@@ -189,7 +189,8 @@ class SyncRecoveryPhraseViewModelTest {
             transactionRunner = tx,
             storageFactory = { storage },
             deviceDisplayNameProvider = { "Restored Phone" },
-            clock = clock
+            clock = clock,
+            ioDispatcher = testDispatcher
         )
 
         val vm = SyncRecoveryPhraseViewModel(

@@ -43,8 +43,8 @@ class MainActivity : ComponentActivity() {
         val container = (application as MorselApplication).container
         if (savedInstanceState == null) {
             consumeReminderIntent(intent)
-            consumeOAuthRedirectIntent(intent, container)
         }
+        consumeOAuthRedirectIntent(intent, container)
         setContent {
             MorselTheme {
                 val status by container.storage.status.collectAsStateWithLifecycle()

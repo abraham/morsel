@@ -4,7 +4,9 @@ import androidx.work.ListenableWorker
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.concurrent.Executors
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -255,5 +257,56 @@ class SyncSchedulingAndWorkerTest {
         advanceTimeBy(SyncScheduler.MUTATION_DEBOUNCE_MS + 1L)
         advanceUntilIdle()
         assertEquals(2, logged.size)
+    }
+
+    @Test
+    fun refreshPeriodicSchedule_dispatchesWorkBackendOffCallerThread() = runTest {
+        val callerThread = Thread.currentThread().name
+        val observedThreads = mutableListOf<String>()
+        val ioExecutor = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "sync-scheduler-io-test")
+        }
+        val ioDispatcher = ioExecutor.asCoroutineDispatcher()
+        try {
+            val prefs = InMemorySyncPreferencesStore(SyncPreferences(enabled = true))
+            val backend = object : SyncWorkBackend {
+                override fun schedulePeriodicSync(intervalHours: Long) {
+                    observedThreads += Thread.currentThread().name
+                }
+
+                override fun cancelPeriodicSync() {
+                    observedThreads += Thread.currentThread().name
+                }
+
+                override fun schedulePeriodicPhotoSync(intervalHours: Long) {
+                    observedThreads += Thread.currentThread().name
+                }
+
+                override fun cancelPeriodicPhotoSync() {
+                    observedThreads += Thread.currentThread().name
+                }
+
+                override fun cancelAllSyncWork() {
+                    observedThreads += Thread.currentThread().name
+                }
+            }
+            val scheduler = SyncScheduler(
+                preferencesStore = prefs,
+                workBackend = backend,
+                runSyncCycle = { SyncCycleOutcome.Completed(SyncPullResult(), null, syncedAtEpochMs = 1L) },
+                scope = backgroundScope,
+                ioDispatcher = ioDispatcher
+            )
+
+            scheduler.refreshPeriodicSchedule()
+            assertTrue(observedThreads.isNotEmpty())
+            assertTrue(
+                "Expected WorkManager calls on sync-scheduler-io-test (caller=$callerThread, observed=$observedThreads)",
+                observedThreads.all { it == "sync-scheduler-io-test" && it != callerThread }
+            )
+        } finally {
+            ioDispatcher.close()
+            ioExecutor.shutdownNow()
+        }
     }
 }

@@ -11,10 +11,13 @@ import androidx.work.workDataOf
 import java.time.Clock
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Abstraction over WorkManager scheduling so [SyncScheduler] cadence, constraints, and cancellation
@@ -100,7 +103,8 @@ class SyncScheduler(
     private val runSyncCycle: suspend () -> SyncCycleOutcome,
     private val scope: CoroutineScope,
     private val clock: Clock = Clock.systemUTC(),
-    private val logWarning: (String, Throwable) -> Unit = { message, e -> Log.w(TAG, message, e) }
+    private val logWarning: (String, Throwable) -> Unit = { message, e -> Log.w(TAG, message, e) },
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
     private val debounceLock = Any()
     private var mutationDebounceJob: Job? = null
@@ -110,11 +114,11 @@ class SyncScheduler(
     private var lastCompletedCycleAtMs: Long? = null
 
     /** Applies [prefs] (or reloads from [preferencesStore]) to WorkManager periodic schedules. */
-    suspend fun refreshPeriodicSchedule(prefs: SyncPreferences? = null) {
+    suspend fun refreshPeriodicSchedule(prefs: SyncPreferences? = null) = withContext(ioDispatcher) {
         val current = prefs ?: preferencesStore.getPreferences()
         if (!current.enabled || current.cadence == SyncCadence.FOREGROUND_ONLY) {
             workBackend.cancelAllSyncWork()
-            return
+            return@withContext
         }
         val hours = intervalHoursFor(current.cadence)
         workBackend.schedulePeriodicSync(hours)
