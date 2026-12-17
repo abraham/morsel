@@ -76,7 +76,8 @@ class SyncSettingsViewModelTest {
             preferencesStore = prefsStore,
             workBackend = backend,
             runSyncCycle = { throw AssertionError("not called") },
-            scope = this
+            scope = this,
+            ioDispatcher = testDispatcher
         )
 
         peerDao.upsertPeer(

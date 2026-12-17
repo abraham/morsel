@@ -234,7 +234,8 @@ class SyncPairingAndQrTest {
             transactionRunner = tx,
             storageFactory = { storage },
             deviceDisplayNameProvider = { "Device B" },
-            clock = clock
+            clock = clock,
+            ioDispatcher = testDispatcher
         )
 
         val vm = SyncPairDeviceViewModel(

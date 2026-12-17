@@ -20,6 +20,7 @@ enum class WebDavAuthStage {
 internal fun launchWebDavOAuthBrowser(context: Context, authorizationUrl: String): Boolean {
     val intent = Intent(Intent.ACTION_VIEW, authorizationUrl.toUri()).apply {
         addCategory(Intent.CATEGORY_BROWSABLE)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
     return try {
         context.startActivity(intent)

@@ -139,7 +139,8 @@ class SyncManagementActionsTest {
             storageFactory = { storage },
             deviceDisplayNameProvider = { name },
             clock = clock,
-            onSyncDisabled = { disabledCallbackCount += 1 }
+            onSyncDisabled = { disabledCallbackCount += 1 },
+            ioDispatcher = testDispatcher
         )
         val savedPlaceRepo = SavedPlaceRepository(savedPlaceDao, tx, clock, writer)
         val viewModel = SyncSettingsViewModel(
