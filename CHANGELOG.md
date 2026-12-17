@@ -2,6 +2,16 @@
 
 Notable updates to **Morsel** (`fyi.morsel`), the offline-first food and drink journal for Android. Signed release APKs and SHA-256 checksums are published on [GitHub Releases](https://github.com/abraham/morsel/releases).
 
+## [v0.4.0](https://github.com/abraham/morsel/releases/tag/v0.4.0) — December 17, 2026
+
+### Fixed
+
+- **WebDAV OAuth sign-in & vault setup:** Fixed OAuth token exchange for user-selected vaults, browser callback routing back into Morsel, and main-thread I/O during sync setup and credential updates.
+
+### Changed
+
+- Updated Gradle wrapper to 9.9.3 and repository formatting tooling.
+
 ## [v0.3.0](https://github.com/abraham/morsel/releases/tag/v0.3.0) — December 6, 2026
 
 ### Added
