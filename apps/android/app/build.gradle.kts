@@ -36,8 +36,8 @@ android {
         applicationId = "fyi.morsel"
         minSdk = 34
         targetSdk = 37
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.4.0"
 
         // Ship 64-bit ABIs only (arm64-v8a for devices, x86_64 for emulators/ChromeOS); see specs/device-support.md.
         ndk {
