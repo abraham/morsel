@@ -153,6 +153,7 @@
     <string name="sync_phrase_view_title">Recovery phrase</string>
     <string name="sync_phrase_restore_title">Join or restore with recovery phrase</string>
     <string name="sync_phrase_warning">Anyone with these 24 words and access to your WebDAV folder can read your synced food log.</string>
+    <string name="sync_phrase_copy_action">Copy recovery phrase</string>
     <string name="sync_phrase_verify_3_words_action">Verify 3 words</string>
     <string name="sync_phrase_verify_instructions">Enter the 3 requested words from your backup to confirm you saved them accurately.</string>
     <string name="sync_phrase_word_number_label">Word #%1$d</string>

@@ -1,5 +1,7 @@
 package fyi.morsel.ui.sync
 
+import android.content.ClipDescription
+import android.content.ClipboardManager
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import androidx.activity.ComponentActivity
@@ -9,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -21,6 +24,7 @@ import fyi.morsel.data.sync.Bip39Codec
 import fyi.morsel.navigation.SyncRecoveryPhraseMode
 import fyi.morsel.ui.recovery.StorageRecoveryScreen
 import fyi.morsel.ui.theme.MorselTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -111,8 +115,25 @@ class SyncRecoveryPhraseScreenTest {
         composeRule.onNodeWithText(
             "Anyone with these 24 words and access to your WebDAV folder can read your synced food log."
         ).assertIsDisplayed()
-        composeRule.onNodeWithText("1.").assertIsDisplayed()
+        composeRule.onNodeWithText("1.").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("24.").performScrollTo().assertIsDisplayed()
+
+        val copyButton = composeRule.onNodeWithText("Copy recovery phrase")
+        composeRule.runOnIdle { state = state.copy(words = sampleWords.dropLast(1)) }
+        copyButton.performScrollTo().assertIsNotEnabled()
+        composeRule.runOnIdle { state = state.copy(words = sampleWords) }
+        copyButton.performClick()
+        composeRule.runOnIdle {
+            val clipboard = composeRule.activity.getSystemService(ClipboardManager::class.java)
+            try {
+                val clip = checkNotNull(clipboard.primaryClip)
+                assertEquals(sampleWords.joinToString(" "), clip.getItemAt(0).text.toString())
+                assertTrue(clip.description.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) == true)
+                assertEquals(SyncRecoveryPhraseStep.VIEW_WORDS, state.step)
+            } finally {
+                clipboard.clearPrimaryClip()
+            }
+        }
 
         // 3. Switch to Restore Phrase entry -> verify IncognitoTextInput IME flag AND wrong-phrase rejection!
         state = SyncRecoveryPhraseUiState(
