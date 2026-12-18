@@ -132,7 +132,7 @@ fun SyncRecoveryPhraseScreen(
 
                         uiState.wordsLoadError -> MorselLoadErrorState(onRetry = onRetryLoadWords)
 
-                        else -> ViewWordsContent(
+                        else -> SyncRecoveryPhraseWords(
                             words = uiState.words,
                             onStartVerify3Words = onStartVerify3Words,
                             onDone = onDone
@@ -178,92 +178,6 @@ fun SyncRecoveryPhraseScreen(
                     SyncRecoveryPhraseStep.RESTORED -> Unit
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun ViewWordsContent(words: List<String>, onStartVerify3Words: () -> Unit, onDone: () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-    ) {
-        Text(
-            text = stringResource(R.string.sync_phrase_warning),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(16.dp)
-        )
-    }
-
-    // 2-column grid of 24 numbered tabular-numeral cards (Section 3.2 & 8.2).
-    val half = (words.size + 1) / 2
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (row in 0 until half) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                WordCard(
-                    number = row + 1,
-                    word = words[row],
-                    modifier = Modifier.weight(1f)
-                )
-                val rightIndex = row + half
-                if (rightIndex < words.size) {
-                    WordCard(
-                        number = rightIndex + 1,
-                        word = words[rightIndex],
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        }
-    }
-
-    Button(
-        onClick = onStartVerify3Words,
-        enabled = words.size == 24,
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 48.dp)
-    ) {
-        Text(text = stringResource(R.string.sync_phrase_verify_3_words_action))
-    }
-
-    TextButton(
-        onClick = onDone,
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 48.dp)
-    ) {
-        Text(text = stringResource(R.string.sync_setup_done_action))
-    }
-}
-
-@Composable
-private fun WordCard(number: Int, word: String, modifier: Modifier = Modifier) {
-    Card(
-        modifier = modifier,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "$number.",
-                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = word,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
         }
     }
 }

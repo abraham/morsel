@@ -100,7 +100,7 @@ sequenceDiagram
 The Recovery Phrase serves both as disaster recovery and as the pairing path for devices without a camera (`hasCamera == false`, per [`device-support.md`](./device-support.md)).
 
 - **Encoding:** The phrase is the **BIP-39 English mnemonic encoding of the raw 32-byte `vaultKey`** (256 bits + 8-bit SHA-256 checksum = 24 words). Only the BIP-39 _entropy ↔ mnemonic_ mapping is used: there is **no** PBKDF2 seed derivation and **no** BIP-39 passphrase. Weak user-chosen passphrases MUST NOT protect sync vaults.
-- **Viewing:** **Settings → Device sync → Recovery phrase** behind `FLAG_SECURE`: 24 numbered words in a 2-column grid with an optional 3-word confirmation quiz. Words are derived on demand from `morsel_sync.key` and never persisted elsewhere.
+- **Viewing:** **Settings → Device sync → Recovery phrase** behind `FLAG_SECURE`: 24 numbered words in a 2-column grid with an optional 3-word confirmation quiz. Words are derived on demand from `morsel_sync.key` and are not persisted by the app. **Copy recovery phrase** explicitly copies all 24 words in order, separated by spaces, to the Android clipboard. The clip is marked sensitive to hide its preview. Copying does not mark the phrase as backed up.
 - **Restore / cameraless join flow:**
   1. **Settings → Device sync → Join or restore vault → Use recovery phrase** (also offered on `StorageRecoveryScreen`).
   2. User enters the WebDAV URL and credentials; the app reads `morsel-vault.json`.
