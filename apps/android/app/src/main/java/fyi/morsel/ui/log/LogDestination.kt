@@ -1,5 +1,6 @@
 package fyi.morsel.ui.log
 
+import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -56,6 +57,7 @@ internal fun LogDestination(
         )
     )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    ReportDrawnWhen { !uiState.isLoading }
     val pendingDeletedEntry by handoffViewModel.pendingDeletedEntry.collectAsStateWithLifecycle()
     val pendingPlanHandoff by handoffViewModel.pendingPlanHandoff.collectAsStateWithLifecycle()
     val pendingDeletedGoal by handoffViewModel.pendingDeletedGoal.collectAsStateWithLifecycle()

@@ -105,8 +105,8 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v6.5.0
-      - name: Assemble release APK
-        run: ./gradlew assembleRelease
+      - name: Assemble release APK and compile benchmarks
+        run: ./gradlew assembleRelease :benchmark:compileBenchmarkReleaseKotlin
 
   android-feature-tests:
     runs-on: ubuntu-latest

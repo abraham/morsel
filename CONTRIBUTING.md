@@ -56,7 +56,7 @@ connected physical Android phone via `adb` (preserving existing encrypted data),
 ## Project architecture
 
 Morsel uses a monorepo layout (see [`specs/monorepo-layout.md`](specs/monorepo-layout.md)) with the Android Gradle
-project in [`apps/android/`](apps/android/). The Android app is a single-module project (`:app`) built with Jetpack
+project in [`apps/android/`](apps/android/). The Android app is a single-module project (`:app`, plus `:benchmark` for [performance tests](#performance)) built with Jetpack
 Compose, Material 3, Room + SQLCipher, Tink, CameraX, Coil 3, and LiteRT-LM, using manual dependency injection.
 
 ```text
@@ -152,6 +152,38 @@ Compose UI tests enable Google's Accessibility Test Framework (`composeRule.enab
 # Run shared Cucumber UI feature tests (from repo-root features/)
 (cd apps/android && ./gradlew connectedDebugAndroidTest -PcucumberTests=true)
 ```
+
+## Performance
+
+[`apps/android/benchmark/`](apps/android/benchmark/) measures cold start, scrolling, and zoom changes on the Log screen with
+[Macrobenchmark](https://developer.android.com/topic/performance/benchmarking/macrobenchmark-overview), and generates the
+[Baseline Profile](https://developer.android.com/topic/performance/baselineprofiles/overview) that ships with release
+builds. Both fill the log with the same three years of synthetic meals. That code is in
+[`apps/android/app/src/benchmark/`](apps/android/app/src/benchmark/) and only part of the benchmark builds, which install as
+`fyi.morsel.benchmark` next to a release build without touching its data.
+
+```sh
+# Measure on a connected phone; set ANDROID_SERIAL if there are several devices
+(cd apps/android && ./gradlew :benchmark:connectedBenchmarkReleaseAndroidTest)
+
+# Only one benchmark
+(cd apps/android && ./gradlew :benchmark:connectedBenchmarkReleaseAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=fyi.morsel.benchmark.LogBenchmark#flingDays)
+
+# Try the benchmarks on an emulator
+(cd apps/android && ./gradlew :benchmark:connectedBenchmarkReleaseAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.suppressErrors=EMULATOR)
+
+# Regenerate the Baseline Profile (an emulator is fine), then commit apps/android/app/src/release/generated/
+(cd apps/android && ./gradlew :app:generateReleaseBaselineProfile)
+```
+
+- **Compare on the same device, before and after a change.** Run each version more than once. Emulator numbers can show that
+  one version does less work than another, but not how fast or smooth Morsel is on a phone. Use a mid-range phone for that.
+- **`timeToFullDisplayMs`** is when meals are visible. `timeToInitialDisplayMs` is only the loading screen.
+- **`frameOverrunMs`** is how late a frame was; negative values are in time. **`cpuWorkersMs`** is background work, such as
+  projecting the log, which frame times don't show.
+- **Regenerate the profile** after larger changes to startup or the Log screen.
 
 ## Code quality and CI checks
 
