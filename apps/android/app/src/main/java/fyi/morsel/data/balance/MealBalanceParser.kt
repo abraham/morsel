@@ -11,12 +11,12 @@ import fyi.morsel.data.parser.UnifiedFoodCatalogIndex
  * Parses free-text item descriptions into sorted, non-overlapping [ParsedFoodSpan] ranges with
  * exact UTF-16 offsets in the original text so Compose can color-highlight matched words inline.
  */
-class MealBalanceParser(private val pipeline: ItemTextPipeline) {
+open class MealBalanceParser(private val pipeline: ItemTextPipeline) {
     constructor(catalogIndex: UnifiedFoodCatalogIndex) : this(ItemTextPipeline(catalogIndex))
 
     constructor(catalogItems: List<FoodCatalogItem> = emptyList()) : this(UnifiedFoodCatalogIndex(catalogItems))
 
-    fun parseItem(
+    open fun parseItem(
         description: String,
         itemType: ItemType = ItemType.FOOD,
         itemId: Long? = null,

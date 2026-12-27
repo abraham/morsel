@@ -18,8 +18,11 @@ import fyi.morsel.data.balance.FakeMealBalanceDao
 import fyi.morsel.data.balance.InMemoryMealBalancePreferencesStore
 import fyi.morsel.data.balance.MealBalanceEngine
 import fyi.morsel.data.balance.MealBalanceOverrideRepository
+import fyi.morsel.data.balance.MealBalanceOverrides
+import fyi.morsel.data.balance.MealBalanceParser
 import fyi.morsel.data.balance.ParseSource
 import fyi.morsel.data.balance.ParsedFoodSpan
+import fyi.morsel.data.balance.ParsedItemBalance
 import fyi.morsel.data.balance.PlateCategory
 import fyi.morsel.data.balance.PlateSection
 import fyi.morsel.data.balance.SlotBalanceStatus
@@ -40,6 +43,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -246,6 +250,70 @@ class LogViewModelBalanceTest {
             setOf(PlateSection.VEGETABLES_AND_FRUITS, PlateSection.HEALTHY_PROTEIN),
             analyzedDinner.coveredSections
         )
+
+        collectJob.cancel()
+    }
+
+    @Test
+    fun zoomUndoAndAiStatusChanges_reuseProjectedSectionsAndNewEntriesParseOnlyNewItems() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val clock = MutableClock(Instant.parse("2026-11-23T12:30:00Z"), ZoneOffset.UTC)
+        val txRunner = RecordingTransactionRunner()
+        val entryRepo = EntryRepository(FakeEntryDao(), txRunner, clock)
+        val parsedDescriptions = ArrayList<String>()
+        val recordingParser = object : MealBalanceParser() {
+            override fun parseItem(
+                description: String,
+                itemType: ItemType,
+                itemId: Long?,
+                overrides: MealBalanceOverrides
+            ): ParsedItemBalance {
+                parsedDescriptions += description
+                return super.parseItem(description, itemType, itemId, overrides)
+            }
+        }
+        val vm = LogViewModel(
+            entryRepository = entryRepo,
+            mealBalanceEngine = MealBalanceEngine(
+                computationDispatcher = dispatcher,
+                initialParser = recordingParser
+            ),
+            mealBalanceOverrideRepository = MealBalanceOverrideRepository(FakeMealBalanceDao(), txRunner, clock),
+            mealBalanceAiParser = object : MealBalanceAiParser {
+                override suspend fun isAvailable(): Boolean = true
+                override suspend fun parse(description: String, itemType: ItemType) = MealBalanceAiResult.Failed
+            },
+            clock = clock,
+            zoneId = ZoneOffset.UTC,
+            locale = Locale.US,
+            computationDispatcher = dispatcher
+        )
+        entryRepo.createEntry(items = listOf(NewItemInput(ItemType.FOOD, description = "Salmon and broccoli")))
+        val collectJob = backgroundScope.launch { vm.uiState.collect() }
+        advanceUntilIdle()
+        val before = vm.uiState.value
+        assertEquals(listOf("Salmon and broccoli"), parsedDescriptions)
+
+        vm.onZoomLevelChange(CalendarZoomLevel.WEEK)
+        vm.onPlanBatchCreated(batchId = "batch", count = 1)
+        vm.analyzeSlotBalanceWithGemma(
+            isPlanned = false,
+            items = before.daySections.single().entryBalances.values.single().parsedItems
+        )
+        advanceUntilIdle()
+
+        val after = vm.uiState.value
+        assertEquals(CalendarZoomLevel.WEEK, after.zoomLevel)
+        assertNotNull(after.pendingPlanUndo)
+        assertTrue(after.gemmaBalanceError)
+        assertSame(before.daySections, after.daySections)
+        assertSame(before.weekSections, after.weekSections)
+        assertSame(before.monthSections, after.monthSections)
+
+        entryRepo.createEntry(items = listOf(NewItemInput(ItemType.FOOD, description = "Oatmeal")))
+        advanceUntilIdle()
+        assertEquals(2, vm.uiState.value.daySections.single().entryBalances.size)
+        assertEquals(listOf("Salmon and broccoli", "Oatmeal"), parsedDescriptions)
 
         collectJob.cancel()
     }

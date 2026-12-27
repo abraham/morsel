@@ -324,9 +324,9 @@ class LogViewModelTest {
     }
 
     @Test
-    fun scrolling_doesNotReprojectLogButStillAnchorsNextZoom() = runTest {
+    fun scrollingAndZooming_doNotReprojectLogButZoomAnchorsOnScrolledDate() = runTest {
         var projections = 0
-        // Every projection reads the clock once to resolve "now".
+        // Every projection reads the clock to resolve "now".
         val countingClock = object : Clock() {
             override fun getZone(): ZoneId = clock.zone
             override fun withZone(zone: ZoneId): Clock = clock.withZone(zone)
@@ -348,13 +348,13 @@ class LogViewModelTest {
             items = listOf(NewItemInput(description = "Soup"))
         )
 
+        assertTrue(projections > 0)
         projections = 0
         vm.onAnchorDateChange(LocalDate.of(2026, 10, 13))
         vm.onAnchorDateChange(olderDate)
-        assertEquals(0, projections)
-
         vm.onZoomLevelChange(CalendarZoomLevel.WEEK)
-        assertEquals(1, projections)
+        assertEquals(0, projections)
+        assertEquals(CalendarZoomLevel.WEEK, vm.uiState.value.zoomLevel)
         assertEquals(olderDate, vm.uiState.value.scrollCommand?.targetDate)
 
         collector.cancel()
