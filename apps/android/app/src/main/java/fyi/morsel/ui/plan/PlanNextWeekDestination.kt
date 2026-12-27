@@ -73,6 +73,7 @@ internal fun PlanNextWeekDestination(
         showSaveAndShop = dependencies.shoppingListRepository != null,
         callbacks = PlanNextWeekCallbacks(
             onStepTargetWeek = viewModel::onStepTargetWeek,
+            onStartDateChange = viewModel::onStartDateChange,
             onSelectBaseSource = viewModel::onSelectBaseSource,
             onResetEdits = viewModel::onResetEdits,
             onSaveSlotEdits = viewModel::onSaveSlotEdits,

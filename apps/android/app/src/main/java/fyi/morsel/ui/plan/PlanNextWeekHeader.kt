@@ -5,14 +5,17 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
@@ -36,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -64,6 +68,7 @@ internal fun WeekControlsHeader(
     hasManualEdits: Boolean,
     locale: Locale,
     onStepWeek: (Int) -> Unit,
+    onPickStartDate: () -> Unit,
     onSelectBase: (Int?) -> Unit,
     onResetEdits: () -> Unit,
     modifier: Modifier = Modifier
@@ -81,9 +86,12 @@ internal fun WeekControlsHeader(
         else -> stringResource(R.string.plan_next_week_base_blank)
     }
 
-    Row(
+    val startDateCd = stringResource(R.string.plan_next_week_start_date_cd, rangeLabel)
+
+    // Ranges across two years and large fonts leave no room for the base menu next to them.
+    FlowRow(
         modifier = modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        itemVerticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -93,13 +101,27 @@ internal fun WeekControlsHeader(
                     contentDescription = stringResource(R.string.plan_next_week_prev_week_cd)
                 )
             }
-            Text(
-                text = rangeLabel,
-                style = MaterialTheme.typography.titleSmall.tabularNumbers(),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            TextButton(
+                onClick = onPickStartDate,
+                contentPadding = PaddingValues(horizontal = 4.dp),
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    .semantics { contentDescription = startDateCd }
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_calendar_plan),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = rangeLabel,
+                    style = MaterialTheme.typography.titleSmall.tabularNumbers(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 6.dp)
+                )
+            }
             IconButton(onClick = { onStepWeek(1) }, enabled = canStepForward) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -186,9 +208,11 @@ internal fun StickyDayJumpStrip(
     selectedDayIndex: Int,
     locale: Locale,
     onSelectDay: (Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    listState: LazyListState = rememberLazyListState()
 ) {
     LazyRow(
+        state = listState,
         modifier = modifier.padding(bottom = 6.dp),
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)

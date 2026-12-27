@@ -58,7 +58,7 @@ flowchart TD
             Capture["CaptureRoute<br/>CaptureScreen (CameraX)<br/>System: Photo Picker, CAMERA Perm, App Settings"]
             Editor["EditorRoute<br/>EditorScreen<br/>Sheet: LocationPickerSheet<br/>Dialogs: Discard, Date/Time, Photo Lightbox<br/>System: Photo Picker, Location Perm"]
             PlanMeal["PlanMealRoute<br/>PlanMealScreen<br/>Dialogs: Discard, Date Picker, Time Picker"]
-            PlanNextWeek["PlanNextWeekRoute<br/>PlanNextWeekScreen (7-Day Editor)<br/>Sheet: EditWeekSlotSheet<br/>Dialogs: Discard, Replace Edits, Time Picker"]
+            PlanNextWeek["PlanNextWeekRoute<br/>PlanNextWeekScreen (7-Day Editor)<br/>Sheet: EditWeekSlotSheet<br/>Dialogs: Discard, Replace Edits, Start Date Picker, Time Picker"]
         end
 
         %% Settings, Signals & SMART Goals

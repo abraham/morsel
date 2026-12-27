@@ -30,7 +30,11 @@ Week boundaries MUST follow the device locale's first day of week (`WeekFields.o
 - `currentWeekStart = CalendarProjector.weekStart(today, firstDayOfWeek)`
 - **Default target week:** `nextWeekStart = currentWeekStart.plusWeeks(1)` covering the 7 consecutive civil dates `nextWeekStart .. nextWeekStart.plusDays(6)`.
 - **Target week navigation:** Users MAY step the target week selector (`< Nov 30 – Dec 6 >`) across a bounded range from `currentWeekStart` (to plan the remaining days of the current week) up to `currentWeekStart.plusWeeks(4)`.
-  - If `targetWeekStart == currentWeekStart`, past days (`date < today`) are shown read-only (or skipped from editable target slots) so users only plan `today` and future days (`date >= today`).
+- **Custom start date:** Tapping the date range opens a Material 3 `DatePicker` that sets the first of the 7 planned days, from `today` up to `currentWeekStart.plusWeeks(4)`. It does not have to be the locale's first day of the week.
+  - Stepping afterwards moves by 7 days and keeps the chosen weekday. Stepping back is possible while the 7 days still include `today` or a later day.
+  - Changing the start date with manual edits MUST ask before replacing them, and MUST bring the new first day into view in both the day strip and the list.
+  - Seeding (`targetDate` minus 7 or 14 days) and saving (only the 7 shown days) work the same for any start date.
+- **Past days:** If the target range starts before `today`, past days (`date < today`) are shown read-only (or skipped from editable target slots) so users only plan `today` and future days (`date >= today`).
 - **Base source selector (optional quick switch):**
   - **Previous week (default):** `sourceWeekStart = targetWeekStart.minusWeeks(1)` (7 days prior, matching weekday-to-weekday: Monday → Monday, Saturday → Saturday).
   - **2 weeks ago:** `targetWeekStart.minusWeeks(2)` (useful after a travel or holiday week).
@@ -85,7 +89,7 @@ data class PlanNextWeekRoute(
 +--------------------------------------------------+
 | <-  Plan next week                  [Save (14)]  |
 |--------------------------------------------------|
-|  <   Nov 30 – Dec 6   >      [Base: Last week ▾] |
+|  <  [📅 Nov 30 – Dec 6]  >  [Base: Last week ▾]  |
 |--------------------------------------------------|
 |  [Mon 30] [Tue 1] [Wed 2] [Thu 3] [Fri 4] [Sat]  |  <- Sticky day-jump strip
 |     3        3       2       3       2      1    |     with meal count / plate dot
@@ -252,12 +256,13 @@ Add two atomic transactional methods to [`PlannedEntryRepository`](../apps/andro
      - `replaceWeekPlan` atomically writes all new slots, clears emptied target slots, preserves `LOGGED`/`SKIPPED` rows in the range, and enforces unique `(plannedDate, slot)`.
      - `undoReplaceWeekPlan` deletes the batch and restores the exact prior `PLANNED` snapshot.
    - `PlanNextWeekViewModelTest`:
-     - Editing a slot, applying a slot across `Mon–Fri` / `All 7 days`, swapping two slots across different days, clearing with Undo, switching base (`Last week` / `2 weeks ago` / `Start blank`), live Meal Balance recomputation, discard-dirty tracking, and atomic save.
+     - Editing a slot, applying a slot across `Mon–Fri` / `All 7 days`, swapping two slots across different days, clearing with Undo, switching base (`Last week` / `2 weeks ago` / `Start blank`), choosing a start date and stepping from it, live Meal Balance recomputation, discard-dirty tracking, and atomic save.
 2. **Instrumented Compose UI & accessibility tests (`connectedDebugAndroidTest` with ATF enabled):**
    - `PlanNextWeekScreenTest`:
      - Renders seeded meals from previous week with inline balance highlights.
      - Opens `EditWeekSlotSheet`, edits text, repeats across `Mon–Fri`, and verifies all 5 weekdays update.
      - Swaps two slots via swap mode and clears a slot with Undo.
+     - Picks a start date, shows the new first day, and confirms before replacing edits.
      - Saves the week and verifies `PlannedEntry` rows persist in Room.
 3. **Static & build verification:**
    - `./gradlew testDebugUnitTest compileDebugAndroidTestKotlin spotlessCheck detektMain detektTest detektDebugAndroidTest lintDebug verifyReleaseManifestPrivacy assembleDebug assembleRelease`

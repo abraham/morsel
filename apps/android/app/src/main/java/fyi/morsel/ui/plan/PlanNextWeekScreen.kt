@@ -90,6 +90,7 @@ import kotlinx.coroutines.launch
 @Immutable
 data class PlanNextWeekCallbacks(
     val onStepTargetWeek: (Int) -> Unit = {},
+    val onStartDateChange: (LocalDate) -> Unit = {},
     val onSelectBaseSource: (Int?) -> Unit = {},
     val onResetEdits: () -> Unit = {},
     val onSaveSlotEdits: (LocalDate, EntrySlot, List<PlannedItemInput>, LocalTime?, Set<LocalDate>) -> Unit =
@@ -120,12 +121,28 @@ fun PlanNextWeekScreen(
     val resources = LocalResources.current
     val snackbarHostState = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
+    val dayStripState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
 
     var editingSlotKey by remember { mutableStateOf<WeekSlotKey?>(null) }
     var showDiscardDialog by rememberSaveable { mutableStateOf(false) }
     var pendingBaseChange by remember { mutableStateOf<PendingBaseAction?>(null) }
     var swapAnnouncement by remember { mutableStateOf<String?>(null) }
+    var showStartDatePicker by rememberSaveable { mutableStateOf(false) }
+    var scrollToNewStart by remember { mutableStateOf(false) }
+
+    // The old and new dates can overlap, and both lists would otherwise stay at the day they were showing.
+    LaunchedEffect(uiState.targetWeekStart) {
+        if (scrollToNewStart) {
+            scrollToNewStart = false
+            listState.scrollToItem(0)
+            dayStripState.scrollToItem(0)
+        }
+    }
+    val changeStartDate = { date: LocalDate ->
+        scrollToNewStart = true
+        callbacks.onStartDateChange(date)
+    }
 
     val undoLabel = stringResource(R.string.action_undo)
 
@@ -276,6 +293,7 @@ fun PlanNextWeekScreen(
                             callbacks.onStepTargetWeek(delta)
                         }
                     },
+                    onPickStartDate = { showStartDatePicker = true },
                     onSelectBase = { weeksBack ->
                         if (uiState.hasManualEdits) {
                             pendingBaseChange = PendingBaseAction.ChangeBase(weeksBack)
@@ -308,6 +326,7 @@ fun PlanNextWeekScreen(
                             }
                         }
                     },
+                    listState = dayStripState,
                     modifier = Modifier
                         .widthIn(max = MaxContentWidth)
                         .fillMaxWidth()
@@ -490,6 +509,23 @@ fun PlanNextWeekScreen(
         )
     }
 
+    if (showStartDatePicker) {
+        PlanStartDateDialog(
+            startDate = uiState.targetWeekStart,
+            earliest = uiState.today,
+            latest = uiState.latestStartDate,
+            onSelect = { date ->
+                showStartDatePicker = false
+                when {
+                    date == uiState.targetWeekStart -> Unit
+                    uiState.hasManualEdits -> pendingBaseChange = PendingBaseAction.ChangeStartDate(date)
+                    else -> changeStartDate(date)
+                }
+            },
+            onDismiss = { showStartDatePicker = false }
+        )
+    }
+
     val pendingBase = pendingBaseChange
     if (pendingBase != null) {
         AlertDialog(
@@ -503,6 +539,7 @@ fun PlanNextWeekScreen(
                         when (pendingBase) {
                             is PendingBaseAction.ChangeBase -> callbacks.onSelectBaseSource(pendingBase.sourceWeeksBack)
                             is PendingBaseAction.StepWeek -> callbacks.onStepTargetWeek(pendingBase.deltaWeeks)
+                            is PendingBaseAction.ChangeStartDate -> changeStartDate(pendingBase.date)
                             PendingBaseAction.ResetEdits -> callbacks.onResetEdits()
                         }
                     }
@@ -522,6 +559,7 @@ fun PlanNextWeekScreen(
 private sealed interface PendingBaseAction {
     data class ChangeBase(val sourceWeeksBack: Int?) : PendingBaseAction
     data class StepWeek(val deltaWeeks: Int) : PendingBaseAction
+    data class ChangeStartDate(val date: LocalDate) : PendingBaseAction
     data object ResetEdits : PendingBaseAction
 }
 
