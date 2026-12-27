@@ -395,7 +395,6 @@ class MarketingScreenshotCaptureTest {
             isLoading = false,
             today = TODAY,
             zoomLevel = CalendarZoomLevel.DAY,
-            anchorDate = TODAY,
             showTypeFilter = true,
             hasAnyItems = true,
             activeShoppingListUncheckedCount = 8,

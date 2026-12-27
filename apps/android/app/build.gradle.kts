@@ -22,7 +22,10 @@ plugins {
     alias(libs.plugins.ksp)
     alias(libs.plugins.room)
     alias(libs.plugins.detekt)
+    alias(libs.plugins.androidx.baselineprofile)
 }
+
+val benchmarkBuildTypes = listOf("benchmarkRelease", "nonMinifiedRelease")
 
 android {
     namespace = "fyi.morsel"
@@ -123,6 +126,16 @@ android {
                 "proguard-rules.pro"
             )
         }
+        // The Baseline Profile plugin completes these two. They get an application ID of their own so
+        // benchmarks never touch the encrypted data of an installed release build.
+        benchmarkBuildTypes.forEach { name ->
+            create(name) {
+                initWith(getByName("release"))
+                applicationIdSuffix = ".benchmark"
+                signingConfig = signingConfigs.getByName("debug")
+                matchingFallbacks += "release"
+            }
+        }
     }
 
     compileOptions {
@@ -219,6 +232,9 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.zxing.core)
+
+    implementation(libs.androidx.profileinstaller)
+    baselineProfile(project(":benchmark"))
 
     ksp(libs.androidx.room.compiler)
 
@@ -389,6 +405,15 @@ androidComponents {
         }
     }
 
+    // Synthetic log data for benchmarks, which must never be part of a release build. The Baseline Profile
+    // plugin replaces manifests that are set in `sourceSets`, so they are added per variant.
+    benchmarkBuildTypes.forEach { name ->
+        onVariants(selector().withBuildType(name)) { variant ->
+            variant.sources.kotlin?.addStaticSourceDirectory("src/benchmark/java")
+            variant.sources.manifests.addStaticManifestFile("src/benchmark/AndroidManifest.xml")
+        }
+    }
+
     onVariants(selector().withBuildType("release")) { variant ->
         tasks.register("verifyReleaseManifestPrivacy") {
             group = "verification"
@@ -527,6 +552,9 @@ androidComponents {
                         throw GradleException(
                             "Device support audit failed: activity $activityName must remain resizeable"
                         )
+                    }
+                    if (activityName.startsWith("fyi.morsel.benchmark.")) {
+                        throw GradleException("Privacy audit failed: benchmark-only activity $activityName in release")
                     }
                 }
 

@@ -18,6 +18,7 @@ import fyi.morsel.data.signals.RecordingSignalEventCollector
 import fyi.morsel.data.signals.SignalEventType
 import fyi.morsel.ui.MainDispatcherRule
 import fyi.morsel.ui.common.DayHeaderLabel
+import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -70,7 +71,9 @@ class LogViewModelTest {
         val state = viewModel.uiState.value
         assertEquals(CalendarZoomLevel.DAY, state.zoomLevel)
         assertEquals(LocalDate.of(2026, 11, 21), state.today)
-        assertEquals(LocalDate.of(2026, 11, 21), state.anchorDate)
+
+        viewModel.onZoomLevelChange(CalendarZoomLevel.WEEK)
+        assertEquals(LocalDate.of(2026, 11, 21), viewModel.uiState.value.scrollCommand?.targetDate)
 
         collector.cancel()
     }
@@ -297,7 +300,6 @@ class LogViewModelTest {
         viewModel.onZoomLevelChange(CalendarZoomLevel.MONTH, focalDate = olderDate, focalFraction = 0.25f)
         val monthState = viewModel.uiState.value
         assertEquals(CalendarZoomLevel.MONTH, monthState.zoomLevel)
-        assertEquals(olderDate, monthState.anchorDate)
         assertEquals(CalendarZoomLevel.MONTH, monthState.scrollCommand?.level)
         assertEquals(olderDate, monthState.scrollCommand?.targetDate)
         assertEquals(0.25f, monthState.scrollCommand?.focalFraction)
@@ -316,7 +318,44 @@ class LogViewModelTest {
         viewModel.onZoomLevelChange(CalendarZoomLevel.WEEK)
         viewModel.onOpenDateInDayView(olderDate)
         assertEquals(CalendarZoomLevel.DAY, viewModel.uiState.value.zoomLevel)
-        assertEquals(olderDate, viewModel.uiState.value.anchorDate)
+        assertEquals(olderDate, viewModel.uiState.value.scrollCommand?.targetDate)
+
+        collector.cancel()
+    }
+
+    @Test
+    fun scrollingAndZooming_doNotReprojectLogButZoomAnchorsOnScrolledDate() = runTest {
+        var projections = 0
+        // Every projection reads the clock to resolve "now".
+        val countingClock = object : Clock() {
+            override fun getZone(): ZoneId = clock.zone
+            override fun withZone(zone: ZoneId): Clock = clock.withZone(zone)
+            override fun instant(): Instant = clock.instant().also { projections += 1 }
+        }
+        val vm = LogViewModel(
+            entryRepository = repository,
+            clock = countingClock,
+            zoneId = chicagoZone,
+            locale = Locale.US,
+            computationDispatcher = mainDispatcherRule.dispatcher
+        )
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.uiState.collect {}
+        }
+        val olderDate = LocalDate.of(2026, 10, 12)
+        repository.createEntry(
+            consumedAt = Instant.parse("2026-10-12T18:00:00Z"),
+            items = listOf(NewItemInput(description = "Soup"))
+        )
+
+        assertTrue(projections > 0)
+        projections = 0
+        vm.onAnchorDateChange(LocalDate.of(2026, 10, 13))
+        vm.onAnchorDateChange(olderDate)
+        vm.onZoomLevelChange(CalendarZoomLevel.WEEK)
+        assertEquals(0, projections)
+        assertEquals(CalendarZoomLevel.WEEK, vm.uiState.value.zoomLevel)
+        assertEquals(olderDate, vm.uiState.value.scrollCommand?.targetDate)
 
         collector.cancel()
     }

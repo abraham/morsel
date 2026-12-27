@@ -70,7 +70,7 @@ class LogViewModelPlanningTest {
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect() }
 
     @Test
-    fun futurePlannedEntries_projectAboveTodayAcrossDayWeekAndMonthWhileAnchorStaysToday() = runTest {
+    fun futurePlannedEntries_projectAboveTodayAcrossDayWeekAndMonth() = runTest {
         collectUiState()
         val nextMonthDate = LocalDate.of(2026, 12, 2)
         val tomorrow = today.plusDays(1)
@@ -85,7 +85,7 @@ class LogViewModelPlanningTest {
         advanceUntilIdle()
 
         val state = viewModel.uiState.value
-        assertEquals(today, state.anchorDate)
+        assertEquals(today, state.today)
         assertTrue(state.hasAnyItems)
 
         // Two-days-ago unresolved plan is hidden; future dates appear above today; yesterday remains for catch-up.

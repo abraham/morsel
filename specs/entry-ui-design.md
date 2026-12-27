@@ -224,7 +224,7 @@ When `uiState.isEditMode && createdAt != null && updatedAt != null`, a single `b
    - Entry cards expose a clear reading order (slot/type → time → descriptions + preparation tags → photo count → location) and preserve custom `Delete` and `Add item` accessibility actions.
    - Trailing thumbnails expose `clearAndSetSemantics { contentDescription = photoDescription }` (`"Meal photo"`, `"Meal photo, plus 2 more"`, etc.).
 6. **Encryption & privacy hygiene:**
-   - All thumbnails load strictly via in-memory `EncryptedPhotoRequest(fileName, thumbnail = true)` in `DAY` view and `EditorScreen` only (zero disk cache, zero thumbnail decoding in `WEEK` / `MONTH` views).
+   - All photos load strictly via in-memory `EncryptedPhotoRequest`s in `DAY` view and `EditorScreen` only, using `thumbnail = true` only where the `320 px` thumbnail is large enough (zero disk cache, zero thumbnail decoding in `WEEK` / `MONTH` views).
    - `EditorScreen` preserves `IncognitoTextInput`, encrypted `EntryDraftRepository` drafts, zero plaintext in `SavedStateHandle`, and `DarkSystemBarsEffect` on the full-screen photo lightbox.
 
 ---

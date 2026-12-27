@@ -26,3 +26,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "morsel"
 include(":app")
+include(":benchmark")

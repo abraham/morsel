@@ -297,11 +297,12 @@ data class CalendarMonthSection(
 `LogUiState` extends its existing fields with:
 
 - `zoomLevel: CalendarZoomLevel = CalendarZoomLevel.DAY`
-- `anchorDate: LocalDate` (defaults to `today`)
 - `daySections: List<CalendarDaySection>`
 - `weekSections: List<CalendarWeekSection>`
 - `monthSections: List<CalendarMonthSection>`
 - Existing `selectedFilter: ItemType?`, `showTypeFilter: Boolean`, `hasAnyItems: Boolean`, and `pendingUndo: PendingUndoDelete?`.
+
+`LogViewModel` also tracks `anchorDate: LocalDate` (the topmost visible date, defaults to `today`) outside `LogUiState`, because it changes while scrolling.
 
 ### Lifecycle & Persistence Rules
 
@@ -311,9 +312,12 @@ data class CalendarMonthSection(
 ### Performance & Memory Invariants
 
 - **Off-main-thread grouping:** When deriving `daySections`, `weekSections`, and `monthSections` from `entryRepository.observeEntries()`, grouping SHOULD run via `flowOn(Dispatchers.Default)` so large multi-year logs never drop frames on the main thread.
-- **Lazy computation:** Only the active zoom level's section list needs full projection when filtering or updating, or projections may be computed cleanly on `Dispatchers.Default` with stable `LazyColumn` keys (`"day_${date}"`, `"entry_${entry.id}"`, `"week_${weekStart}"`, `"month_${yearMonth}"`).
+- **Scrolling never re-projects:** Updating `anchorDate` while scrolling MUST NOT recompute sections, balances, or goals, or emit a new `LogUiState`.
+- **Project only on data changes:** Sections, balances, and goals MUST be derived only when entries, plans, overrides, the type filter, or the date/zone/locale change. Zoom, undo, AI status, and shopping count updates MUST reuse the same section list instances.
+- **All zoom levels stay projected:** `daySections`, `weekSections`, and `monthSections` are built together because pinch previews and zoom transitions show two levels at once. Lists use stable `LazyColumn` keys (`"day_${date}"`, `"week_${weekStart}"`, `"month_${yearMonth}"`).
+- **Parse each item once:** Balance parsing on the Log screen goes through `CachingMealBalanceParser`, which is held in memory by `LogViewModel` and never written to disk.
 - **Compose stability:** `CalendarZoomLevel`, `CalendarDaySection`, `CalendarWeekDay`, `CalendarWeekSection`, `MonthDaySummary`, `CalendarMonthSection`, and `java.time.YearMonth` / `java.time.DayOfWeek` MUST be stable (added to [`app/compose-stability.conf`](../apps/android/app/compose-stability.conf) where needed) so Compose skips unchanged rows during scroll and pinch animations.
-- **Encrypted photo memory hygiene:** Only `DAY` view issues Coil `EncryptedPhotoRequest(fileName, thumbnail = true)` loads. `WEEK` and `MONTH` views perform zero photo I/O or bitmap decoding.
+- **Encrypted photo memory hygiene:** Only `DAY` view loads photos. Its `220.dp × 160.dp` carousel uses `EncryptedPhotoRequest(fileName, thumbnail = false)`, because the `320 px` thumbnail is too small for it; Coil MUST decode the photo at its displayed size, never at full size. Do not store a third, medium-sized copy for this: it would save only about `7 ms` of background work per photo (measured on an emulator). `WEEK` and `MONTH` views perform zero photo I/O or bitmap decoding.
 - **Locale-safe formatting (Detekt compliance):** All new calendar formatting helpers (`formatMonthYear`, `formatWeekRange`, `formatShortWeekday`, `formatNarrowWeekday`, `formatDayOfMonth`) MUST live in [`DateTimeFormatting`](../apps/android/app/src/main/java/fyi/morsel/ui/common/DateTimeFormatting.kt) using Android's `DateFormat.getBestDateTimePattern` skeletons and cached `DateTimeFormatter` instances — never hard-coded `DateTimeFormatter.ofPattern` calls.
 
 ---
