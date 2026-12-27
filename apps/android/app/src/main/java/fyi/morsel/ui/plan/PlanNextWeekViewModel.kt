@@ -110,10 +110,18 @@ data class PlanNextWeekUiState(
     val plannedSlotCount: Int
         get() = draft.editablePopulatedSlots.size
 
+    /** The latest day a plan may start on. */
+    val latestStartDate: LocalDate
+        get() = currentWeekStart.plusWeeks(MAX_WEEKS_AHEAD)
+
     val canSave: Boolean
         get() = !isLoading && !loadError && !isSaving && hasUnsavedChanges
 
     fun defaultTimeFor(slot: EntrySlot): LocalTime = slotReminderTimes[slot] ?: slot.defaultTime
+
+    companion object {
+        const val MAX_WEEKS_AHEAD = 4L
+    }
 }
 
 sealed interface PlanNextWeekEvent {
@@ -140,7 +148,7 @@ class PlanNextWeekViewModel(
     private val today: LocalDate = clock.instant().atZone(zoneId).toLocalDate()
     private val firstDayOfWeek: DayOfWeek = WeekFields.of(locale).firstDayOfWeek
     private val currentWeekStart: LocalDate = NextWeekPlanSeedBuilder.weekStart(today, firstDayOfWeek)
-    private val maxWeekStart: LocalDate = currentWeekStart.plusWeeks(MAX_WEEKS_AHEAD.toLong())
+    private val maxWeekStart: LocalDate = currentWeekStart.plusWeeks(PlanNextWeekUiState.MAX_WEEKS_AHEAD)
 
     private val initialTargetWeekStart: LocalDate = initialTargetWeekStartIso
         ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
@@ -155,8 +163,8 @@ class PlanNextWeekViewModel(
             firstDayOfWeek = firstDayOfWeek,
             currentWeekStart = currentWeekStart,
             targetWeekStart = initialTargetWeekStart,
-            canStepBack = initialTargetWeekStart.isAfter(currentWeekStart),
-            canStepForward = initialTargetWeekStart.isBefore(maxWeekStart)
+            canStepBack = canStartOn(initialTargetWeekStart.minusWeeks(1)),
+            canStepForward = canStartOn(initialTargetWeekStart.plusWeeks(1))
         )
     )
     val uiState: StateFlow<PlanNextWeekUiState> = _uiState.asStateFlow()
@@ -184,10 +192,22 @@ class PlanNextWeekViewModel(
         val current = _uiState.value
         if (current.isSaving) return
         val nextStart = current.targetWeekStart.plusWeeks(deltaWeeks.toLong())
-            .coerceIn(currentWeekStart, maxWeekStart)
-        if (nextStart == current.targetWeekStart) return
+        if (nextStart == current.targetWeekStart || !canStartOn(nextStart)) return
         loadWeekFromCacheOrReload(targetWeekStart = nextStart, sourceWeeksBack = current.sourceWeeksBack)
     }
+
+    /** Plans the 7 days from [date], which doesn't have to be the first day of a calendar week. */
+    fun onStartDateChange(date: LocalDate) {
+        val current = _uiState.value
+        if (current.isSaving) return
+        val start = date.coerceIn(today, maxWeekStart)
+        if (start == current.targetWeekStart) return
+        loadWeekFromCacheOrReload(targetWeekStart = start, sourceWeeksBack = current.sourceWeeksBack)
+    }
+
+    /** Whether the 7 days from [start] still include today or a later day, and don't start too far ahead. */
+    private fun canStartOn(start: LocalDate): Boolean =
+        !start.plusDays(WeekPlanDraft.DAYS_IN_WEEK - 1L).isBefore(today) && !start.isAfter(maxWeekStart)
 
     fun onSelectBaseSource(sourceWeeksBack: Int?) {
         val current = _uiState.value
@@ -569,8 +589,8 @@ class PlanNextWeekViewModel(
                 draft = draft,
                 hasManualEdits = false,
                 hasUnsavedChanges = hasChanges,
-                canStepBack = targetWeekStart.isAfter(currentWeekStart),
-                canStepForward = targetWeekStart.isBefore(maxWeekStart),
+                canStepBack = canStartOn(targetWeekStart.minusWeeks(1)),
+                canStepForward = canStartOn(targetWeekStart.plusWeeks(1)),
                 swapOrigin = null,
                 pendingClearUndo = null,
                 hasAnyPreviousWeekHistory = hasPreviousHistory,
@@ -710,7 +730,6 @@ class PlanNextWeekViewModel(
     private data class SlotSignature(val items: List<PlannedItemInput>, val plannedTime: LocalTime?)
 
     companion object {
-        private const val MAX_WEEKS_AHEAD = 4
         private const val LIVE_BALANCE_DEBOUNCE_MS = 80L
 
         @Suppress("LongParameterList")

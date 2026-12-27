@@ -21,6 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -187,5 +188,85 @@ class PlanNextWeekViewModelTest {
             plannedRepository.getNextPlannedForDateAndSlot(thu, EntrySlot.DINNER)!!.items.single().description
         )
         assertNull(plannedRepository.getNextPlannedForDateAndSlot(tue, EntrySlot.DINNER))
+    }
+
+    private fun TestScope.loadedViewModel(): PlanNextWeekViewModel {
+        val viewModel = PlanNextWeekViewModel(
+            initialTargetWeekStartIso = null,
+            entryRepository = entryRepository,
+            plannedEntryRepository = plannedRepository,
+            clock = clock,
+            zoneId = utc,
+            locale = Locale.UK,
+            computationDispatcher = testDispatcher
+        )
+        advanceUntilIdle()
+        return viewModel
+    }
+
+    @Test
+    fun startDateChange_plansSevenDaysFromThatDateAndSavesOnlyThose() = runTest(testDispatcher) {
+        // Today is Thu Nov 26, so a Saturday start takes its meals from Sat Nov 21 onwards.
+        val sat = LocalDate.of(2026, 11, 28)
+        for ((date, meal) in listOf(sat.minusWeeks(1) to "Pancakes", sat.minusDays(5) to "Oatmeal")) {
+            entryRepository.createEntry(
+                slot = EntrySlot.BREAKFAST,
+                consumedAt = date.atTime(8, 0).atZone(utc).toInstant(),
+                items = listOf(NewItemInput(ItemType.FOOD, description = meal)),
+                zoneId = utc
+            )
+        }
+        plannedRepository.createPlannedEntries(
+            dates = listOf(sat.minusDays(1), sat.plusDays(7)),
+            slot = EntrySlot.DINNER,
+            items = listOf(PlannedItemInput(ItemType.FOOD, "Pizza"))
+        )
+        val viewModel = loadedViewModel()
+
+        viewModel.onStartDateChange(sat)
+
+        val state = viewModel.uiState.value
+        assertEquals(sat, state.targetWeekStart)
+        assertEquals((0L..6L).map(sat::plusDays), state.draft.days.map { it.date })
+        assertEquals(
+            listOf(sat to "Pancakes", sat.plusDays(2) to "Oatmeal", sat.plusDays(6) to "Pizza"),
+            state.draft.editablePopulatedSlots.map { it.date to it.items.single().description }
+        )
+
+        viewModel.save()
+        advanceUntilIdle()
+        assertNotNull(plannedRepository.getNextPlannedForDateAndSlot(sat, EntrySlot.BREAKFAST))
+        // Plans on the days right before and after the 7 planned ones stay.
+        assertNotNull(plannedRepository.getNextPlannedForDateAndSlot(sat.minusDays(1), EntrySlot.DINNER))
+        assertNotNull(plannedRepository.getNextPlannedForDateAndSlot(sat.plusDays(7), EntrySlot.DINNER))
+    }
+
+    @Test
+    fun steppingWeeks_keepsChosenWeekdayWithinTheAllowedRange() = runTest(testDispatcher) {
+        val sat = LocalDate.of(2026, 11, 28)
+        val viewModel = loadedViewModel()
+        viewModel.onStartDateChange(sat)
+
+        // Nov 21 – 27 still includes today, and only today and tomorrow can be planned.
+        viewModel.onStepTargetWeek(-1)
+        val earliest = viewModel.uiState.value
+        assertEquals(sat.minusWeeks(1), earliest.targetWeekStart)
+        assertEquals(
+            listOf(LocalDate.of(2026, 11, 26), LocalDate.of(2026, 11, 27)),
+            earliest.draft.days.filter { it.isEditable }.map { it.date }
+        )
+        assertFalse(earliest.canStepBack)
+        viewModel.onStepTargetWeek(-1)
+        assertEquals(sat.minusWeeks(1), viewModel.uiState.value.targetWeekStart)
+
+        // The latest possible start is Mon Dec 21, so Sat Dec 19 is the last Saturday.
+        repeat(6) { viewModel.onStepTargetWeek(1) }
+        assertEquals(LocalDate.of(2026, 12, 19), viewModel.uiState.value.targetWeekStart)
+        assertFalse(viewModel.uiState.value.canStepForward)
+
+        viewModel.onStartDateChange(LocalDate.of(2026, 11, 1))
+        assertEquals(LocalDate.of(2026, 11, 26), viewModel.uiState.value.targetWeekStart)
+        viewModel.onStartDateChange(LocalDate.of(2027, 2, 1))
+        assertEquals(viewModel.uiState.value.latestStartDate, viewModel.uiState.value.targetWeekStart)
     }
 }

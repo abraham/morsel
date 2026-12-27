@@ -4,6 +4,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -211,5 +213,57 @@ class PlanNextWeekScreenTest {
 
         composeRule.onNodeWithText("Save & build shopping list").assertIsDisplayed().performClick()
         assertTrue(openedShop)
+    }
+
+    @Test
+    fun pickingStartDate_showsNewFirstDayAndConfirmsBeforeReplacingEdits() {
+        fun week(start: LocalDate) = WeekPlanDraft(
+            targetWeekStart = start,
+            sourceWeeksBack = 1,
+            days = (0L..6L).map { WeekDayDraft(date = start.plusDays(it), isEditable = true, slots = emptyMap()) }
+        )
+
+        val mon = LocalDate.of(2026, 11, 30)
+        var uiState by mutableStateOf(
+            PlanNextWeekUiState(
+                isLoading = false,
+                today = LocalDate.of(2026, 11, 26),
+                firstDayOfWeek = DayOfWeek.MONDAY,
+                currentWeekStart = LocalDate.of(2026, 11, 23),
+                targetWeekStart = mon,
+                draft = week(mon)
+            )
+        )
+        composeRule.setContent {
+            MorselTheme(dynamicColor = false) {
+                PlanNextWeekScreen(
+                    uiState = uiState,
+                    callbacks = PlanNextWeekCallbacks(
+                        onStartDateChange = { uiState = uiState.copy(targetWeekStart = it, draft = week(it)) }
+                    )
+                )
+            }
+        }
+
+        composeRule.onNodeWithContentDescription("Nov 30 – Dec 6. Change start date").performClick()
+        composeRule.onNode(hasText("November 25", substring = true)).assertIsNotEnabled()
+        composeRule.onNode(hasText("November 28", substring = true)).performClick()
+        composeRule.onNodeWithText("OK").performClick()
+        composeRule.waitForIdle()
+        assertEquals(LocalDate.of(2026, 11, 28), uiState.targetWeekStart)
+        composeRule.onNodeWithContentDescription("Nov 28 – Dec 4. Change start date").assertIsDisplayed()
+        // The new first day comes into view in both the day strip and the list.
+        composeRule.onNodeWithContentDescription("November 28, 2026", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Saturday, Nov 28").assertIsDisplayed()
+
+        composeRule.runOnIdle { uiState = uiState.copy(hasManualEdits = true) }
+        composeRule.onNodeWithContentDescription("Nov 28 – Dec 4. Change start date").performClick()
+        composeRule.onNode(hasText("November 29", substring = true)).performClick()
+        composeRule.onNodeWithText("OK").performClick()
+        composeRule.onNodeWithText("Replace your current edits?").assertIsDisplayed()
+        assertEquals(LocalDate.of(2026, 11, 28), uiState.targetWeekStart)
+        composeRule.onNodeWithText("Replace").performClick()
+        composeRule.waitForIdle()
+        assertEquals(LocalDate.of(2026, 11, 29), uiState.targetWeekStart)
     }
 }

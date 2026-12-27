@@ -51,6 +51,7 @@ class PlanNextWeekHeaderTest {
         var sourceWeeksBack by mutableStateOf<Int?>(1)
         var hasManualEdits by mutableStateOf(false)
         var steppedDelta: Int? = null
+        var startDateClicked = false
         var resetCalled = false
 
         composeRule.setContent {
@@ -66,6 +67,7 @@ class PlanNextWeekHeaderTest {
                         hasManualEdits = hasManualEdits,
                         locale = Locale.US,
                         onStepWeek = { steppedDelta = it },
+                        onPickStartDate = { startDateClicked = true },
                         onSelectBase = { sourceWeeksBack = it },
                         onResetEdits = { resetCalled = true }
                     )
@@ -76,6 +78,8 @@ class PlanNextWeekHeaderTest {
         composeRule.onNodeWithContentDescription("Previous week").assertIsNotEnabled()
         composeRule.onNodeWithContentDescription("Next week").assertIsDisplayed().performClick()
         assertEquals(1, steppedDelta)
+        composeRule.onNodeWithContentDescription("Nov 30 – Dec 6. Change start date").assertIsDisplayed().performClick()
+        assertTrue(startDateClicked)
 
         composeRule.onNodeWithText("Base: Last week").assertIsDisplayed().performClick()
         composeRule.onNodeWithText("Reset edits").assertDoesNotExist()

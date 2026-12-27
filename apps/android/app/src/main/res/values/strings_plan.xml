@@ -150,6 +150,7 @@
     <string name="plan_next_week_reset_edits">Reset edits</string>
     <string name="plan_next_week_prev_week_cd">Previous week</string>
     <string name="plan_next_week_next_week_cd">Next week</string>
+    <string name="plan_next_week_start_date_cd">%1$s. Change start date</string>
     <plurals name="plan_next_week_day_strip_cd">
         <item quantity="one">%1$s, %2$d planned meal</item>
         <item quantity="other">%1$s, %2$d planned meals</item>
@@ -173,7 +174,7 @@
     <string name="plan_next_week_clear_slot">Clear slot</string>
     <string name="plan_next_week_reset_time">Use default</string>
     <string name="plan_next_week_replace_edits_title">Replace your current edits?</string>
-    <string name="plan_next_week_replace_edits_body">Switching the week or base will discard your unsaved changes.</string>
+    <string name="plan_next_week_replace_edits_body">Changing the dates or base will discard your unsaved changes.</string>
     <string name="plan_next_week_replace_edits_confirm">Replace</string>
     <string name="action_plan_next_week">Plan next week</string>
     <string name="calendar_week_plan_action">Plan week</string>
