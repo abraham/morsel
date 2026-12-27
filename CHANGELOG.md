@@ -2,6 +2,18 @@
 
 Notable updates to **Morsel** (`fyi.morsel`), the offline-first food and drink journal for Android. Signed release APKs and SHA-256 checksums are published on [GitHub Releases](https://github.com/abraham/morsel/releases).
 
+## [v0.5.0](https://github.com/abraham/morsel/releases/tag/v0.5.0) — December 27, 2026
+
+### Added
+
+- **Start a week plan on any day:** Tap the dates in **Plan next week** to choose the first of the 7 days, from today up to 4 weeks ahead.
+- **Copy recovery phrase:** Copy all 24 words of your Device Sync recovery phrase in one tap, hidden from clipboard previews.
+
+### Changed
+
+- **Faster food log:** The log opens sooner and does much less work while you scroll and switch between day, week, and month, especially with years of entries.
+- Updated core Android dependencies, including Compose, SQLCipher, and Coil.
+
 ## [v0.4.0](https://github.com/abraham/morsel/releases/tag/v0.4.0) — December 17, 2026
 
 ### Fixed

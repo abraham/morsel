@@ -18,3 +18,10 @@ Morsel is a monorepo containing the minimalist, privacy-focused, offline-first M
 ## Development & contributing
 
 See [`CONTRIBUTING.md`](CONTRIBUTING.md) for local setup, architecture, privacy invariants, build/test commands, formatting checks, and commit conventions.
+
+## Releasing
+
+1. In a pull request, raise `versionCode` and `versionName` in [`build.gradle.kts`](apps/android/app/build.gradle.kts) and add the version to [`CHANGELOG.md`](CHANGELOG.md).
+2. After merging, tag `main` with the same version: `git tag v0.5.0 && git push origin v0.5.0`.
+
+The [release workflow](.github/workflows/release.yml) then signs the APK and publishes it to [GitHub Releases](https://github.com/abraham/morsel/releases). Published releases can't be changed, so fix mistakes with a new version.
