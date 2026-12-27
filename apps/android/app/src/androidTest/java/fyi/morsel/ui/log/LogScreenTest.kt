@@ -95,7 +95,6 @@ class LogScreenTest {
                         isLoading = false,
                         today = today,
                         zoomLevel = zoomLevel,
-                        anchorDate = today,
                         showTypeFilter = true,
                         hasAnyItems = true,
                         daySections = daySections,

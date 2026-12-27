@@ -297,11 +297,12 @@ data class CalendarMonthSection(
 `LogUiState` extends its existing fields with:
 
 - `zoomLevel: CalendarZoomLevel = CalendarZoomLevel.DAY`
-- `anchorDate: LocalDate` (defaults to `today`)
 - `daySections: List<CalendarDaySection>`
 - `weekSections: List<CalendarWeekSection>`
 - `monthSections: List<CalendarMonthSection>`
 - Existing `selectedFilter: ItemType?`, `showTypeFilter: Boolean`, `hasAnyItems: Boolean`, and `pendingUndo: PendingUndoDelete?`.
+
+`LogViewModel` also tracks `anchorDate: LocalDate` (the topmost visible date, defaults to `today`) outside `LogUiState`, because it changes while scrolling.
 
 ### Lifecycle & Persistence Rules
 
@@ -311,6 +312,7 @@ data class CalendarMonthSection(
 ### Performance & Memory Invariants
 
 - **Off-main-thread grouping:** When deriving `daySections`, `weekSections`, and `monthSections` from `entryRepository.observeEntries()`, grouping SHOULD run via `flowOn(Dispatchers.Default)` so large multi-year logs never drop frames on the main thread.
+- **Scrolling never re-projects:** Updating `anchorDate` while scrolling MUST NOT recompute sections, balances, or goals, or emit a new `LogUiState`.
 - **Lazy computation:** Only the active zoom level's section list needs full projection when filtering or updating, or projections may be computed cleanly on `Dispatchers.Default` with stable `LazyColumn` keys (`"day_${date}"`, `"entry_${entry.id}"`, `"week_${weekStart}"`, `"month_${yearMonth}"`).
 - **Compose stability:** `CalendarZoomLevel`, `CalendarDaySection`, `CalendarWeekDay`, `CalendarWeekSection`, `MonthDaySummary`, `CalendarMonthSection`, and `java.time.YearMonth` / `java.time.DayOfWeek` MUST be stable (added to [`app/compose-stability.conf`](../apps/android/app/compose-stability.conf) where needed) so Compose skips unchanged rows during scroll and pinch animations.
 - **Encrypted photo memory hygiene:** Only `DAY` view issues Coil `EncryptedPhotoRequest(fileName, thumbnail = true)` loads. `WEEK` and `MONTH` views perform zero photo I/O or bitmap decoding.

@@ -82,7 +82,6 @@ private data class LogDataInputs(
 
 private data class CalendarViewState(
     val zoomLevel: CalendarZoomLevel = CalendarZoomLevel.DAY,
-    val anchorDate: LocalDate,
     val scrollCommand: CalendarScrollCommand? = null
 )
 
@@ -113,7 +112,6 @@ data class LogUiState(
     val actionError: Boolean = false,
     val today: LocalDate = LocalDate.EPOCH,
     val zoomLevel: CalendarZoomLevel = CalendarZoomLevel.DAY,
-    val anchorDate: LocalDate = LocalDate.EPOCH,
     val daySections: List<CalendarDaySection> = emptyList(),
     val weekSections: List<CalendarWeekSection> = emptyList(),
     val monthSections: List<CalendarMonthSection> = emptyList(),
@@ -163,7 +161,10 @@ class LogViewModel(
     private val pendingPlanUndo = MutableStateFlow<PendingPlanUndo?>(null)
     private val pendingGoalUndo = MutableStateFlow<PendingGoalUndo?>(null)
     private val selectedFilter = MutableStateFlow<ItemType?>(null)
-    private val calendarState = MutableStateFlow(CalendarViewState(anchorDate = initialToday))
+    private val calendarState = MutableStateFlow(CalendarViewState())
+
+    // Topmost visible date. Kept out of [uiState] so that scrolling never re-projects the log.
+    private var anchorDate = initialToday
     private val canAnalyzeBalanceWithGemma = MutableStateFlow(false)
     private val isAnalyzingBalanceWithGemma = MutableStateFlow(false)
     private val gemmaBalanceError = MutableStateFlow(false)
@@ -360,7 +361,6 @@ class LogViewModel(
                 isLoading = false,
                 today = today,
                 zoomLevel = calendar.zoomLevel,
-                anchorDate = calendar.anchorDate,
                 daySections = enrichedDaySections,
                 weekSections = CalendarProjector.buildWeekSections(
                     entries = filteredEntries,
@@ -394,7 +394,7 @@ class LogViewModel(
             .flowOn(computationDispatcher)
             .catch { e ->
                 if (e is CancellationException) throw e
-                emit(LogUiState(isLoading = false, loadError = true, today = initialToday, anchorDate = initialToday))
+                emit(LogUiState(isLoading = false, loadError = true, today = initialToday))
             }
             .combine(pendingPhotoController.state) { state, pendingPhotos ->
                 state.copy(
@@ -409,7 +409,7 @@ class LogViewModel(
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000L),
-            initialValue = LogUiState(isLoading = true, today = initialToday, anchorDate = initialToday)
+            initialValue = LogUiState(isLoading = true, today = initialToday)
         )
 
     fun retryLoad() {
@@ -439,13 +439,13 @@ class LogViewModel(
         focalFraction: Float = 0f,
         animate: Boolean = false
     ) {
+        val targetDate = focalDate ?: anchorDate
+        anchorDate = targetDate
         calendarState.update { current ->
-            val targetDate = focalDate ?: current.anchorDate
             if (current.zoomLevel == level && focalDate == null) return@update current
             nextScrollCommandId += 1
             current.copy(
                 zoomLevel = level,
-                anchorDate = targetDate,
                 scrollCommand = CalendarScrollCommand(
                     id = nextScrollCommandId,
                     level = level,
@@ -459,9 +459,7 @@ class LogViewModel(
 
     /** Updates the visible anchor date while scrolling, without issuing a jump scroll command. */
     fun onAnchorDateChange(date: LocalDate) {
-        calendarState.update { current ->
-            if (current.anchorDate == date) current else current.copy(anchorDate = date)
-        }
+        anchorDate = date
     }
 
     /** Opens [date] directly in Day view (e.g. when tapping a Month day cell or Week date gutter). */
@@ -475,6 +473,7 @@ class LogViewModel(
      */
     fun onJumpToToday(isTodayVisible: Boolean) {
         val today = clock.instant().atZone(timeContext.value.zoneId).toLocalDate()
+        anchorDate = today
         calendarState.update { current ->
             val targetLevel = if (current.zoomLevel != CalendarZoomLevel.DAY && isTodayVisible) {
                 CalendarZoomLevel.DAY
@@ -484,7 +483,6 @@ class LogViewModel(
             nextScrollCommandId += 1
             current.copy(
                 zoomLevel = targetLevel,
-                anchorDate = today,
                 scrollCommand = CalendarScrollCommand(
                     id = nextScrollCommandId,
                     level = targetLevel,

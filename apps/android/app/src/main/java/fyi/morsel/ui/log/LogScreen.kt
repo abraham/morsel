@@ -651,7 +651,6 @@ private fun LogScreenDayPreview() {
             isLoading = false,
             today = PreviewToday,
             zoomLevel = CalendarZoomLevel.DAY,
-            anchorDate = PreviewToday,
             showTypeFilter = true,
             hasAnyItems = true,
             daySections = CalendarProjector.buildDaySections(entries, PreviewToday, ZoneOffset.UTC, true),
@@ -684,7 +683,6 @@ private fun LogScreenWeekPreview() {
             isLoading = false,
             today = PreviewToday,
             zoomLevel = CalendarZoomLevel.WEEK,
-            anchorDate = PreviewToday,
             showTypeFilter = true,
             hasAnyItems = true,
             weekSections = CalendarProjector.buildWeekSections(
@@ -710,7 +708,6 @@ private fun LogScreenMonthPreview() {
             isLoading = false,
             today = PreviewToday,
             zoomLevel = CalendarZoomLevel.MONTH,
-            anchorDate = PreviewToday,
             showTypeFilter = true,
             hasAnyItems = true,
             monthSections = CalendarProjector.buildMonthSections(
@@ -730,7 +727,7 @@ private fun LogScreenMonthPreview() {
 @Composable
 private fun LogScreenEmptyPreview() {
     LogScreen(
-        uiState = LogUiState(isLoading = false, today = PreviewToday, anchorDate = PreviewToday),
+        uiState = LogUiState(isLoading = false, today = PreviewToday),
         zoneId = ZoneOffset.UTC,
         imageLoader = null,
         callbacks = LogCallbacks()
